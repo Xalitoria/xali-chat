@@ -4,6 +4,7 @@ import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.CommandAliases
 import mc.xalitoria.chat.paper.data.log.CommandLogEntry
+import org.bukkit.command.PluginIdentifiableCommand
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
@@ -38,16 +39,18 @@ class CommandLogEvent(private val plugin: XaliChat) : Listener {
         plugin.logs.command(CommandLogEntry(System.currentTimeMillis(), uniqueId, name, logged))
     }
 
-    /** [label] as `namespace:label`: already so when typed, else the prefix the command map registered it under, else as typed. */
+    /**
+     * [label] as `namespace:label`: already so when typed, else the prefix the command map registered it under (the
+     * owning plugin's name, `minecraft` or `bukkit`), else as typed. The map has one `namespace:label` entry per
+     * namespace that took the label; the one of the plugin that owns [label] is taken when there are several.
+     */
     private fun namespaced(label: String): String {
         if (':' in label) return label
         return try {
             val map = plugin.server.commandMap
-            val command = map.getCommand(label) ?: return label
-            val prefix = map.knownCommands.entries.firstOrNull { (key, value) ->
-                value === command && key.length > label.length && key.endsWith(":$label", ignoreCase = true)
-            }?.key
-            prefix ?: label
+            val owner = (map.getCommand(label) as? PluginIdentifiableCommand)?.plugin
+            val entries = map.knownCommands.entries.filter { it.key.length > label.length && it.key.endsWith(":$label", ignoreCase = true) }
+            (entries.firstOrNull { owner != null && (it.value as? PluginIdentifiableCommand)?.plugin == owner } ?: entries.firstOrNull())?.key ?: label
         } catch (e: Exception) {
             debug("Could not find the namespace of /{0}: {1}", label, e)
             label

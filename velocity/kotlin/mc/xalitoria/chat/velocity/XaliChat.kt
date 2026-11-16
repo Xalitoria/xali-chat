@@ -259,8 +259,14 @@ class XaliChat(
         val label = command.substringBefore(' ')
         if (label.isEmpty() || !proxy.commandManager.hasCommand(label)) return
         val server = player.currentServer.orElse(null)?.server ?: return
-        val logged = if (':' in label || !proxy.commandManager.hasCommand("velocity:$label")) command else "velocity:$command"
+        val logged = if (':' in label) command else "${namespace(label)}:$command"
         deliver(server, ProxyCommand(player.uniqueId, player.username, logged))
+    }
+
+    /** The id of the plugin that registered [label], as in `essentials:gmc`; the commands Velocity has itself (`server`, `glist`) are `velocity`. */
+    private fun namespace(label: String): String {
+        val owner = proxy.commandManager.getCommandMeta(label)?.plugin ?: return "velocity"
+        return proxy.pluginManager.fromInstance(owner).map { it.description.id }.orElse("velocity")
     }
 
     @Subscribe

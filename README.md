@@ -506,7 +506,7 @@ A command is logged with the namespace of the plugin that owns it, as the comman
 logged as `/essentials:gmc audizian` and `/pay audizian 100` as `/eco:pay audizian 100`. A label typed with a
 namespace is kept, and one the command map doesn't know is logged as typed. Commands the Velocity proxy handles itself
 (`/server`, `/glist`) never reach the server, so the proxy's XaliChat sends them to the player's server over the
-[relay](#velocity-relay), which logs them like its own (as `velocity:<label>` for the proxy's own commands, with the same
+[relay](#velocity-relay), which logs them like its own (as `<plugin>:<label>`, `velocity:server` for the proxy's own, with the same
 `logging.commands` rules). Without the proxy's XaliChat they are not logged.
 
 Only what `logging.chat.database` and `logging.commands.database` write to the database can be shown, so the chat and
