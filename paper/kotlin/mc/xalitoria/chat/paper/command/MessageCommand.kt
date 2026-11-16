@@ -22,11 +22,13 @@ import mc.xalitoria.chat.paper.data.db.IgnoreCache
 import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.data.log.MessageLogEntry
+import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.modal.command.XCommand
 import mc.xalitoria.chat.paper.util.*
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
+import net.xalitoria.staff.StaffTab
 import org.bukkit.entity.Player
 import java.util.UUID
 
@@ -135,12 +137,12 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                     return
                 }
                 // Placeholders always describe the *other* party, as seen by the reader.
-                sender send msg.player.sender(sender.name, target.name, message) {
+                StaffHook.send(sender, StaffTab.PRIVATE, msg.player.sender(sender.name, target.name, message) {
                     it.resolvePlaceholders(target, sender)
-                }
-                target send msg.player.target(sender.name, target.name, message) {
+                })
+                StaffHook.send(target, StaffTab.PRIVATE, msg.player.target(sender.name, target.name, message) {
                     it.resolvePlaceholders(sender as? Player, target)
-                }
+                })
                 ReplyTracker.remember(sender, target.name)
                 ReplyTracker.remember(target, sender.name)
                 record(sender, target.uniqueId, target.name, message)
@@ -179,7 +181,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                         when (ack?.status) {
                             Message.WhisperAck.Status.DELIVERED -> {
                                 val name = ack.name ?: proxyName
-                                sender send msg.player.sender(sender.name, name, message)
+                                StaffHook.send(sender, StaffTab.PRIVATE, msg.player.sender(sender.name, name, message))
                                 ReplyTracker.remember(sender, name)
                                 record(sender, null, name, message)
                                 // Only spies on this server are told here; the receiver's server tells its own.

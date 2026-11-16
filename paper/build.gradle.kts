@@ -21,6 +21,7 @@ dependencies {
     compileOnly(libs.plan)
     compileOnly(libs.protocollib)
     compileOnly(libs.vanish.api)
+    compileOnly(libs.xali.staff.api)
     compileOnly(libs.vaultunlocked)
     testImplementation(libs.xalicraft.util)
     testImplementation(libs.paper.api)

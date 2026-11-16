@@ -32,6 +32,7 @@ optional DiscordSRV 3.0 (Ascension) integration. A small Velocity plugin relays 
 | DiscordSRV-Ascension | No | Chat bridge to Discord. |
 | Plan | No | Chat, command and private message log on Plan's pages, see [Plan](#plan). On a network, Plan on the proxy serves it. |
 | SuperVanish, PremiumVanish | No | Vanished players are hidden from player lists and private messages. |
+| [XaliStaff](../staff/README.md) | No | Private messages and the social spy and command spy lines go to the tabs of a player who has its client mod, see [XaliStaff](#xalistaff). |
 | Essentials | No | Loaded after XaliChat; plain labels it owns are taken over, see [Commands](#commands). |
 
 ### Modules
@@ -486,6 +487,26 @@ A plugin that carries its own copy of the Kotlin runtime cannot register Kotlin-
 `KSerializer` or a `KClass` from its copy is a different class from the other plugin's). Both interfaces therefore use
 only Bukkit and Java types.
 
+### XaliStaff
+
+With [XaliStaff](../staff/README.md) on the server, a player who has its client mod gets these messages in a tab of the mod's chat instead of in
+the main chat:
+
+| Message | Tab |
+|---|---|
+| A private message the player sends, and one they receive, from another player, the console or another server | `private` |
+| A social spy line (the spy sees it in the same tab as the private messages) | `private` |
+| A command spy line | `command-spy` |
+
+The text is the one in the language file, colored as it is in the chat. Nothing changes for a player without the mod, and nothing changes
+without XaliStaff: the messages are sent as they always were. There is nothing to configure here; which tabs exist, what they are called and
+who is given them is set in XaliStaff's `tabs.yml` on the proxy (a server that has removed a tab shows its messages in the default tab).
+Messages of the other plugins and the chat itself are not sorted by this: for those, put a `[tab:<id>]` prefix at the start of the message in
+the plugin's own message file, see XaliStaff's [Tagging a message](../staff/README.md#tagging-a-message).
+
+XaliChat uses `net.xalitoria.staff.StaffTabs` of [XaliStaff's API](../staff/README.md#the-api) for this, asks for it each time it sends, and
+touches it only from `external/StaffHook`.
+
 ### Plan
 
 With [Plan](https://github.com/plan-player-analytics/Plan) (Player Analytics) installed and `plan.enable` on (the
@@ -872,7 +893,8 @@ user $ XALI_MARIADB_TEST=127.0.0.1:3307 XALI_MYSQL_TEST=127.0.0.1:3308 XALI_DB_P
 **Adding an integration with another plugin**
 
 Put every class that names it in `external/`, and create it only after checking that the plugin is present. Declare the plugin as
-a soft dependency in `chat/build.gradle.kts` (`required = false`).
+a soft dependency in `chat/build.gradle.kts` (`required = false`). XaliStaff is declared with `load = BEFORE` and asked for its service on every use, so it needs
+no order beyond that and chat does not depend on it at start.
 
 **Trying it on a server**
 
@@ -890,6 +912,7 @@ they interact.
 ## See also
 
 - [XaliFriends](../friends/README.md) — friend system that limits private messages to friends through the gate API
+- [XaliStaff](../staff/README.md) — client mod with a tab per kind of message; private messages and the spies go to its tabs
 - [XaliMenu](../menu/README.md) — inventory menus that use the same text formatting
 - [Gradle plugin](../xali-gradle/README.md) — descriptors and library loading
 - [Root README](../README.md) — the workspace

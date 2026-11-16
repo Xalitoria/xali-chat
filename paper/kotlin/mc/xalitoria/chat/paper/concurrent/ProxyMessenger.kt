@@ -17,8 +17,10 @@ import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.data.db.IgnoreCache
 import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.tables.Setting
+import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.util.PrivateMessageGates
+import net.xalitoria.staff.StaffTab
 import mc.xalitoria.chat.paper.util.ProxyPlayers
 import mc.xalitoria.chat.paper.util.ReplyTracker
 import mc.xalitoria.chat.paper.util.SpyNotifier
@@ -146,9 +148,9 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
             !whisper.bypassIgnore && !PrivateMessageGates.allows(whisper.fromUuid, target) ->
                 Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
             else -> {
-                target send plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
+                StaffHook.send(target, StaffTab.PRIVATE, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
                     it.resolvePlaceholders(null, target)
-                }
+                })
                 ReplyTracker.remember(target, whisper.from)
                 SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text) { it.uniqueId == target.uniqueId }
                 Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DELIVERED, target.name)

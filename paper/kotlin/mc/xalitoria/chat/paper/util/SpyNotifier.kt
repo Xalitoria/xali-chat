@@ -1,9 +1,10 @@
 package mc.xalitoria.chat.paper.util
 
 import com.xalitoria.util.bukkit.SenderPlayer
-import com.xalitoria.util.message.info
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.data.constants.Permissions
+import mc.xalitoria.chat.paper.external.StaffHook
+import net.xalitoria.staff.StaffTab
 import org.bukkit.entity.Player
 
 /** Tells socialspy watchers about a delivered DM. Proxied DMs only reach spies on this server. */
@@ -20,7 +21,7 @@ object SpyNotifier {
         SpyState.socialSpies.forEach { id ->
             val viewer = plugin.server.getPlayer(id) ?: return@forEach
             if (!viewer.hasPermission(Permissions.CMD_ADMIN_SPY_SOCIAL) || exclude(viewer)) return@forEach
-            viewer info msg.format(senderName, targetName, message) { it.resolvePlaceholders(subject, viewer) }
+            StaffHook.info(viewer, StaffTab.PRIVATE, msg.format(senderName, targetName, message) { it.resolvePlaceholders(subject, viewer) })
         }
     }
 }

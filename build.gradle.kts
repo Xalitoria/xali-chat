@@ -43,6 +43,8 @@ paper {
         register("PlaceholderAPI")
         register("ProtocolLib") { required = false }
         register("Vault") { required = false }
+        // Loaded first: it registers the tabs service while it enables, and chat asks for it when it sends.
+        register("XaliStaff") { load = RelativeLoad.BEFORE; required = false }
         register("VaultUnlocked") { required = false }
         register("DiscordSRV-Ascension") { required = false }
         // Not ordered: Plan soft-depends on Essentials, which this plugin loads before, so BEFORE or AFTER would be a
