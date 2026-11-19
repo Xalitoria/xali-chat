@@ -32,11 +32,27 @@ class ChatHistory(
         val kinds = if (messages()) LogKind.entries.toSet() else LogKind.entries.toSet() - LogKind.MESSAGE
         if (query.tab != null && kinds.none { tab(it).equals(query.tab, ignoreCase = true) }) return []
         val chosen = kinds.filter { query.tab == null || tab(it).equals(query.tab, ignoreCase = true) }.toSet()
-        // The database matches one piece of text; the other words are looked for in what comes back, which is also where XaliStaff looks again.
-        val filter = LogFilter(chosen, query.player, null, query.words.firstOrNull(), query.from.takeIf { it > 0 })
-        // Rows for other words are filtered after the limit, so ask for more when there are some.
-        val rows = runBlocking { search(filter, if (query.words.size > 1) (query.limit * 4).coerceAtMost(800) else query.limit) }
-        return rows.map(::entry).filter { query.matchesWords(it.text) }.take(query.limit)
+        // The database matches one piece of text, and that in names too; the words are checked on what comes back, which is also where XaliStaff looks again. So a batch can hold fewer
+        // matches than rows: batches are read, each one starting where the last was settled, until there are enough, or the log has no more (a short batch), or [MAX_BATCHES] have been read.
+        val found = ArrayList<HistoryEntry>()
+        var until = query.until.takeIf { it > 0 }?.minus(1)
+        val batch = if (query.words.isEmpty()) query.limit else (query.limit * 4).coerceAtMost(800).coerceAtLeast(query.limit)
+        for (round in 1..MAX_BATCHES) {
+            val filter = LogFilter(chosen, query.player, null, query.words.firstOrNull(), query.from.takeIf { it > 0 }, until)
+            val rows = runBlocking { search(filter, batch) }
+            // Rows come newest first. A full batch may end in the middle of the rows of one millisecond: those wait for the next batch, which starts at that time again (unless the whole
+            // batch is of one time, which cannot move on, and then it is all taken).
+            val oldest = rows.minOfOrNull { it.timestampMillis } ?: break
+            val full = rows.size >= batch
+            val settled = if (full && round < MAX_BATCHES && rows.any { it.timestampMillis > oldest }) rows.filter { it.timestampMillis > oldest } else rows
+            for (row in settled) {
+                val entry = entry(row)
+                if (query.matchesWords(entry.text) && found.size < query.limit) found.add(entry)
+            }
+            if (found.size >= query.limit || !full) break
+            until = if (settled.size < rows.size) oldest else oldest - 1
+        }
+        return found
     }
 
     /** [row] as XaliStaff wants it. */
@@ -66,6 +82,9 @@ class ChatHistory(
         const val ID = "xalichat"
         const val LOG = "xalichat.log"
         const val MESSAGES = "xalichat.messages"
+
+        /** How many batches of the log one query reads at most, which bounds how long a rare word can keep the database busy. */
+        const val MAX_BATCHES = 5
 
         fun tab(kind: LogKind): String = when (kind) {
             LogKind.CHAT -> StaffTab.GENERAL

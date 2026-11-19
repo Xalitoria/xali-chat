@@ -25,8 +25,8 @@ class ChatHistories {
         rows.filter { it.kind in filter.kinds }
     })
 
-    private fun query(vararg words: String, player: String? = null, tab: String? = null, from: Long = 0, limit: Int = 50) =
-        HistoryQuery(words.toList(), player, tab, from, limit, UUID(9, 9))
+    private fun query(vararg words: String, player: String? = null, tab: String? = null, from: Long = 0, limit: Int = 50, until: Long = 0) =
+        HistoryQuery(words.toList(), player, tab, from, limit, UUID(9, 9), until)
 
     @Test
     fun `each kind of line is in its own tab and asks for the permission of its log`() {
@@ -62,6 +62,7 @@ class ChatHistories {
         assertEquals(150L, seen?.from)
         assertEquals(listOf(300L), found.map { it.time })
         assertEquals(200, limit, "more rows are fetched when words are filtered afterwards")
+        assertNull(seen?.until)
     }
 
     @Test
@@ -69,5 +70,54 @@ class ChatHistories {
         provider().search(query())
         assertNull(seen?.from)
         assertEquals(50, limit)
+    }
+
+    @Test
+    fun `a page asks for the rows before the time it is given`() {
+        provider().search(query(until = 250))
+        assertEquals(249L, seen?.until, "the log's until is inclusive, a page's is not")
+    }
+
+    @Test
+    fun `batches are read until there are enough matches, each one older than the last`() {
+        val log = (1..10).map { LogRow(LogKind.CHAT, it.toLong(), 1000L - it, id, "Alice", if (it % 5 == 0) "needle $it" else "hay $it", null, "s") }
+        val untils = ArrayList<Long?>()
+        val provider = ChatHistory({ false }, { filter, count ->
+            untils.add(filter.until)
+            log.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.take(count)
+        })
+        // Four rows per batch (limit 1 x 4): the first match (needle 5, time 995) is in the second batch.
+        val found = provider.search(query("needle", limit = 1))
+        assertEquals(listOf(995L), found.map { it.time })
+        // A full batch ends among the rows of one time, so its oldest time is read again by the next one.
+        assertEquals(listOf(null, 996L), untils)
+        // Nothing matches: it stops when the log runs out, not after the five batches.
+        untils.clear()
+        assertEquals(emptyList(), provider.search(query("absent", limit = 1)))
+        assertEquals(4, untils.size)
+    }
+
+    @Test
+    fun `rows that share a millisecond are not lost when a batch ends among them`() {
+        // Five rows at 1000 and a batch of four (limit 1 x 4): only the fifth has both words, and it is not in the first batch.
+        val log = (1..5).map { LogRow(LogKind.CHAT, it.toLong(), 1000L, id, "Alice", if (it == 5) "needle target" else "needle $it", null, "s") } +
+            LogRow(LogKind.CHAT, 6L, 900L, id, "Alice", "other", null, "s")
+        val untils = ArrayList<Long?>()
+        val provider = ChatHistory({ false }, { filter, count ->
+            untils.add(filter.until)
+            log.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.sortedByDescending { it.timestampMillis }.take(count)
+        })
+        // The whole first batch is of one time, which cannot move on: it is taken, and the rest of that time is given up.
+        assertEquals(emptyList(), provider.search(query("needle", "target", limit = 1)))
+        // A batch that ends among the rows of a time while older rows are in it: that time is read again, from its start.
+        val mixed = (1..3).map { LogRow(LogKind.CHAT, it.toLong(), 1000L, id, "Alice", "needle $it", null, "s") } +
+            LogRow(LogKind.CHAT, 4L, 900L, id, "Alice", "needle old", null, "s") + LogRow(LogKind.CHAT, 5L, 900L, id, "Alice", "needle target", null, "s")
+        untils.clear()
+        val again = ChatHistory({ false }, { filter, count ->
+            untils.add(filter.until)
+            mixed.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.sortedByDescending { it.timestampMillis }.take(count)
+        })
+        assertEquals(listOf("needle target"), again.search(query("needle", "target", limit = 1)).map { it.text })
+        assertEquals(listOf(null, 900L), untils)
     }
 }
