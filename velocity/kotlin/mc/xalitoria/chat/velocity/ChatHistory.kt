@@ -70,7 +70,7 @@ class ChatHistory(
         fun tab(kind: LogKind): String = when (kind) {
             LogKind.CHAT -> StaffTab.GENERAL
             LogKind.COMMAND -> StaffTab.COMMAND_SPY
-            LogKind.MESSAGE -> StaffTab.PRIVATE
+            LogKind.MESSAGE -> StaffTab.SOCIAL_SPY
         }
     }
 }

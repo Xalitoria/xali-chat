@@ -33,7 +33,7 @@ class ChatHistories {
         val entries = provider().search(query()).associateBy { it.time }
         assertEquals("general" to "xalichat.log", entries[300]?.let { it.tab to it.permission })
         assertEquals("command-spy" to "xalichat.log", entries[200]?.let { it.tab to it.permission })
-        assertEquals("private" to "xalichat.messages", entries[100]?.let { it.tab to it.permission })
+        assertEquals("social-spy" to "xalichat.messages", entries[100]?.let { it.tab to it.permission })
         assertEquals("/home base", entries[200]?.text)
         assertEquals("-> Bob: psst", entries[100]?.text)
         assertEquals("survival", entries[300]?.server)

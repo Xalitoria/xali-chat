@@ -21,7 +21,7 @@ object SpyNotifier {
         SpyState.socialSpies.forEach { id ->
             val viewer = plugin.server.getPlayer(id) ?: return@forEach
             if (!viewer.hasPermission(Permissions.CMD_ADMIN_SPY_SOCIAL) || exclude(viewer)) return@forEach
-            StaffHook.info(viewer, StaffTab.PRIVATE, msg.format(senderName, targetName, message) { it.resolvePlaceholders(subject, viewer) })
+            StaffHook.info(viewer, StaffTab.SOCIAL_SPY, msg.format(senderName, targetName, message) { it.resolvePlaceholders(subject, viewer) })
         }
     }
 }

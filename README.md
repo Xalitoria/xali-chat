@@ -495,7 +495,7 @@ the main chat:
 | Message | Tab |
 |---|---|
 | A private message the player sends, and one they receive, from another player, the console or another server | `private` |
-| A social spy line (the spy sees it in the same tab as the private messages) | `private` |
+| A social spy line | `social-spy` |
 | A command spy line | `command-spy` |
 
 The text is the one in the language file, colored as it is in the chat. Nothing changes for a player without the mod, and nothing changes
@@ -509,7 +509,7 @@ touches it only from `external/StaffHook`.
 
 **History for staff.** The proxy plugin also registers the chat, command and private message logs as a source of XaliStaff's [history](../staff/README.md#the-history): a staff member with the mod's staff tools open
 presses **Search the server's log** in its chat search and gets what was said before they joined, from the same database as the [log page](#searching-the-chat-log) (the proxy's `database` section; it is read, never written).
-XaliStaff decides who is shown what, and the lines say what they need: chat is in the `general` tab, commands in `command-spy` (so staff who have that tab), and private messages in `private`; chat and commands need the permission `xalichat.log`
+XaliStaff decides who is shown what, and the lines say what they need: chat is in the `general` tab, commands in `command-spy` (so staff who have that tab), and private messages in `social-spy` (so staff who have that tab); chat and commands need the permission `xalichat.log`
 and private messages `xalichat.messages` (the nodes of the Plan page, now checked on the proxy for the staff member), on top of `xalistaff.history`. `player:` is matched exactly against a name or uuid here. In the proxy's `config.yml`:
 
 | Key | Default | Description |
@@ -868,7 +868,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/common` `LogPings` | Log pings: one a window however many writes, none to the sender itself, and a plain count without Redis. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `RemoteDatabase` | The schema setup and the log page's queries (newest-first search, an escaped `LIKE`, the timeline's grouping) on a real MariaDB and MySQL server, each with its own driver. Needs both: skipped unless `XALI_MARIADB_TEST` and `XALI_MYSQL_TEST` (`host:port`, root, empty `xalichat` database, over TLS) and `XALI_DB_PASSWORD` are set. |
 | `chat/paper` `LogSearch` | The merged log search and its focus window, the timeline's histogram, the page's search syntax and framed scope, the pings' short answer, and who the log page lets in. It tests code that lives in `chat/common` (`logs`) and runs here because it needs the Paper side's database setup. Uses a temporary SQLite database. |
-| `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the tab and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `private` with `xalichat.messages`), private messages left out by the config, a tab filter asking only the kinds of that tab, and what goes to the database against what is checked afterwards. The database is a stand-in. |
+| `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the tab and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `social-spy` with `xalichat.messages`), private messages left out by the config, a tab filter asking only the kinds of that tab, and what goes to the database against what is checked afterwards. The database is a stand-in. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
 | `chat/paper` `Filter`, `FilterPermutations` | Tools for the unfinished phrase filter, which the plugin does not load. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): the value of a click event stays as written. |
