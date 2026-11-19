@@ -20,10 +20,14 @@ dependencies {
     compileOnly(libs.velocity.api)
     compileOnly(libs.plan) { isTransitive = false }
     compileOnly(libs.premiumvanish.api)
+    // XaliStaff's history search asks the log for what was said before a staff member's client was there (see ChatHistory). Only touched when XaliStaff is loaded.
+    compileOnly(libs.xali.staff.api)
+    testImplementation(libs.xali.staff.api)
 }
 
 tasks {
     jar { enabled = false }
+    test { useJUnitPlatform() }
     build {
         dependsOn(shadowJar)
     }

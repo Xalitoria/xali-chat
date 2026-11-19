@@ -134,16 +134,21 @@ class XaliChat(
     private fun connectLogs() {
         pings?.close()
         pings = null
+        unregisterHistory()
         logs?.close()
         logs = null
-        if (!config.plan.page || !proxy.pluginManager.isLoaded("plan")) return
+        val page = config.plan.page && proxy.pluginManager.isLoaded("plan")
+        val history = config.staff.history && proxy.pluginManager.isLoaded("xalistaff")
+        if (!page && !history) return
         try {
             logs = LogDatabase.connect(config.database, dataDirectory)
         } catch (e: Exception) {
             val why = generateSequence<Throwable>(e) { it.cause }.last().message ?: e.javaClass.simpleName
-            logger.warn("Plan is on this proxy, but the log database can't be reached ({}), so the log page is off: check `database` in config.yml", why)
+            logger.warn("The log is wanted by {}, but its database can't be reached ({}), so it is off: check `database` in config.yml", listOfNotNull("the log page".takeIf { page }, "XaliStaff's history".takeIf { history }).joinToString(" and "), why)
             return
         }
+        if (history) registerHistory()
+        if (!page) return
         pings = LogPings(config.redis, "proxy", logChanges, SyncLog()).also { it.start() }
         if (planHooked) return
         try {
@@ -153,6 +158,24 @@ class XaliChat(
             planPage = page
         } catch (e: NoClassDefFoundError) {
             logger.warn("Plan is loaded but its API couldn't be used, so the log page is off", e)
+        }
+    }
+
+    /** Offers the log to XaliStaff's search of the past, which XaliStaff reaches only through this (it may be absent or too old to have the API). */
+    private fun registerHistory() {
+        try {
+            ChatHistory.Hook.register(ChatHistory({ config.staff.messages }))
+            logger.info("XaliStaff found: staff can search the chat and command log from the mod")
+        } catch (e: Throwable) {
+            logger.warn("XaliStaff is loaded but its history API couldn't be used, so staff can't search the log from the mod", e)
+        }
+    }
+
+    private fun unregisterHistory() {
+        try {
+            ChatHistory.Hook.unregister()
+        } catch (_: Throwable) {
+            // XaliStaff is gone, and with it the registry.
         }
     }
 
@@ -193,6 +216,7 @@ class XaliChat(
     override fun close() {
         sync?.close()
         pings?.close()
+        unregisterHistory()
         try { planPage?.unhook() } catch (e: NoClassDefFoundError) { /* Plan is gone */ }
         logs?.close()
     }

@@ -26,6 +26,8 @@ data class ProxyConfig(
     val redis: RedisSettings = RedisSettings(),
     @YamlComment("The chat log page in Plan, when Plan's web server runs on this proxy.")
     val plan: Plan = Plan(),
+    @YamlComment("What XaliChat tells XaliStaff's search about the past, when XaliStaff is on this proxy.")
+    val staff: Staff = Staff(),
     @YamlComment(
         "The database the servers write their logs to, which the log page reads. The same settings as the servers' config.yml",
         "(not their server-name). It is only read from, so a user that may only SELECT will do. A restart is needed for a new prefix; the rest is read again by /xalichatv reload.",
@@ -37,6 +39,14 @@ data class ProxyConfig(
         @YamlComment("Serves the searchable log page at /xalichat on Plan's web server and puts it in XaliChat's card on Plan's plugin pages. Plan's login must be on, and a Plan user needs the xalichat.log permission.")
         val page: Boolean = true,
         @YamlComment("Whether Plan users with xalichat.messages may read private messages. Only servers with logging.messages.enable log them.")
+        val messages: Boolean = true,
+    )
+
+    @Serializable
+    data class Staff(
+        @YamlComment("Lets staff with the staff tools search the chat and command log from the mod's chat search (the same database as the log page). They need xalichat.log on the proxy to be shown it.")
+        val history: Boolean = true,
+        @YamlComment("Whether private messages are in it too, for staff with xalichat.messages. Only servers with logging.messages.enable log them.")
         val messages: Boolean = true,
     )
 
