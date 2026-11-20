@@ -20,7 +20,7 @@ import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.util.PrivateMessageGates
-import net.xalitoria.staff.StaffTab
+import net.xalitoria.staff.StaffChannel
 import mc.xalitoria.chat.paper.util.ProxyPlayers
 import mc.xalitoria.chat.paper.util.ReplyTracker
 import mc.xalitoria.chat.paper.util.SpyNotifier
@@ -148,7 +148,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
             !whisper.bypassIgnore && !PrivateMessageGates.allows(whisper.fromUuid, target) ->
                 Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
             else -> {
-                StaffHook.send(target, StaffTab.PRIVATE, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
+                StaffHook.send(target, StaffChannel.PRIVATE, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
                     it.resolvePlaceholders(null, target)
                 })
                 ReplyTracker.remember(target, whisper.from)

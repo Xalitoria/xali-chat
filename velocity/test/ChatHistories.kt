@@ -8,7 +8,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** What XaliChat's log says to XaliStaff: which tab and permission each kind of line carries, and what is asked of the database. */
+/** What XaliChat's log says to XaliStaff: which channel and permission each kind of line carries, and what is asked of the database. */
 class ChatHistories {
     private val id = UUID(1, 1)
     private val rows = listOf(
@@ -25,15 +25,15 @@ class ChatHistories {
         rows.filter { it.kind in filter.kinds }
     })
 
-    private fun query(vararg words: String, player: String? = null, tab: String? = null, from: Long = 0, limit: Int = 50, until: Long = 0) =
-        HistoryQuery(words.toList(), player, tab, from, limit, UUID(9, 9), until)
+    private fun query(vararg words: String, player: String? = null, channel: String? = null, from: Long = 0, limit: Int = 50, until: Long = 0) =
+        HistoryQuery(words.toList(), player, channel, from, limit, UUID(9, 9), until)
 
     @Test
-    fun `each kind of line is in its own tab and asks for the permission of its log`() {
+    fun `each kind of line is in its own channel and asks for the permission of its log`() {
         val entries = provider().search(query()).associateBy { it.time }
-        assertEquals("general" to "xalichat.log", entries[300]?.let { it.tab to it.permission })
-        assertEquals("command-spy" to "xalichat.log", entries[200]?.let { it.tab to it.permission })
-        assertEquals("social-spy" to "xalichat.messages", entries[100]?.let { it.tab to it.permission })
+        assertEquals("general" to "xalichat.log", entries[300]?.let { it.channel to it.permission })
+        assertEquals("command-spy" to "xalichat.log", entries[200]?.let { it.channel to it.permission })
+        assertEquals("social-spy" to "xalichat.messages", entries[100]?.let { it.channel to it.permission })
         assertEquals("/home base", entries[200]?.text)
         assertEquals("-> Bob: psst", entries[100]?.text)
         assertEquals("survival", entries[300]?.server)
@@ -46,11 +46,11 @@ class ChatHistories {
     }
 
     @Test
-    fun `a tab filter looks at the kinds of that tab, and at none for a tab the log has no lines of`() {
-        provider().search(query(tab = "command-spy"))
+    fun `a channel filter looks at the kinds of that channel, and at none for a channel the log has no lines of`() {
+        provider().search(query(channel = "command-spy"))
         assertEquals(setOf(LogKind.COMMAND), seen?.kinds)
         seen = null
-        assertEquals(emptyList(), provider().search(query(tab = "economy-spy")))
+        assertEquals(emptyList(), provider().search(query(channel = "economy-spy")))
         assertNull(seen, "no query is made for a tab that can't have lines")
     }
 

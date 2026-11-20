@@ -5,7 +5,7 @@ import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.CommandAliases
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.external.StaffHook
-import net.xalitoria.staff.StaffTab
+import net.xalitoria.staff.StaffChannel
 import mc.xalitoria.chat.paper.util.SpyState
 import mc.xalitoria.chat.paper.util.resolvePlaceholders
 import org.bukkit.event.EventHandler
@@ -32,7 +32,7 @@ class CommandSpyEvent(private val plugin: XaliChat) : Listener {
         SpyState.commandSpies.forEach { id ->
             val viewer = plugin.server.getPlayer(id) ?: return@forEach
             if (viewer.uniqueId == player.uniqueId || !viewer.hasPermission(Permissions.CMD_ADMIN_SPY_COMMAND)) return@forEach
-            StaffHook.info(viewer, StaffTab.COMMAND_SPY, msg.format(player.name, raw) { it.resolvePlaceholders(player, viewer) })
+            StaffHook.info(viewer, StaffChannel.COMMAND_SPY, msg.format(player.name, raw) { it.resolvePlaceholders(player, viewer) })
         }
     }
 }

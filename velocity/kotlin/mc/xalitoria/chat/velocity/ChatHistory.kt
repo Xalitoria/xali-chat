@@ -5,7 +5,7 @@ import com.xalitoria.chat.logs.LogKind
 import com.xalitoria.chat.logs.LogRepository
 import com.xalitoria.chat.logs.LogRow
 import kotlinx.coroutines.runBlocking
-import net.xalitoria.staff.StaffTab
+import net.xalitoria.staff.StaffChannel
 import net.xalitoria.staff.history.HistoryEntry
 import net.xalitoria.staff.history.HistoryQuery
 import net.xalitoria.staff.history.StaffHistory
@@ -30,8 +30,8 @@ class ChatHistory(
 
     override fun search(query: HistoryQuery): List<HistoryEntry> {
         val kinds = if (messages()) LogKind.entries.toSet() else LogKind.entries.toSet() - LogKind.MESSAGE
-        if (query.tab != null && kinds.none { tab(it).equals(query.tab, ignoreCase = true) }) return []
-        val chosen = kinds.filter { query.tab == null || tab(it).equals(query.tab, ignoreCase = true) }.toSet()
+        if (query.channel != null && kinds.none { channel(it).equals(query.channel, ignoreCase = true) }) return []
+        val chosen = kinds.filter { query.channel == null || channel(it).equals(query.channel, ignoreCase = true) }.toSet()
         // The database matches one piece of text, and that in names too; the words are checked on what comes back, which is also where XaliStaff looks again. So a batch can hold fewer
         // matches than rows: batches are read, each one starting where the last was settled, until there are enough, or the log has no more (a short batch), or [MAX_BATCHES] have been read.
         val found = ArrayList<HistoryEntry>()
@@ -57,9 +57,9 @@ class ChatHistory(
 
     /** [row] as XaliStaff wants it. */
     fun entry(row: LogRow): HistoryEntry = when (row.kind) {
-        LogKind.CHAT -> HistoryEntry(row.timestampMillis, tab(row.kind), row.username, row.uniqueId, row.text, row.server, LOG)
-        LogKind.COMMAND -> HistoryEntry(row.timestampMillis, tab(row.kind), row.username, row.uniqueId, "/${row.text}", row.server, LOG)
-        LogKind.MESSAGE -> HistoryEntry(row.timestampMillis, tab(row.kind), row.username, row.uniqueId, "-> ${row.target.orEmpty()}: ${row.text}", row.server, MESSAGES)
+        LogKind.CHAT -> HistoryEntry(row.timestampMillis, channel(row.kind), row.username, row.uniqueId, row.text, row.server, LOG)
+        LogKind.COMMAND -> HistoryEntry(row.timestampMillis, channel(row.kind), row.username, row.uniqueId, "/${row.text}", row.server, LOG)
+        LogKind.MESSAGE -> HistoryEntry(row.timestampMillis, channel(row.kind), row.username, row.uniqueId, "-> ${row.target.orEmpty()}: ${row.text}", row.server, MESSAGES)
     }
 
     /** Puts [ChatHistory] in and out of XaliStaff's registry; a class of its own so that the one that has to be loaded without XaliStaff doesn't name it. */
@@ -86,10 +86,10 @@ class ChatHistory(
         /** How many batches of the log one query reads at most, which bounds how long a rare word can keep the database busy. */
         const val MAX_BATCHES = 5
 
-        fun tab(kind: LogKind): String = when (kind) {
-            LogKind.CHAT -> StaffTab.GENERAL
-            LogKind.COMMAND -> StaffTab.COMMAND_SPY
-            LogKind.MESSAGE -> StaffTab.SOCIAL_SPY
+        fun channel(kind: LogKind): String = when (kind) {
+            LogKind.CHAT -> StaffChannel.GENERAL
+            LogKind.COMMAND -> StaffChannel.COMMAND_SPY
+            LogKind.MESSAGE -> StaffChannel.SOCIAL_SPY
         }
     }
 }

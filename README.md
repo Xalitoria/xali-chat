@@ -32,7 +32,7 @@ optional DiscordSRV 3.0 (Ascension) integration. A small Velocity plugin relays 
 | DiscordSRV-Ascension | No | Chat bridge to Discord. |
 | Plan | No | Chat, command and private message log on Plan's pages, see [Plan](#plan). On a network, Plan on the proxy serves it. |
 | SuperVanish, PremiumVanish | No | Vanished players are hidden from player lists and private messages. |
-| [XaliStaff](../staff/README.md) | No | Private messages and the social spy and command spy lines go to the tabs of a player who has its client mod, see [XaliStaff](#xalistaff). |
+| [XaliStaff](../staff/README.md) | No | Private messages and the social spy and command spy lines go to the channels of a player who has its client mod, see [XaliStaff](#xalistaff). |
 | Essentials | No | Loaded after XaliChat; plain labels it owns are taken over, see [Commands](#commands). |
 
 ### Modules
@@ -489,7 +489,7 @@ only Bukkit and Java types.
 
 ### XaliStaff
 
-With [XaliStaff](../staff/README.md) on the server, a player who has its client mod gets these messages in a tab of the mod's chat instead of in
+With [XaliStaff](../staff/README.md) on the server, a player who has its client mod gets these messages in a channel of the mod's chat instead of in
 the main chat:
 
 | Message | Tab |
@@ -499,17 +499,17 @@ the main chat:
 | A command spy line | `command-spy` |
 
 The text is the one in the language file, colored as it is in the chat. Nothing changes for a player without the mod, and nothing changes
-without XaliStaff: the messages are sent as they always were. There is nothing to configure here; which tabs exist, what they are called and
-who is given them is set in XaliStaff's `tabs.yml` on the proxy (a server that has removed a tab shows its messages in the default tab).
+without XaliStaff: the messages are sent as they always were. There is nothing to configure here; which channels exist, what they are called and
+who is given them is set in XaliStaff's `channels.yml` on the proxy (a server that has removed a channel shows its messages in the default channel).
 Messages of the other plugins and the chat itself are not sorted by this: for those, put a `[tab:<id>]` prefix at the start of the message in
 the plugin's own message file, see XaliStaff's [Tagging a message](../staff/README.md#tagging-a-message).
 
-XaliChat uses `net.xalitoria.staff.StaffTabs` of [XaliStaff's API](../staff/README.md#the-api) for this, asks for it each time it sends, and
+XaliChat uses `net.xalitoria.staff.StaffChannels` of [XaliStaff's API](../staff/README.md#the-api) for this, asks for it each time it sends, and
 touches it only from `external/StaffHook`.
 
 **History for staff.** The proxy plugin also registers the chat, command and private message logs as a source of XaliStaff's [history](../staff/README.md#the-history): a staff member with the mod's staff tools open
 presses **Search the server's log** in its chat search, or scrolls up past the top of a tab in the chat, and gets what was said before they joined, from the same database as the [log page](#searching-the-chat-log) (the proxy's `database` section; it is read, never written).
-XaliStaff decides who is shown what, and the lines say what they need: chat is in the `general` tab, commands in `command-spy` (so staff who have that tab), and private messages in `social-spy` (so staff who have that tab); chat and commands need the permission `xalichat.log`
+XaliStaff decides who is shown what, and the lines say what they need: chat is in the `general` channel, commands in `command-spy` (so staff who are given that channel), and private messages in `social-spy` (so staff who are given that channel); chat and commands need the permission `xalichat.log`
 and private messages `xalichat.messages` (the nodes of the Plan page, now checked on the proxy for the staff member), on top of `xalistaff.history`. `player:` is matched exactly against a name or uuid here. In the proxy's `config.yml`:
 
 | Key | Default | Description |
@@ -870,7 +870,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/common` `LogPings` | Log pings: one a window however many writes, none to the sender itself, and a plain count without Redis. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `RemoteDatabase` | The schema setup and the log page's queries (newest-first search, an escaped `LIKE`, the timeline's grouping) on a real MariaDB and MySQL server, each with its own driver. Needs both: skipped unless `XALI_MARIADB_TEST` and `XALI_MYSQL_TEST` (`host:port`, root, empty `xalichat` database, over TLS) and `XALI_DB_PASSWORD` are set. |
 | `chat/paper` `LogSearch` | The merged log search and its focus window, the timeline's histogram, the page's search syntax and framed scope, the pings' short answer, and who the log page lets in. It tests code that lives in `chat/common` (`logs`) and runs here because it needs the Paper side's database setup. Uses a temporary SQLite database. |
-| `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the tab and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `social-spy` with `xalichat.messages`), private messages left out by the config, a tab filter asking only the kinds of that tab, what goes to the database against what is checked afterwards, a page asking for the rows before a time, and batches read until there are enough matches. The database is a stand-in. |
+| `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the channel and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `social-spy` with `xalichat.messages`), private messages left out by the config, a channel filter asking only the kinds of that channel, what goes to the database against what is checked afterwards, a page asking for the rows before a time, and batches read until there are enough matches. The database is a stand-in. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
 | `chat/paper` `Filter`, `FilterPermutations` | Tools for the unfinished phrase filter, which the plugin does not load. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): the value of a click event stays as written. |
@@ -927,7 +927,7 @@ they interact.
 ## See also
 
 - [XaliFriends](../friends/README.md) — friend system that limits private messages to friends through the gate API
-- [XaliStaff](../staff/README.md) — client mod with a tab per kind of message; private messages and the spies go to its tabs
+- [XaliStaff](../staff/README.md) — client mod with a channel per kind of message; private messages and the spies go to its channels
 - [XaliMenu](../menu/README.md) — inventory menus that use the same text formatting
 - [Gradle plugin](../xali-gradle/README.md) — descriptors and library loading
 - [Root README](../README.md) — the workspace

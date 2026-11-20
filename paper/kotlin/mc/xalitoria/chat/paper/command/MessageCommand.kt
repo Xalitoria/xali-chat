@@ -28,7 +28,7 @@ import mc.xalitoria.chat.paper.modal.command.XCommand
 import mc.xalitoria.chat.paper.util.*
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
-import net.xalitoria.staff.StaffTab
+import net.xalitoria.staff.StaffChannel
 import org.bukkit.entity.Player
 import java.util.UUID
 
@@ -137,10 +137,10 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                     return
                 }
                 // Placeholders always describe the *other* party, as seen by the reader.
-                StaffHook.send(sender, StaffTab.PRIVATE, msg.player.sender(sender.name, target.name, message) {
+                StaffHook.send(sender, StaffChannel.PRIVATE, msg.player.sender(sender.name, target.name, message) {
                     it.resolvePlaceholders(target, sender)
                 })
-                StaffHook.send(target, StaffTab.PRIVATE, msg.player.target(sender.name, target.name, message) {
+                StaffHook.send(target, StaffChannel.PRIVATE, msg.player.target(sender.name, target.name, message) {
                     it.resolvePlaceholders(sender as? Player, target)
                 })
                 ReplyTracker.remember(sender, target.name)
@@ -181,7 +181,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                         when (ack?.status) {
                             Message.WhisperAck.Status.DELIVERED -> {
                                 val name = ack.name ?: proxyName
-                                StaffHook.send(sender, StaffTab.PRIVATE, msg.player.sender(sender.name, name, message))
+                                StaffHook.send(sender, StaffChannel.PRIVATE, msg.player.sender(sender.name, name, message))
                                 ReplyTracker.remember(sender, name)
                                 record(sender, null, name, message)
                                 // Only spies on this server are told here; the receiver's server tells its own.
