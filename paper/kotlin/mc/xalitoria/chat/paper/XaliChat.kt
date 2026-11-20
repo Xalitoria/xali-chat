@@ -15,6 +15,7 @@ import mc.xalitoria.chat.paper.concurrent.ProxyMessenger
 import mc.xalitoria.chat.paper.data.config.*
 import mc.xalitoria.chat.paper.data.db.DatabaseManager
 import mc.xalitoria.chat.paper.data.log.LogService
+import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.external.plan.PlanHook
 import mc.xalitoria.chat.paper.external.protocol.*
@@ -144,6 +145,7 @@ class XaliChat : JavaPlugin() {
         server.messenger.unregisterIncomingPluginChannel(this)
         server.servicesManager.unregisterAll(this)
         if (::announcements.isInitialized) announcements.close()
+        StaffHook.clear()
         if (server.pluginManager.getPlugin("Plan") != null) try { PlanHook.unhook() } catch (e: NoClassDefFoundError) { }
         DatabaseManager.close()
     }
@@ -180,6 +182,7 @@ class XaliChat : JavaPlugin() {
         if (::logs.isInitialized) applyPacketListeners()
         messageConfig.load()
         messageConfig.save()
+        with(messageConfig.data.staff) { StaffHook.declare(privateMessages, commandSpy, socialSpy) }
         characterRule = CharacterRule(config.data.characters.allow)
         if (!config.data.characters.known) logger.warning("characters.mode '${config.data.characters.mode}' is not one of allow, alert, strip or block; characters are not limited.")
         // Not created yet on the first reload; starting it loads the file itself.

@@ -492,17 +492,18 @@ only Bukkit and Java types.
 With [XaliStaff](../staff/README.md) on the server, a player who has its client mod gets these messages in a channel of the mod's chat instead of in
 the main chat:
 
-| Message | Tab |
+| Message | Channel |
 |---|---|
 | A private message the player sends, and one they receive, from another player, the console or another server | `private` |
 | A social spy line | `social-spy` |
 | A command spy line | `command-spy` |
 
 The text is the one in the language file, colored as it is in the chat. Nothing changes for a player without the mod, and nothing changes
-without XaliStaff: the messages are sent as they always were. There is nothing to configure here; which channels exist, what they are called and
-who is given them is set in XaliStaff's `channels.yml` on the proxy (a server that has removed a channel shows its messages in the default channel).
-Messages of the other plugins and the chat itself are not sorted by this: for those, put a `[tab:<id>]` prefix at the start of the message in
-the plugin's own message file, see XaliStaff's [Tagging a message](../staff/README.md#tagging-a-message).
+without XaliStaff: the messages are sent as they always were. On start and reload, XaliChat declares its channel display names to XaliStaff
+(`staff.private`, `staff.command-spy` and `staff.social-spy` in the language file), and clears them on disable; permissions in XaliStaff's
+`channels.yml` are never loosened, and a server that has removed a channel shows its messages in the default channel.
+Messages of the other plugins and the chat itself are not sorted by this: for those, put a `[channel:<id>]` identifier at the start of the message in
+the plugin's own message file, see XaliStaff's [Identifying a message](../staff/README.md#identifying-a-message).
 
 XaliChat uses `net.xalitoria.staff.StaffChannels` of [XaliStaff's API](../staff/README.md#the-api) for this, asks for it each time it sends, and
 touches it only from `external/StaffHook`.

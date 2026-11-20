@@ -7,7 +7,9 @@ import com.xalitoria.util.message.MINI
 import com.xalitoria.util.message.send
 import mc.xalitoria.chat.paper.XaliChat.Companion.INSTANCE
 import net.kyori.adventure.text.Component
+import net.xalitoria.staff.StaffChannel
 import net.xalitoria.staff.StaffChannels
+import net.xalitoria.staff.channel.StaffChannelInfo
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 
@@ -20,6 +22,9 @@ import org.bukkit.entity.Player
  */
 object StaffHook {
     private const val PLUGIN = "XaliStaff"
+    private const val OWNER = "XaliChat"
+    private const val COMMAND_SPY_PERM = "xalistaff.channel.command-spy"
+    private const val SOCIAL_SPY_PERM = "xalistaff.channel.social-spy"
 
     /** [message] to [target], in the channel [channel] if [target] has the mod and as a chat message if not. [message] is a language-file text, with its colors. */
     fun send(target: CommandSender, channel: String, message: String?) {
@@ -36,6 +41,36 @@ object StaffHook {
     /** [send] with the color of a note, as `info` has. */
     fun info(target: CommandSender, channel: String, message: String?) {
         if (message != null) send(target, channel, INFO_COLOR + message)
+    }
+
+    /**
+     * Tells XaliStaff what XaliChat calls the channels it sends to (from the language file), so every player's mod updates at once on start and reload.
+     * Permissions written in XaliStaff's `channels.yml` are never loosened.
+     */
+    fun declare(privateName: String, commandSpyName: String, socialSpyName: String) {
+        val channels = channels() ?: return
+        try {
+            channels.declare(
+                OWNER,
+                listOf(
+                    StaffChannelInfo(StaffChannel.PRIVATE, privateName),
+                    StaffChannelInfo(StaffChannel.COMMAND_SPY, commandSpyName, COMMAND_SPY_PERM),
+                    StaffChannelInfo(StaffChannel.SOCIAL_SPY, socialSpyName, SOCIAL_SPY_PERM),
+                ),
+            )
+        } catch (_: NoClassDefFoundError) {
+            // An older XaliStaff without channel declarations.
+        }
+    }
+
+    /** Removes XaliChat's channel declarations when the plugin disables, so `channels.yml` names return. */
+    fun clear() {
+        val channels = channels() ?: return
+        try {
+            channels.declare(OWNER, emptyList())
+        } catch (_: NoClassDefFoundError) {
+            // An older XaliStaff without channel declarations.
+        }
     }
 
     private fun channels(): StaffChannels? {

@@ -11,8 +11,19 @@ private const val HEAD = "{#a0a>}&lXALI{#fff<}&f&lCHAT &7>"
 
 @Serializable
 data class MessageConfig(
-    val commands: Commands = Commands()
+    val commands: Commands = Commands(),
+    @YamlComment("Display names declared to XaliStaff's client mod for the chat channels XaliChat sends to.")
+    val staff: Staff = Staff(),
 ) {
+    @Serializable
+    data class Staff(
+        @SerialName("private")
+        val privateMessages: String = "Private",
+        @SerialName("command-spy")
+        val commandSpy: String = "Command spy",
+        @SerialName("social-spy")
+        val socialSpy: String = "Social spy",
+    )
     @Serializable
     data class Commands(
         @SerialName("no-permission")
