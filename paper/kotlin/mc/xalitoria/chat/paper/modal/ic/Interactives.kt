@@ -65,22 +65,79 @@ class Interactives(private val plugin: XaliChat) : Listener {
      * Plain-text stand-ins for the tokens [player] used in [text], for bridges that can't show hover or click
      * components. Independent of [expand], so it doesn't matter which listener sees the message first.
      */
-    fun describe(player: Player, text: String): Map<Token, String> {
-        if (!plugin.config.data.interactiveChat || '[' !in text) return emptyMap()
+    fun describe(player: Player, text: String): Map<Token, String> = capture(player, text).descriptions
+
+    /**
+     * Captures both plain-text stand-ins and full immutable snapshots (item, inventory, ender chest, ping) on the
+     * player's owning region thread so DiscordSRV can render PNG embeds and handle interactive slot inspection off-thread.
+     */
+    fun capture(player: Player, text: String): ItemDetails.InteractiveCapture {
+        if (!plugin.config.data.interactiveChat || '[' !in text) {
+            return ItemDetails.InteractiveCapture(player.name, emptyMap())
+        }
         return player.onOwnThread {
-            Token.entries
-                .filter { it.text in text && player.hasPermission(it.permission) }
-                .mapNotNull { token ->
-                    when (token) {
-                        Token.ITEM -> player.inventory.itemInMainHand.takeUnless { it.isEmpty }
-                            ?.let { PLAIN.serialize(GlobalTranslator.render(itemComponent(it), Locale.US)) }
-                        Token.INVENTORY -> "[Inventory]"
-                        Token.ENDER -> "[Ender Chest]"
-                        Token.PING -> "[${player.ping}ms]"
-                    }?.let { token to it }
+            val allowed = Token.entries.filter { it.text in text && player.hasPermission(it.permission) }
+            val descriptions = LinkedHashMap<Token, String>()
+            var itemSnap: ItemDetails.ItemSnapshot? = null
+            var invSnap: ItemDetails.InventorySnapshot? = null
+            var enderSnap: ItemDetails.ContainerSnapshot? = null
+            var pingVal: Int? = null
+
+            for (token in allowed) {
+                when (token) {
+                    Token.ITEM -> {
+                        val held = player.inventory.itemInMainHand.takeUnless { it.isEmpty }
+                        if (held != null) {
+                            descriptions[token] = PLAIN.serialize(GlobalTranslator.render(itemComponent(held), Locale.US))
+                            itemSnap = ItemDetails.captureItem(held)
+                        }
+                    }
+                    Token.INVENTORY -> {
+                        descriptions[token] = "[Inventory]"
+                        val contents = player.inventory.storageContents
+                        val storage = LinkedHashMap<Int, ItemDetails.ItemSnapshot>()
+                        val hotbar = LinkedHashMap<Int, ItemDetails.ItemSnapshot>()
+                        contents.drop(HOTBAR).forEachIndexed { idx, stack ->
+                            if (stack != null && !stack.isEmpty) storage[idx] = ItemDetails.captureItem(stack)
+                        }
+                        contents.take(HOTBAR).forEachIndexed { idx, stack ->
+                            if (stack != null && !stack.isEmpty) hotbar[idx] = ItemDetails.captureItem(stack)
+                        }
+                        val armor = LinkedHashMap<Int, ItemDetails.ItemSnapshot>()
+                        player.inventory.armorContents.reversed().forEachIndexed { idx, stack ->
+                            if (stack != null && !stack.isEmpty) armor[idx] = ItemDetails.captureItem(stack)
+                        }
+                        val offhand = player.inventory.itemInOffHand.takeUnless { it.isEmpty }?.let { ItemDetails.captureItem(it) }
+                        invSnap = ItemDetails.InventorySnapshot(
+                            title = msg.inventoryTitle(player.name),
+                            playerName = player.name,
+                            storage = storage,
+                            hotbar = hotbar,
+                            armor = armor,
+                            offhand = offhand,
+                            xpLevel = player.level,
+                        )
+                    }
+                    Token.ENDER -> {
+                        descriptions[token] = "[Ender Chest]"
+                        val slots = LinkedHashMap<Int, ItemDetails.ItemSnapshot>()
+                        player.enderChest.contents.forEachIndexed { idx, stack ->
+                            if (stack != null && !stack.isEmpty) slots[idx] = ItemDetails.captureItem(stack)
+                        }
+                        enderSnap = ItemDetails.ContainerSnapshot(
+                            title = Component.text(msg.enderTitle(player.name)),
+                            rows = ((player.enderChest.size + 8) / 9).coerceIn(1, 6),
+                            slots = slots,
+                        )
+                    }
+                    Token.PING -> {
+                        pingVal = player.ping
+                        descriptions[token] = "[${player.ping}ms]"
+                    }
                 }
-                .toMap()
-        }.orEmpty()
+            }
+            ItemDetails.InteractiveCapture(player.name, descriptions, itemSnap, invSnap, enderSnap, pingVal)
+        } ?: ItemDetails.InteractiveCapture(player.name, emptyMap())
     }
 
     fun Component.expandTokens(tokens: Map<Token, Component>): Component =

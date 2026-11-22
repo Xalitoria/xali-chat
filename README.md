@@ -89,6 +89,7 @@ treat it as optional, see [Working with other plugins](#working-with-other-plugi
 | `plugins/XaliChat/xalichat.db` | The database when `database.type` is `sqlite` (the file name is `database.sqlite.filename`). |
 | `plugins/XaliChat/nicknames.db` | Nicknames, when `database` is shared (MariaDB or MySQL) and `nickname.remote` is off. |
 | `plugins/XaliChat/exports/` | Output of `/chatlog export`. |
+| `plugins/XaliChat/assets/` | Cached vanilla Minecraft client jar used to render interactive chat PNG embeds for DiscordSRV-Ascension. |
 | `plugins/xalichat/config.yml` (proxy) | Settings of the [Velocity relay](#velocity-relay), and of the [log page](#on-a-network-plan-on-the-proxy) there. |
 | `plugins/xalichat/announcements.yml`, `announcements.state.json`, `libraries/` (proxy) | The master announcements with their save times, and the libraries the proxy plugin downloaded. |
 
@@ -110,6 +111,7 @@ reloads the proxy's own plugin and `/xalichatv greload` the proxy and every serv
 | `nickname` | on | `enable`, `remote` (keep nicknames in the database), `max-length` (16, at most 64), `unique`. |
 | `characters` | `allow` | Limits chat to [basic characters](#limiting-characters): `allow`, `alert`, `strip` or `block`. |
 | `plan` | on | See [Plan](#plan). |
+| `discord` | on | DiscordSRV-Ascension interactive embeds: `interactive-embeds` (PNG embeds and interactive controls), `download-assets` (cache vanilla client assets into `plugins/XaliChat/assets/`), `resource-pack` (optional overlay pack zip; empty auto-detects Nexo, Oraxen or ItemsAdder). Applies on reload. |
 | `logging` | database | `chat.database`, `commands.database` and `commands.ignored-commands`. Without the database, entries go to the server log as `CHATLOG|...` and `CMDLOG|...` lines. `messages.enable` (off) also records private messages, in the database only. |
 
 `database.type: mariadb` uses MariaDB's driver and `mysql` MySQL's. The MySQL driver cannot read MariaDB 11's metadata,
@@ -216,9 +218,26 @@ disables the feature.
 | `[ender]` | A snapshot of the ender chest (`/xview`). | `xalichat.interactive.ender` |
 | `[ping]` | The latency. | `xalichat.interactive.ping` |
 
-With DiscordSRV installed, the tokens are sent to Discord as plain text, MiniMessage tags and colors are stripped from
-outgoing messages, and colors in Discord messages are limited by `xalichat.format.discord` of the linked player.
-Unlinked users get none.
+With DiscordSRV-Ascension installed, outgoing messages strip formatting tags and replace tokens with readable
+stand-ins. When `discord.interactive-embeds` is on (the default), XaliChat also attaches rendered Minecraft PNG
+embeds directly to the Discord message:
+
+- **`[item]`** renders the item's icon (2D texture or isometric 3D block cube, with dye/potion tinting and enchantment
+  glint) and a Minecraft-styled tooltip PNG (enchantments, armor trims, potion effects, lore, durability, and a nested
+  container grid for shulker boxes and bundles). Written and writable books also get a **Read Book** button that opens
+  an ephemeral rendered page viewer with **Previous** / **Next** pagination. Shulker boxes and bundles get a slot-picker
+  dropdown to inspect individual items ephemerally.
+- **`[inv]`** renders the player's inventory GUI (armor, offhand, XP level, 3×9 storage, and hotbar) with a slot-picker
+  dropdown for ephemeral item tooltips.
+- **`[ender]`** renders the player's ender chest GUI with a slot-picker dropdown.
+
+Vanilla textures, models, `ascii.png` font glyphs and English translations are downloaded once from Mojang's version
+manifest and cached in `plugins/XaliChat/assets/<version>-client.jar` when `discord.download-assets` is on. An optional
+server resource pack zip (`discord.resource-pack`, or auto-detected from Nexo, Oraxen or ItemsAdder when empty) is
+layered on top so custom items and models render too.
+
+For incoming Discord messages, colors are limited by `xalichat.format.discord` of the linked player; unlinked users get
+none.
 
 ## Announcements
 
@@ -875,6 +894,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
 | `chat/paper` `Filter`, `FilterPermutations` | Tools for the unfinished phrase filter, which the plugin does not load. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): the value of a click event stays as written. |
+| `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders) and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages. |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
 
 ```console

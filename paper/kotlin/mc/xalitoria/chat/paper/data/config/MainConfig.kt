@@ -40,6 +40,8 @@ data class MainConfig(
     val characters: Characters = Characters(),
     @YamlComment("Shows the chat and command log on Plan's player and server pages when Plan is installed. Needs a restart.")
     val plan: Plan = Plan(),
+    @YamlComment("DiscordSRV-Ascension integration: renders [item], [inv], [ender] and books as Minecraft PNG embeds. Applies on reload.")
+    val discord: Discord = Discord(),
     @YamlComment(
         "Where chat and commands are recorded: the database when 'database' is true, otherwise (or",
         "if a write fails) the server log as CHATLOG|... / CMDLOG|... lines. Private messages are only",
@@ -80,6 +82,22 @@ data class MainConfig(
             fun isIgnored(label: String): Boolean = label.lowercase() in ignored
         }
     }
+
+    @Serializable
+    data class Discord(
+        @YamlComment("Attach rendered Minecraft PNG embeds and interactive slot/book controls to Discord messages for [item], [inv] and [ender].")
+        @SerialName("interactive-embeds")
+        val interactiveEmbeds: Boolean = true,
+        @YamlComment("Download and cache the matching vanilla Minecraft client jar into plugins/XaliChat/assets/ for textures, fonts and models.")
+        @SerialName("download-assets")
+        val downloadAssets: Boolean = true,
+        @YamlComment(
+            "Optional server resource pack zip overlaid on top of vanilla assets (custom items, models and textures).",
+            "Leave empty to auto-detect Nexo, Oraxen or ItemsAdder packs when present.",
+        )
+        @SerialName("resource-pack")
+        val resourcePack: String = "",
+    )
 
     @Serializable
     data class Plan(

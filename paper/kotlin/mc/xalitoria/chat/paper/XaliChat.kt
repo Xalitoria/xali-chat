@@ -30,6 +30,8 @@ import org.bukkit.event.Listener
 import org.bukkit.event.server.PluginEnableEvent
 import org.bukkit.plugin.ServicePriority
 import org.bukkit.plugin.java.JavaPlugin
+import java.nio.file.Path
+import kotlin.io.path.isRegularFile
 import kotlin.time.Duration.Companion.minutes
 
 class XaliChat : JavaPlugin() {
@@ -65,6 +67,9 @@ class XaliChat : JavaPlugin() {
     lateinit var commandLog: CommandLogEvent
 
     lateinit var interactive: Interactives
+        private set
+
+    lateinit var assets: MinecraftAssets
         private set
 
     private var discordSrv: DiscordSRVAddon? = null
@@ -121,10 +126,13 @@ class XaliChat : JavaPlugin() {
         // What other plugins can ask of this one (see :chat:api).
         server.servicesManager.register(NetworkPlayers::class.java, NetworkPlayers { name, viewer -> ProxyPlayers.isOnline(name, viewer) }, this, ServicePriority.Normal)
         interactive = Interactives(this)
+        assets = MinecraftAssets(
+            cacheDir = dataPath.resolve("assets"),
+            logInfo = { logger.info(it) },
+            logWarn = { logger.warning(it) },
+        )
         pm.registerEvents(interactive, this)
-        if (pm.getPlugin("DiscordSRV") != null) {
-            discordSrv = DiscordSRVAddon(interactive).also { it.register() }
-        }
+        hookDiscordSrv()
         pm.registerEvents(ChatEvent(INSTANCE), INSTANCE)
         pm.registerEvents(PlayerCacheListener(INSTANCE), INSTANCE)
         pm.registerEvents(CommandSpyEvent(INSTANCE), INSTANCE)
@@ -140,6 +148,7 @@ class XaliChat : JavaPlugin() {
         if (::logs.isInitialized) runBlocking { logs.close() }
         logPings?.close()
         discordSrv?.unregister()
+        if (::assets.isInitialized) assets.close()
         scope.cancel("XaliChat is disabling")
         server.messenger.unregisterOutgoingPluginChannel(this)
         server.messenger.unregisterIncomingPluginChannel(this)
@@ -170,6 +179,64 @@ class XaliChat : JavaPlugin() {
         )
     }
 
+    /** Hooks DiscordSRV-Ascension whenever it enables, whichever of the two loads first. */
+    private fun hookDiscordSrv() {
+        fun tryHook(): Boolean {
+            if (discordSrv != null) return true
+            return try {
+                val addon = DiscordSRVAddon(this, interactive, assets)
+                if (!addon.register()) return false
+                discordSrv = addon
+                loadInteractiveAssets()
+                debug("Hooked DiscordSRV-Ascension")
+                true
+            } catch (e: NoClassDefFoundError) {
+                debug("DiscordSRV-Ascension API is not available: {0}", e)
+                false
+            }
+        }
+        val existing = server.pluginManager.getPlugin("DiscordSRV-Ascension")
+            ?: server.pluginManager.getPlugin("DiscordSRV")
+        if (existing != null && existing.isEnabled && tryHook()) return
+        server.pluginManager.registerEvent(
+            PluginEnableEvent::class.java, object : Listener {}, EventPriority.MONITOR,
+            { _, event ->
+                val name = (event as PluginEnableEvent).plugin.name
+                if (name == "DiscordSRV-Ascension" || name == "DiscordSRV") tryHook()
+            },
+            this,
+        )
+    }
+
+    /** Loads vanilla client assets and any configured/auto-detected resource pack overlay off the server thread. */
+    private fun loadInteractiveAssets() {
+        if (!::assets.isInitialized) return
+        val discord = config.data.discord
+        if (!config.data.interactiveChat || !discord.interactiveEmbeds) return
+        val overlay = resolveResourcePack(discord.resourcePack)
+        val mcVersion = server.minecraftVersion
+        val download = discord.downloadAssets
+        scope.launch(Dispatchers.IO) {
+            assets.loadFromCacheOrDownload(mcVersion, download, overlay)
+        }
+    }
+
+    private fun resolveResourcePack(configured: String): Path? {
+        if (configured.isNotBlank()) {
+            val candidate = Path.of(configured).let { if (it.isAbsolute) it else dataPath.resolve(it) }.normalize()
+            if (candidate.isRegularFile()) return candidate
+            logger.warning("Configured discord.resource-pack not found: $candidate")
+            return null
+        }
+        val pluginsDir = dataPath.parent ?: return null
+        val autoPaths = [
+            pluginsDir.resolve("Nexo/pack/pack.zip"),
+            pluginsDir.resolve("Oraxen/pack/pack.zip"),
+            pluginsDir.resolve("ItemsAdder/output/generated.zip"),
+        ]
+        return autoPaths.firstOrNull { it.isRegularFile() }
+    }
+
     fun reload() {
         config.load()
         config.save()
@@ -187,6 +254,7 @@ class XaliChat : JavaPlugin() {
         if (!config.data.characters.known) logger.warning("characters.mode '${config.data.characters.mode}' is not one of allow, alert, strip or block; characters are not limited.")
         // Not created yet on the first reload; starting it loads the file itself.
         if (::announcements.isInitialized) announcements.reload()
+        if (discordSrv != null) loadInteractiveAssets()
         logger.pass(messageConfig.data.commands.reload.pass)
     }
 
