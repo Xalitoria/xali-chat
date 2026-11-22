@@ -31,6 +31,7 @@ object AnnounceCommand : XCommand(XaliChat.INSTANCE) {
     /** The command tree under [label]; [global] relays it through the proxy to every server, this one included. */
     fun node(label: String, global: Boolean): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(label)
+        .requires { it.sender.hasPermission(if (global) Permissions.CMD_ADMIN_ANNOUNCE_GLOBAL else Permissions.CMD_ADMIN_ANNOUNCE) }
         .executes { ctx -> ctx.source.sender fail msg.usage(label); Command.SINGLE_SUCCESS }
         .then(Commands
             .argument("announcement", StringArgumentType.word())

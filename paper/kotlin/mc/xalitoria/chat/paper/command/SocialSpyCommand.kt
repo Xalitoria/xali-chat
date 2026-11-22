@@ -18,6 +18,7 @@ object SocialSpyCommand : XCommand(XaliChat.INSTANCE) {
     override val aliases: List<String> = ["socialspy"]
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
+        .requires { it.sender.hasPermission(Permissions.CMD_ADMIN_SPY_SOCIAL) }
         .executes { ctx ->
             val sender = ctx.source.sender
             if (!sender.hasPermission(Permissions.CMD_ADMIN_SPY_SOCIAL)) {

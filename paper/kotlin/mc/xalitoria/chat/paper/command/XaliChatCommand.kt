@@ -10,7 +10,7 @@ import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.modal.command.XCommand
 
-/** The root command. Every other command is registered on its own and also runs here under its names without the `x`. */
+/** The root command. Every other user-facing command is registered on its own and also runs here under its canonical name without the `x`. */
 object XaliChatCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Main command for XaliChat"
     override val mainCommand = "xalichat"
@@ -45,6 +45,7 @@ object XaliChatCommand : XCommand(XaliChat.INSTANCE) {
         }
         .then(Commands
             .literal("reload")
+            .requires { it.sender.hasPermission(Permissions.RELOAD) }
             .executes { ctx ->
                 val sender = ctx.source.sender
                 if (!sender.hasPermission(Permissions.RELOAD)) {
@@ -58,7 +59,7 @@ object XaliChatCommand : XCommand(XaliChat.INSTANCE) {
                 Command.SINGLE_SUCCESS
             }
         )
-        .also { root -> commands.forEach { command -> command.subcommands.forEach { root.then(command.subcommand(it)) } } }
+        .also { root -> commands.filter { it.exposeAsSubcommand }.forEach { root.then(it.subcommand(it.subcommandName)) } }
 
     private val cmdMsg get() = XaliChat.INSTANCE.messageConfig.data.commands
 }

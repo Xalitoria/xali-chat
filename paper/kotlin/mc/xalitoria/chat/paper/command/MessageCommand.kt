@@ -38,6 +38,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
     override val aliases: List<String> = ["message", "msg", "pm", "tell", "t", "whisper", "w"]
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
+        .requires { it.sender.hasPermission(Permissions.MESSAGE) }
         .then(Commands
             .argument("target", StringArgumentType.word())
             .suggestOnlinePlayers(plugin.server)

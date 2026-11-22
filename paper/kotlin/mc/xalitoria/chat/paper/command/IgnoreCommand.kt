@@ -36,6 +36,7 @@ object IgnoreCommand : XCommand(XaliChat.INSTANCE) {
 
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
+        .requires { it.sender.hasPermission(Permissions.IGNORE) }
         .then(Commands
             .argument("target", KnownPlayerArgument(plugin.server) { msg.targetInvalid(it) })
             .executes { ctx ->

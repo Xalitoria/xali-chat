@@ -7,17 +7,18 @@ import mc.xalitoria.chat.paper.XaliChat
 import org.bukkit.command.PluginIdentifiableCommand
 
 /**
- * A command whose [mainCommand] starts with `x`. Every alias is registered with and without the `x` (a one-letter alias such as `r` only without it), and the command
- * is also a subcommand of `/xalichat` under each of those names without it (`/xalichat bc` for `/xbroadcast`).
+ * A command whose [mainCommand] starts with `x`. Every alias is registered with and without the `x` (a one-letter alias such as `r` only without it), and when
+ * [exposeAsSubcommand] is true the command is also registered under `/xalichat` by its canonical [subcommandName] (`/xalichat broadcast` for `/xbroadcast`).
  */
 abstract class XCommand(val plugin: XaliChat) {
     abstract val description: String
     abstract val mainCommand: String
     open val aliases: List<String> = []
+    open val exposeAsSubcommand: Boolean = true
     abstract fun builder(): LiteralArgumentBuilder<CommandSourceStack>
 
-    /** The names this runs under inside `/xalichat`: the main command and the aliases, all without the `x`. */
-    val subcommands: List<String> get() = (aliases + mainCommand).map { it.removePrefix("x") }.distinct()
+    /** The canonical name this runs under inside `/xalichat`: the main command without its leading `x`. */
+    val subcommandName: String get() = mainCommand.removePrefix("x")
 
     fun register(registrar: Commands) {
         val labels = aliases.flatMap { alias -> alias.removePrefix("x").let { if (it.length > 1) [it, "x$it"] else [it] } }

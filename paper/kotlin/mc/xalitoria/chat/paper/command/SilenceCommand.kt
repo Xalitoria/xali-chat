@@ -24,6 +24,11 @@ object SilenceCommand : XCommand(XaliChat.INSTANCE) {
     override val aliases: List<String> = ["silence"]
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
+        .requires {
+            it.sender.hasPermission(Permissions.SET_MUTE_PLAYERS) ||
+                it.sender.hasPermission(Permissions.SET_MUTE_BROADCASTS) ||
+                it.sender.hasPermission(Permissions.SET_MUTE_MESSAGES)
+        }
         .then(toggle("players", Setting.MUTE_PLAYERS, Permissions.SET_MUTE_PLAYERS, plugin))
         .then(toggle("broadcasts", Setting.MUTE_BROADCASTS, Permissions.SET_MUTE_BROADCASTS, plugin))
         .then(toggle("messages", Setting.MUTE_MESSAGES, Permissions.SET_MUTE_MESSAGES, plugin))
@@ -31,6 +36,7 @@ object SilenceCommand : XCommand(XaliChat.INSTANCE) {
 
     private fun toggle(label: String, setting: Setting, permission: String, plugin: XaliChat) = Commands
         .literal(label)
+        .requires { it.sender.hasPermission(permission) }
         .executes { ctx ->
             toggle(ctx.source.sender, label, setting, permission)
             Command.SINGLE_SUCCESS

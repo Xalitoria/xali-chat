@@ -41,6 +41,7 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
 
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
+        .requires { it.sender.hasPermission(Permissions.NICKNAME) || it.sender.hasPermission(Permissions.NICKNAME_OTHERS) }
         .executes { ctx -> ctx.source.sender fail msg.usage("nickname"); Command.SINGLE_SUCCESS }
         .then(Commands
             .argument("args", StringArgumentType.greedyString())

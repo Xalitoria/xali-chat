@@ -16,6 +16,7 @@ object MessageToggleCommand : XCommand(XaliChat.INSTANCE) {
     override val aliases: List<String> = ["msgtoggle", "pmtoggle", "togglemsg", "togglepm"]
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
+        .requires { it.sender.hasPermission(Permissions.SET_MUTE_MESSAGES) }
         .executes { ctx ->
             SilenceCommand.toggle(ctx.source.sender, "messages", Setting.MUTE_MESSAGES, Permissions.SET_MUTE_MESSAGES)
             Command.SINGLE_SUCCESS

@@ -21,6 +21,7 @@ object ReplyCommand : XCommand(XaliChat.INSTANCE) {
 
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
+        .requires { it.sender.hasPermission(Permissions.MESSAGE) }
         .executes { ctx ->
             val sender = ctx.source.sender
             sender send if (sender.hasPermission(Permissions.MESSAGE)) msg.replyUsage(mainCommand) else cmdMsg.noPermission

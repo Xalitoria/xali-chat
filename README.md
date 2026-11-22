@@ -155,8 +155,8 @@ limited by the [format permissions](#formatting).
 ### Commands
 
 Every command's main label starts with `x`. Each alias works with and without the `x` (`/xbroadcast`, `/broadcast`,
-`/xbc`, `/bc`), and each command is also a subcommand of `/xalichat` under its name without the `x`
-(`/xalichat broadcast`, `/xalichat bc`). The tables list the main label and the aliases without the `x`.
+`/xbc`, `/bc`), and each user-facing command is also a subcommand of `/xalichat` under its canonical name without the `x`
+(`/xalichat broadcast`, `/xalichat message`). The tables list the main label and the aliases without the `x`.
 
 When another plugin (EssentialsX, for one) already owns a plain label such as `/reply` or `/nickname`, XaliChat takes it
 over at startup and logs which labels it took. `/xsilence` has no `/mute` alias, so punishment plugins keep `/mute`.
@@ -179,7 +179,7 @@ over at startup and logs which labels it took. `/xsilence` has no `/mute` alias,
 | `/xgbroadcast <message>` | `gbroadcast`, `gbcast`, `gbc` | The same on every server behind the proxy. | `xalichat.admin.broadcast.global` |
 | `/xannounce <announcement> [player]` | `announce`, `ann` | Play an [announcement](#announcements) on this server, for that player if one is given. | `xalichat.admin.announce` |
 | `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play it on every server its `servers` list names. | `xalichat.admin.announce.global` |
-| `/xview <id>` | `view` | Open an item, inventory or ender chest snapshot from chat. Used by the clickable tokens. | none |
+| `/xview <id>` | | Open an item, inventory or ender chest snapshot from chat. Used by the clickable tokens. | none |
 
 The `g` commands (global) travel through the proxy, so they need [Velocity forwarding](#proxy-sync) and a player online
 to carry the message. Without them they run on this server only and say so.

@@ -31,6 +31,7 @@ object SpamCommand : XCommand(XaliChat.INSTANCE) {
 
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
+        .requires { it.sender.hasPermission(Permissions.SPAM) }
         .executes { ctx ->
             val sender = ctx.source.sender
             if (!sender.hasPermission(Permissions.SPAM)) {

@@ -44,6 +44,7 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
 
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
+        .requires { it.sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG) }
         .executes { ctx -> execute(plugin, ctx.source.sender, ""); Command.SINGLE_SUCCESS }
         .then(Commands
             .literal("help")
@@ -55,6 +56,7 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
         )
         .then(Commands
             .literal("export")
+            .requires { it.sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG_EXPORT) }
             .executes { ctx -> ctx.source.sender fail msg.exportUsage("chatlog"); Command.SINGLE_SUCCESS }
             .then(Commands
                 .argument("filename", StringArgumentType.word())
@@ -80,6 +82,7 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
         )
         .then(Commands
             .literal("import")
+            .requires { it.sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG_IMPORT) }
             .executes { ctx -> ctx.source.sender fail msg.importUsage("chatlog"); Command.SINGLE_SUCCESS }
             .then(Commands
                 .argument("filename", StringArgumentType.word())
