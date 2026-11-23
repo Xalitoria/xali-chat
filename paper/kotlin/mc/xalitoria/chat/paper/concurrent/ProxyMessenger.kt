@@ -148,7 +148,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
             !whisper.bypassIgnore && !PrivateMessageGates.allows(whisper.fromUuid, target) ->
                 Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
             else -> {
-                StaffHook.send(target, StaffChannel.PRIVATE, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
+                StaffHook.send(target, StaffChannel.SOCIAL_SPY, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
                     it.resolvePlaceholders(null, target)
                 })
                 ReplyTracker.remember(target, whisper.from)

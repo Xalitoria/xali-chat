@@ -158,4 +158,14 @@ class ChatHistories {
         assertEquals(listOf(1001L), second.entries.map { it.time })
         assertEquals(true, second.exhausted, "reaching the end of the log stops paging even when limit is filled")
     }
+
+    @Test
+    fun `a bare player name word matches rows sent by that player and leading slash command searches strip slash for SQL`() {
+        val found = provider().search(query("Alice"))
+        assertEquals(listOf(300L, 200L, 100L), found.map { it.time })
+
+        val cmd = provider().search(query("/home"))
+        assertEquals("home", seen?.text, "command_log stores commands without leading slash")
+        assertEquals(listOf(200L), cmd.map { it.time })
+    }
 }

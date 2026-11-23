@@ -43,8 +43,11 @@ class ChatHistory(
         var until = query.until.takeIf { it > 0 }?.minus(1)
         val batch = if (query.words.isEmpty()) query.limit else (query.limit * 4).coerceAtMost(800).coerceAtLeast(query.limit)
         var exhausted = false
+        val rawFirstWord = query.words.firstOrNull()
+        // Commands are stored in command_log without a leading slash, so strip `/` when pushing down to SQL while still verifying exact words on entry.text.
+        val dbText = rawFirstWord?.let { if (it.startsWith("/") && it.length > 1) it.removePrefix("/") else it }
         for (round in 1..MAX_BATCHES) {
-            val filter = LogFilter(chosen, query.player, null, query.words.firstOrNull(), query.from.takeIf { it > 0 }, until)
+            val filter = LogFilter(chosen, query.player, null, dbText, query.from.takeIf { it > 0 }, until)
             val rows = runBlocking { search(filter, batch) }
             // Rows come newest first. A full batch may end in the middle of the rows of one millisecond: those wait for the next batch, which starts at that time again (unless the whole
             // batch is of one time, which cannot move on, and then it is all taken).
@@ -57,7 +60,8 @@ class ChatHistory(
             val settled = if (full && round < MAX_BATCHES && rows.any { it.timestampMillis > oldest }) rows.filter { it.timestampMillis > oldest } else rows
             for (row in settled) {
                 val entry = entry(row)
-                if (query.matchesWords(entry.text) && found.size < query.limit) found.add(entry)
+                val searchable = if (row.username.isBlank()) entry.text else "${row.username} ${entry.text}"
+                if (query.matchesWords(searchable) && found.size < query.limit) found.add(entry)
             }
             if (!full) {
                 exhausted = true

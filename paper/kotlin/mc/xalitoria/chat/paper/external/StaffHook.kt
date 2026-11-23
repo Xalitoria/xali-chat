@@ -47,19 +47,31 @@ object StaffHook {
      * Tells XaliStaff what XaliChat calls the channels it sends to (from the language file), so every player's mod updates at once on start and reload.
      * Permissions written in XaliStaff's `channels.yml` are never loosened.
      */
-    fun declare(privateName: String, commandSpyName: String, socialSpyName: String) {
+    fun declare(commandSpyName: String, socialSpyName: String) {
         val channels = channels() ?: return
         try {
             channels.declare(
                 OWNER,
                 listOf(
-                    StaffChannelInfo.of(StaffChannel.PRIVATE, privateName),
-                    StaffChannelInfo.of(StaffChannel.COMMAND_SPY, commandSpyName, COMMAND_SPY_PERM),
-                    StaffChannelInfo.of(StaffChannel.SOCIAL_SPY, socialSpyName, SOCIAL_SPY_PERM),
+                    StaffChannelInfo.of(StaffChannel.COMMAND_SPY, commandSpyName, COMMAND_SPY_PERM, true),
+                    StaffChannelInfo.of(StaffChannel.SOCIAL_SPY, socialSpyName, SOCIAL_SPY_PERM, true),
                 ),
             )
         } catch (_: LinkageError) {
             // An older XaliStaff without channel declarations.
+        }
+    }
+
+    /**
+     * Tells XaliStaff that [player] switched a spy [channel] on or off with `/commandspy` or `/socialspy`: the channel is declared opt-in, so the player's mod is given its tab (and
+     * the history behind it) only while this says it is on. Without XaliStaff, or with one too old to have switches, nothing happens and the spy lines still go only to those who toggled.
+     */
+    fun setEnabled(player: Player, channel: String, enabled: Boolean) {
+        val channels = channels() ?: return
+        try {
+            channels.setChannelEnabled(player.uniqueId, channel, enabled)
+        } catch (_: LinkageError) {
+            // An older XaliStaff without channel switches.
         }
     }
 

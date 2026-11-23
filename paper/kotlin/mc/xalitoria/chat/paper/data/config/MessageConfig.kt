@@ -17,12 +17,10 @@ data class MessageConfig(
 ) {
     @Serializable
     data class Staff(
-        @SerialName("private")
-        val privateMessages: String = "Private",
         @SerialName("command-spy")
-        val commandSpy: String = "Command spy",
+        val commandSpy: String = "Command Spy",
         @SerialName("social-spy")
-        val socialSpy: String = "Social spy",
+        val socialSpy: String = "Social Spy",
     )
     @Serializable
     data class Commands(

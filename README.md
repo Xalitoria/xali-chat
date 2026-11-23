@@ -33,7 +33,7 @@ optional DiscordSRV 3.0 (Ascension) integration. A small Velocity plugin relays 
 | Plan | No | Chat, command and private message log on Plan's pages, see [Plan](#plan). On a network, Plan on the proxy serves it. |
 | SuperVanish, PremiumVanish | No | Vanished players are hidden from player lists and private messages. |
 | [XaliStaff](../staff/README.md) | No | Private messages and the social spy and command spy lines go to the channels of a player who has its client mod, see [XaliStaff](#xalistaff). |
-| Essentials | No | Loaded after XaliChat; plain labels it owns are taken over, see [Commands](#commands). |
+| Essentials | No | Plain labels it owns are taken over once the server has started, whatever the load order, see [Commands](#commands). |
 
 ### Modules
 
@@ -513,13 +513,14 @@ the main chat:
 
 | Message | Channel |
 |---|---|
-| A private message the player sends, and one they receive, from another player, the console or another server | `private` |
-| A social spy line | `social-spy` |
+| A private message the player sends or receives (when they have social spy on; otherwise falls back to the default channel) and social spy lines | `social-spy` |
 | A command spy line | `command-spy` |
+
+**Spying follows the toggle.** `/socialspy` and `/commandspy` are what turns the two spy channels on: XaliChat declares them to XaliStaff as opt-in channels and tells it when a staff member toggles one, so their mod is given the `social-spy` or `command-spy` channel (its tab, its live lines and the [history](#xalistaff) behind it) only while the command is on, and only if they also hold the channel's permission. Toggled off, the tab goes from their mod. Like the toggle itself, it holds on the server where it was turned on: a staff member who changes server starts with both off. Without XaliStaff, or with one too old to have opt-in channels, the spy lines still go only to those who toggled.
 
 The text is the one in the language file, colored as it is in the chat. Nothing changes for a player without the mod, and nothing changes
 without XaliStaff: the messages are sent as they always were. On start and reload, XaliChat declares its channel display names to XaliStaff
-(`staff.private`, `staff.command-spy` and `staff.social-spy` in the language file), and clears them on disable; permissions in XaliStaff's
+(`staff.command-spy` and `staff.social-spy` in the language file), and clears them on disable; permissions in XaliStaff's
 `channels.yml` are never loosened, and a server that has removed a channel shows its messages in the default channel.
 Messages of the other plugins and the chat itself are not sorted by this: for those, put a `[channel:<id>]` identifier at the start of the message in
 the plugin's own message file, see XaliStaff's [Identifying a message](../staff/README.md#identifying-a-message).

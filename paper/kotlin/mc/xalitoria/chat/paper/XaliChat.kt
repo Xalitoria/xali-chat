@@ -249,7 +249,7 @@ class XaliChat : JavaPlugin() {
         if (::logs.isInitialized) applyPacketListeners()
         messageConfig.load()
         messageConfig.save()
-        with(messageConfig.data.staff) { StaffHook.declare(privateMessages, commandSpy, socialSpy) }
+        with(messageConfig.data.staff) { StaffHook.declare(commandSpy, socialSpy) }
         characterRule = CharacterRule(config.data.characters.allow)
         if (!config.data.characters.known) logger.warning("characters.mode '${config.data.characters.mode}' is not one of allow, alert, strip or block; characters are not limited.")
         // Not created yet on the first reload; starting it loads the file itself.

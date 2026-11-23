@@ -35,10 +35,10 @@ paper {
     foliaSupported = true
     relocateSources = true
     serverDependencies {
-        register("Essentials") {
-            load = RelativeLoad.AFTER
-            required = false
-        }
+        // Not ordered: XaliStaff loads before this plugin and PremiumVanish (which XaliStaff loads after) soft-depends on
+        // Essentials, so Essentials AFTER this plugin is a loop. Labels it owns are taken over when the server has
+        // started (XCommand.claim), which does not depend on load order.
+        register("Essentials") { required = false }
         register("SignedVelocity")
         register("PlaceholderAPI")
         register("ProtocolLib") { required = false }
@@ -75,5 +75,7 @@ velocity {
         register("premiumvanish") { required = false }
         // Loaded first, so its classes can be seen; the page is registered when Plan's web server enables.
         register("plan") { required = false }
+        // Loaded first so StaffHistory is ready when ChatHistory registers.
+        register("xalistaff") { required = false }
     }
 }
