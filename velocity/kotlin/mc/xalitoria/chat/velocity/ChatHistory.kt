@@ -6,60 +6,90 @@ import com.xalitoria.chat.logs.LogRepository
 import com.xalitoria.chat.logs.LogRow
 import kotlinx.coroutines.runBlocking
 import net.xalitoria.staff.StaffChannel
+import net.xalitoria.staff.history.AbstractPagedHistoryProvider
 import net.xalitoria.staff.history.HistoryEntry
+import net.xalitoria.staff.history.HistoryPage
 import net.xalitoria.staff.history.HistoryQuery
 import net.xalitoria.staff.history.StaffHistory
-import net.xalitoria.staff.history.StaffHistoryProvider
 
 /**
  * XaliChat's logs as a source of XaliStaff's history: the chat, the commands and (when [messages] says so) the private messages the servers wrote to the database. XaliStaff decides who is
- * shown a line, by the tab and the permission each one names here: chat is in the general tab, commands in the command spy's, private messages in the private tab and need `xalichat.messages`.
+ * shown a line, by the tab and the permission each one names here: chat is in the general tab, commands in the command spy's, private messages in the social spy's and need `xalichat.messages`.
  * Chat and commands need `xalichat.log`, the node the log page of Plan uses, so who reads the log is the same people everywhere.
  *
- * Only this class and [Hook] touch XaliStaff's classes, after XaliChat has checked it is loaded.
+ * Implements [AbstractPagedHistoryProvider] so sparse word searches that hit [MAX_BATCHES] return an explicit [HistoryPage.continueFrom] cursor instead of ending the log early,
+ * and exhausted queries stop paging immediately. Only this class and [Hook] touch XaliStaff's classes, after XaliChat has checked it is loaded.
  *
  * @param search runs the query on the log; the database, in use. A seam so the mapping can be tested without one.
  */
 class ChatHistory(
     private val messages: () -> Boolean,
     private val search: suspend (LogFilter, Int) -> List<LogRow> = { filter, limit -> LogRepository.search(filter, limit) },
-) : StaffHistoryProvider {
+) : AbstractPagedHistoryProvider() {
     override fun id() = ID
 
     override fun name() = "XaliChat"
 
-    override fun search(query: HistoryQuery): List<HistoryEntry> {
+    override fun searchPage(query: HistoryQuery): HistoryPage {
         val kinds = if (messages()) LogKind.entries.toSet() else LogKind.entries.toSet() - LogKind.MESSAGE
-        if (query.channel != null && kinds.none { channel(it).equals(query.channel, ignoreCase = true) }) return []
-        val chosen = kinds.filter { query.channel == null || channel(it).equals(query.channel, ignoreCase = true) }.toSet()
+        val chosen = kinds.filter {
+            (query.channel == null || channel(it).equals(query.channel, ignoreCase = true)) &&
+                (query.kind == null || kind(it).equals(query.kind, ignoreCase = true))
+        }.toSet()
+        if (chosen.isEmpty()) return HistoryPage.exhausted(emptyList())
         // The database matches one piece of text, and that in names too; the words are checked on what comes back, which is also where XaliStaff looks again. So a batch can hold fewer
         // matches than rows: batches are read, each one starting where the last was settled, until there are enough, or the log has no more (a short batch), or [MAX_BATCHES] have been read.
         val found = ArrayList<HistoryEntry>()
         var until = query.until.takeIf { it > 0 }?.minus(1)
         val batch = if (query.words.isEmpty()) query.limit else (query.limit * 4).coerceAtMost(800).coerceAtLeast(query.limit)
+        var exhausted = false
         for (round in 1..MAX_BATCHES) {
             val filter = LogFilter(chosen, query.player, null, query.words.firstOrNull(), query.from.takeIf { it > 0 }, until)
             val rows = runBlocking { search(filter, batch) }
             // Rows come newest first. A full batch may end in the middle of the rows of one millisecond: those wait for the next batch, which starts at that time again (unless the whole
             // batch is of one time, which cannot move on, and then it is all taken).
-            val oldest = rows.minOfOrNull { it.timestampMillis } ?: break
+            val oldest = rows.minOfOrNull { it.timestampMillis }
+            if (oldest == null) {
+                exhausted = true
+                break
+            }
             val full = rows.size >= batch
             val settled = if (full && round < MAX_BATCHES && rows.any { it.timestampMillis > oldest }) rows.filter { it.timestampMillis > oldest } else rows
             for (row in settled) {
                 val entry = entry(row)
                 if (query.matchesWords(entry.text) && found.size < query.limit) found.add(entry)
             }
-            if (found.size >= query.limit || !full) break
+            if (!full) {
+                exhausted = true
+                break
+            }
+            if (found.size >= query.limit) break
             until = if (settled.size < rows.size) oldest else oldest - 1
         }
-        return found
+        if (exhausted) return HistoryPage.exhausted(found)
+        if (found.size >= query.limit) return HistoryPage.of(found)
+        val nextCursor = (until ?: -1L) + 1L
+        return if (nextCursor > 0L && (query.until <= 0L || nextCursor < query.until)) {
+            HistoryPage.more(found, nextCursor)
+        } else {
+            HistoryPage.exhausted(found)
+        }
     }
 
     /** [row] as XaliStaff wants it. */
-    fun entry(row: LogRow): HistoryEntry = when (row.kind) {
-        LogKind.CHAT -> HistoryEntry(row.timestampMillis, channel(row.kind), row.username, row.uniqueId, row.text, row.server, LOG)
-        LogKind.COMMAND -> HistoryEntry(row.timestampMillis, channel(row.kind), row.username, row.uniqueId, "/${row.text}", row.server, LOG)
-        LogKind.MESSAGE -> HistoryEntry(row.timestampMillis, channel(row.kind), row.username, row.uniqueId, "-> ${row.target.orEmpty()}: ${row.text}", row.server, MESSAGES)
+    fun entry(row: LogRow): HistoryEntry {
+        val text = when (row.kind) {
+            LogKind.CHAT -> row.text
+            LogKind.COMMAND -> "/${row.text}"
+            LogKind.MESSAGE -> "-> ${row.target.orEmpty()}: ${row.text}"
+        }
+        val permission = if (row.kind == LogKind.MESSAGE) MESSAGES else LOG
+        return HistoryEntry.builder(row.timestampMillis, channel(row.kind), text)
+            .sender(row.username, row.uniqueId)
+            .server(row.server)
+            .permission(permission)
+            .kind(kind(row.kind))
+            .build()
     }
 
     /** Puts [ChatHistory] in and out of XaliStaff's registry; a class of its own so that the one that has to be loaded without XaliStaff doesn't name it. */
@@ -90,6 +120,13 @@ class ChatHistory(
             LogKind.CHAT -> StaffChannel.GENERAL
             LogKind.COMMAND -> StaffChannel.COMMAND_SPY
             LogKind.MESSAGE -> StaffChannel.SOCIAL_SPY
+        }
+
+        /** The `kind:` filter value for [kind]. */
+        fun kind(kind: LogKind): String = when (kind) {
+            LogKind.CHAT -> "chat"
+            LogKind.COMMAND -> "command"
+            LogKind.MESSAGE -> "message"
         }
     }
 }

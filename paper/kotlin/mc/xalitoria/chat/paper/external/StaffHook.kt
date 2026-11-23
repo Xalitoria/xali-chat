@@ -53,12 +53,12 @@ object StaffHook {
             channels.declare(
                 OWNER,
                 listOf(
-                    StaffChannelInfo(StaffChannel.PRIVATE, privateName),
-                    StaffChannelInfo(StaffChannel.COMMAND_SPY, commandSpyName, COMMAND_SPY_PERM),
-                    StaffChannelInfo(StaffChannel.SOCIAL_SPY, socialSpyName, SOCIAL_SPY_PERM),
+                    StaffChannelInfo.of(StaffChannel.PRIVATE, privateName),
+                    StaffChannelInfo.of(StaffChannel.COMMAND_SPY, commandSpyName, COMMAND_SPY_PERM),
+                    StaffChannelInfo.of(StaffChannel.SOCIAL_SPY, socialSpyName, SOCIAL_SPY_PERM),
                 ),
             )
-        } catch (_: NoClassDefFoundError) {
+        } catch (_: LinkageError) {
             // An older XaliStaff without channel declarations.
         }
     }
@@ -67,8 +67,10 @@ object StaffHook {
     fun clear() {
         val channels = channels() ?: return
         try {
+            channels.undeclare(OWNER)
+        } catch (_: NoSuchMethodError) {
             channels.declare(OWNER, emptyList())
-        } catch (_: NoClassDefFoundError) {
+        } catch (_: LinkageError) {
             // An older XaliStaff without channel declarations.
         }
     }

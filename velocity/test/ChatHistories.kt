@@ -25,8 +25,8 @@ class ChatHistories {
         rows.filter { it.kind in filter.kinds }
     })
 
-    private fun query(vararg words: String, player: String? = null, channel: String? = null, from: Long = 0, limit: Int = 50, until: Long = 0) =
-        HistoryQuery(words.toList(), player, channel, from, limit, UUID(9, 9), until)
+    private fun query(vararg words: String, player: String? = null, channel: String? = null, from: Long = 0, limit: Int = 50, until: Long = 0, kind: String? = null) =
+        HistoryQuery(words.toList(), player, channel, from, limit, UUID(9, 9), until, kind)
 
     @Test
     fun `each kind of line is in its own channel and asks for the permission of its log`() {
@@ -119,5 +119,43 @@ class ChatHistories {
         })
         assertEquals(listOf("needle target"), again.search(query("needle", "target", limit = 1)).map { it.text })
         assertEquals(listOf(null, 900L), untils)
+    }
+
+    @Test
+    fun `entries carry their kind and kind filters narrow the database query`() {
+        val entries = provider().search(query()).associateBy { it.time }
+        assertEquals("chat", entries[300]?.kind)
+        assertEquals("command", entries[200]?.kind)
+        assertEquals("message", entries[100]?.kind)
+
+        provider().searchPage(query(kind = "command"))
+        assertEquals(setOf(LogKind.COMMAND), seen?.kinds)
+
+        seen = null
+        val none = provider().searchPage(query(kind = "payment"))
+        assertEquals(emptyList(), none.entries)
+        assertEquals(true, none.exhausted)
+        assertNull(seen, "an unknown kind avoids querying the database")
+    }
+
+    @Test
+    fun `searchPage returns an explicit cursor when MAX_BATCHES hits on sparse matches and marks exhaustion when the log ends`() {
+        // 25 rows (time 1025 down to 1001), only the oldest (1001) matches both words.
+        // With limit=1, batch=4, 5 batches scan rows 1025..1006 (wait: 3 settled per batch -> 1025..1011, last batch takes 4 -> 1010..1007).
+        val log = (1..25).map { i ->
+            val time = 1026L - i
+            LogRow(LogKind.CHAT, i.toLong(), time, id, "Alice", if (i == 25) "needle rare" else "needle $i", null, "s")
+        }
+        val provider = ChatHistory({ false }, { filter, count ->
+            log.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.take(count)
+        })
+        val first = provider.searchPage(query("needle", "rare", limit = 1))
+        assertEquals(emptyList(), first.entries)
+        assertEquals(false, first.exhausted, "more log rows remain after MAX_BATCHES")
+        assertEquals(true, first.continueFrom > 1001L, "cursor points to the unscanned remainder")
+
+        val second = provider.searchPage(query("needle", "rare", limit = 1, until = first.continueFrom))
+        assertEquals(listOf(1001L), second.entries.map { it.time })
+        assertEquals(true, second.exhausted, "reaching the end of the log stops paging even when limit is filled")
     }
 }
