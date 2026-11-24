@@ -114,7 +114,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                     sender fail noPermission
                     return
                 }
-                sender send msg.console.sender(sender.name, "CONSOLE", message)
+                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.console.sender(sender.name, "CONSOLE", message))
                 target send msg.console.target(sender.name, "CONSOLE", message)
                 ReplyTracker.remember(sender, "CONSOLE")
                 record(sender, null, "CONSOLE", message)

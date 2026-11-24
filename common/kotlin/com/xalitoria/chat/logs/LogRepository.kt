@@ -57,6 +57,7 @@ data class LogRow(
 /**
  * What to look for. [player] is a name or a uuid (a private message matches on either end), [server] a server name,
  * [text] a case-insensitive substring of the text or of a name. [from] and [until] bound the time, both inclusive.
+ * When [playerContains] is true, a non-UUID [player] matches as a case-insensitive substring rather than an exact name.
  */
 data class LogFilter(
     val kinds: Set<LogKind> = LogKind.entries.toSet(),
@@ -65,6 +66,7 @@ data class LogFilter(
     val text: String? = null,
     val from: Long? = null,
     val until: Long? = null,
+    val playerContains: Boolean = false,
 )
 
 /**
@@ -108,7 +110,7 @@ object LogRepository {
     }
 
     /** The names of the servers that have written to these logs. */
-    suspend fun servers(): List<String> = LogStorage.transaction { ServerTable.selectAll().map { it[ServerTable.name] } }
+    suspend fun servers(): List<String> = LogStorage.transaction { ServerTable.select(ServerTable.name).map { it[ServerTable.name] } }
 
     /**
      * The entries of [filter] (its [LogFilter.from] and [LogFilter.until] are ignored: the timeline shows all of it) counted
@@ -147,8 +149,14 @@ object LogRepository {
 
     private fun find0(kind: LogKind, id: Long): LogRow? =
         sources.first { it.kind == kind }.let { source ->
-            source.joined().selectAll().where { source.id eq id }.limit(1).map(source.read).singleOrNull()
+            source.joined().select(source.selectColumns).where { source.id eq id }.limit(1).map(source.read).singleOrNull()
         }
+
+    /** Escapes `%`, `_` and `\` so a substring filter matches literally in SQL LIKE. */
+    private fun containsPattern(text: String): LikePattern {
+        val escaped = text.lowercase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+        return LikePattern("%$escaped%", '\\')
+    }
 
     /** What differs between the tables, so one query serves all of them. */
     private class Source(
@@ -160,22 +168,23 @@ object LogRepository {
         val username: Column<String>,
         val text: Column<String>,
         val target: Column<String>?,
-        /** Whether a row involves the player, by uuid or by name (lowercase). */
-        val byPlayer: (Uuid?, String) -> Op<Boolean>,
+        /** Whether a row involves the player, by uuid or by name (lowercase; substring when `contains` is true). */
+        val byPlayer: (Uuid?, String, Boolean) -> Op<Boolean>,
         val read: (ResultRow) -> LogRow,
     ) {
+        /** Select only the log table's columns plus [ServerTable.name] so older schemas without `version`/`seen` still work. */
+        val selectColumns: List<Column<*>> = table.columns + ServerTable.name
+
         fun joined() = table.join(ServerTable, JoinType.LEFT, server, ServerTable.id)
 
         private fun conditions(filter: LogFilter): List<Op<Boolean>> {
             val conditions = mutableListOf<Op<Boolean>>()
             filter.server?.let { conditions += ServerTable.name.lowerCase() eq it.lowercase() }
-            filter.player?.let { conditions += byPlayer(runCatching { Uuid.parse(it) }.getOrNull(), it.lowercase()) }
+            filter.player?.let { conditions += byPlayer(runCatching { Uuid.parse(it) }.getOrNull(), it.lowercase(), filter.playerContains) }
             filter.from?.let { conditions += timestamp greaterEq it }
             filter.until?.let { conditions += timestamp lessEq it }
             filter.text?.let { text ->
-                // `\` escapes %, _ and itself, so a filter like "50%" matches literally.
-                val escaped = text.lowercase().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-                val pattern = LikePattern("%$escaped%", '\\')
+                val pattern = containsPattern(text)
                 val matches: List<Op<Boolean>> = listOfNotNull(this.text, username, target).map { it.lowerCase() like pattern }
                 conditions += matches.reduce { a, b -> a or b }
             }
@@ -185,7 +194,7 @@ object LogRepository {
         fun select(filter: LogFilter, limit: Int, newestFirst: Boolean): List<LogRow> {
             val conditions = conditions(filter)
             val order = if (newestFirst) SortOrder.DESC else SortOrder.ASC
-            val selected = if (conditions.isEmpty()) joined().selectAll() else joined().selectAll().where { conditions.compoundAnd() }
+            val selected = if (conditions.isEmpty()) joined().select(selectColumns) else joined().select(selectColumns).where { conditions.compoundAnd() }
             return selected.orderBy(timestamp to order, id to order).limit(limit).map(read)
         }
 
@@ -220,7 +229,13 @@ object LogRepository {
         Source(
             LogKind.CHAT, ChatLogTable, ChatLogTable.id, ChatLogTable.server, ChatLogTable.timestamp,
             ChatLogTable.username, ChatLogTable.message, null,
-            byPlayer = { id, name -> if (id != null) ChatLogTable.uniqueId eq id else ChatLogTable.username.lowerCase() eq name },
+            byPlayer = { id, name, contains ->
+                when {
+                    id != null -> ChatLogTable.uniqueId eq id
+                    contains -> ChatLogTable.username.lowerCase() like containsPattern(name)
+                    else -> ChatLogTable.username.lowerCase() eq name
+                }
+            },
             read = {
                 LogRow(
                     LogKind.CHAT, it[ChatLogTable.id], it[ChatLogTable.timestamp], it[ChatLogTable.uniqueId].toJavaUuid(),
@@ -231,7 +246,13 @@ object LogRepository {
         Source(
             LogKind.COMMAND, CommandLogTable, CommandLogTable.id, CommandLogTable.server, CommandLogTable.timestamp,
             CommandLogTable.username, CommandLogTable.command, null,
-            byPlayer = { id, name -> if (id != null) CommandLogTable.uniqueId eq id else CommandLogTable.username.lowerCase() eq name },
+            byPlayer = { id, name, contains ->
+                when {
+                    id != null -> CommandLogTable.uniqueId eq id
+                    contains -> CommandLogTable.username.lowerCase() like containsPattern(name)
+                    else -> CommandLogTable.username.lowerCase() eq name
+                }
+            },
             read = {
                 LogRow(
                     LogKind.COMMAND, it[CommandLogTable.id], it[CommandLogTable.timestamp], it[CommandLogTable.uniqueId].toJavaUuid(),
@@ -242,9 +263,15 @@ object LogRepository {
         Source(
             LogKind.MESSAGE, MessageLogTable, MessageLogTable.id, MessageLogTable.server, MessageLogTable.timestamp,
             MessageLogTable.sender, MessageLogTable.message, MessageLogTable.receiver,
-            byPlayer = { id, name ->
-                if (id != null) (MessageLogTable.senderId eq id) or (MessageLogTable.receiverId eq id)
-                else (MessageLogTable.sender.lowerCase() eq name) or (MessageLogTable.receiver.lowerCase() eq name)
+            byPlayer = { id, name, contains ->
+                when {
+                    id != null -> (MessageLogTable.senderId eq id) or (MessageLogTable.receiverId eq id)
+                    contains -> {
+                        val pattern = containsPattern(name)
+                        (MessageLogTable.sender.lowerCase() like pattern) or (MessageLogTable.receiver.lowerCase() like pattern)
+                    }
+                    else -> (MessageLogTable.sender.lowerCase() eq name) or (MessageLogTable.receiver.lowerCase() eq name)
+                }
             },
             read = {
                 LogRow(

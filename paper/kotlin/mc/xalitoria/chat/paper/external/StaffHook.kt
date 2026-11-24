@@ -50,13 +50,19 @@ object StaffHook {
     fun declare(commandSpyName: String, socialSpyName: String) {
         val channels = channels() ?: return
         try {
-            channels.declare(
-                OWNER,
+            val infos = try {
                 listOf(
                     StaffChannelInfo.of(StaffChannel.COMMAND_SPY, commandSpyName, COMMAND_SPY_PERM, true),
                     StaffChannelInfo.of(StaffChannel.SOCIAL_SPY, socialSpyName, SOCIAL_SPY_PERM, true),
-                ),
-            )
+                )
+            } catch (_: NoSuchMethodError) {
+                // An older XaliStaff without opt-in channel declarations: still declare the display names.
+                listOf(
+                    StaffChannelInfo.of(StaffChannel.COMMAND_SPY, commandSpyName, COMMAND_SPY_PERM),
+                    StaffChannelInfo.of(StaffChannel.SOCIAL_SPY, socialSpyName, SOCIAL_SPY_PERM),
+                )
+            }
+            channels.declare(OWNER, infos)
         } catch (_: LinkageError) {
             // An older XaliStaff without channel declarations.
         }

@@ -31,6 +31,17 @@ class ChatHistory(
     override fun name() = "XaliChat"
 
     override fun searchPage(query: HistoryQuery): HistoryPage {
+        val thread = Thread.currentThread()
+        val previous = thread.contextClassLoader
+        thread.contextClassLoader = ChatHistory::class.java.classLoader
+        return try {
+            searchPageInContext(query)
+        } finally {
+            thread.contextClassLoader = previous
+        }
+    }
+
+    private fun searchPageInContext(query: HistoryQuery): HistoryPage {
         val kinds = if (messages()) LogKind.entries.toSet() else LogKind.entries.toSet() - LogKind.MESSAGE
         val chosen = kinds.filter {
             (query.channel == null || channel(it).equals(query.channel, ignoreCase = true)) &&
@@ -47,7 +58,7 @@ class ChatHistory(
         // Commands are stored in command_log without a leading slash, so strip `/` when pushing down to SQL while still verifying exact words on entry.text.
         val dbText = rawFirstWord?.let { if (it.startsWith("/") && it.length > 1) it.removePrefix("/") else it }
         for (round in 1..MAX_BATCHES) {
-            val filter = LogFilter(chosen, query.player, null, dbText, query.from.takeIf { it > 0 }, until)
+            val filter = LogFilter(chosen, query.player, null, dbText, query.from.takeIf { it > 0 }, until, playerContains = true)
             val rows = runBlocking { search(filter, batch) }
             // Rows come newest first. A full batch may end in the middle of the rows of one millisecond: those wait for the next batch, which starts at that time again (unless the whole
             // batch is of one time, which cannot move on, and then it is all taken).

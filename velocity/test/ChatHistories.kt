@@ -1,12 +1,24 @@
+import com.xalitoria.chat.logs.ChatLogTable
+import com.xalitoria.chat.logs.CommandLogTable
 import com.xalitoria.chat.logs.LogFilter
 import com.xalitoria.chat.logs.LogKind
 import com.xalitoria.chat.logs.LogRow
+import com.xalitoria.chat.logs.LogStorage
+import com.xalitoria.chat.logs.MessageLogTable
+import com.xalitoria.chat.logs.ServerTable
+import kotlinx.coroutines.runBlocking
 import mc.xalitoria.chat.velocity.ChatHistory
+import mc.xalitoria.chat.velocity.LogDatabase
+import mc.xalitoria.chat.velocity.ProxyConfig
 import net.xalitoria.staff.history.HistoryQuery
+import org.jetbrains.exposed.v1.jdbc.insert
+import java.net.URLClassLoader
+import java.nio.file.Files
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.uuid.toKotlinUuid
 
 /** What XaliChat's log says to XaliStaff: which channel and permission each kind of line carries, and what is asked of the database. */
 class ChatHistories {
@@ -167,5 +179,58 @@ class ChatHistories {
         val cmd = provider().search(query("/home"))
         assertEquals("home", seen?.text, "command_log stores commands without leading slash")
         assertEquals(listOf(200L), cmd.map { it.time })
+    }
+
+    @Test
+    fun `real sqlite database serves chat, command and message logs with partial player matching and legacy servers schema`() {
+        val dir = Files.createTempDirectory("xalichat-history")
+        val db = LogDatabase.connect(ProxyConfig.Database(type = "sqlite", tablePrefix = "xalichat_", sqlite = ProxyConfig.Database.Sqlite("test.db")), dir)
+        try {
+            val senderUuid = id.toKotlinUuid()
+            runBlocking {
+                LogStorage.transaction {
+                    // Simulate a legacy servers table without version/seen columns to verify LogRepository only selects ServerTable.name.
+                    exec("CREATE TABLE xalichat_servers (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(64) NOT NULL UNIQUE)")
+                    exec("CREATE TABLE xalichat_chat_log (id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER, timestamp BIGINT NOT NULL, unique_id BLOB NOT NULL, username VARCHAR(32) NOT NULL, message TEXT NOT NULL)")
+                    exec("CREATE TABLE xalichat_command_log (id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER, timestamp BIGINT NOT NULL, unique_id BLOB NOT NULL, username VARCHAR(32) NOT NULL, command TEXT NOT NULL)")
+                    exec("CREATE TABLE xalichat_message_log (id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER, timestamp BIGINT NOT NULL, sender_id BLOB, sender VARCHAR(32) NOT NULL, receiver_id BLOB, receiver VARCHAR(32) NOT NULL, message TEXT NOT NULL)")
+                    val sid = ServerTable.insert { it[name] = "skyblock" }[ServerTable.id]
+                    ChatLogTable.insert {
+                        it[server] = sid; it[timestamp] = 3_000L; it[uniqueId] = senderUuid; it[username] = "Audizian"; it[message] = "hello everyone"
+                    }
+                    CommandLogTable.insert {
+                        it[server] = sid; it[timestamp] = 2_000L; it[uniqueId] = senderUuid; it[username] = "Audizian"; it[command] = "spawn"
+                    }
+                    MessageLogTable.insert {
+                        it[server] = sid; it[timestamp] = 1_000L; it[senderId] = senderUuid; it[sender] = "Audizian"; it[receiverId] = null; it[receiver] = "zZer0_"; it[message] = "hi there"
+                    }
+                }
+            }
+            val live = ChatHistory({ true })
+            // Verify searchPage succeeds even when invoked from another plugin's thread with an isolated contextClassLoader.
+            val thread = Thread.currentThread()
+            val prevCl = thread.contextClassLoader
+            val isolated = URLClassLoader(emptyArray(), null)
+            val all = try {
+                thread.contextClassLoader = isolated
+                live.searchPage(query())
+            } finally {
+                thread.contextClassLoader = prevCl
+                isolated.close()
+            }
+            assertEquals(listOf(3_000L, 2_000L, 1_000L), all.entries.map { it.time })
+            assertEquals(listOf("general", "command-spy", "social-spy"), all.entries.map { it.channel })
+            assertEquals(listOf("skyblock", "skyblock", "skyblock"), all.entries.map { it.server })
+
+            val partialPlayer = live.searchPage(query(player = "audi"))
+            assertEquals(3, partialPlayer.entries.size, "partial player: filter should match Audizian")
+            val partialRecipient = live.searchPage(query(player = "zer0"))
+            assertEquals(listOf(1_000L), partialRecipient.entries.map { it.time }, "partial player: filter should match PM receiver")
+            val slashCmd = live.searchPage(query("/spawn"))
+            assertEquals(listOf("/spawn"), slashCmd.entries.map { it.text })
+        } finally {
+            db.close()
+            dir.toFile().deleteRecursively()
+        }
     }
 }

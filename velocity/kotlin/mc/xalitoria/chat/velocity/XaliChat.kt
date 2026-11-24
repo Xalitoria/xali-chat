@@ -142,7 +142,7 @@ class XaliChat(
         if (!page && !history) return
         try {
             logs = LogDatabase.connect(config.database, dataDirectory)
-        } catch (e: Exception) {
+        } catch (e: Throwable) {
             val why = generateSequence<Throwable>(e) { it.cause }.last().message ?: e.javaClass.simpleName
             logger.warn("The log is wanted by {}, but its database can't be reached ({}), so it is off: check `database` in config.yml", listOfNotNull("the log page".takeIf { page }, "XaliStaff's history".takeIf { history }).joinToString(" and "), why)
             return

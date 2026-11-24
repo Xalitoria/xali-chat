@@ -23,36 +23,43 @@ class LogDatabase private constructor(private val source: HikariDataSource) : Au
         /** Connects with [settings] and points [LogStorage] at it. Throws when the settings are wrong or the database can't be reached. */
         fun connect(settings: ProxyConfig.Database, folder: Path): LogDatabase {
             require(PREFIX.matches(settings.tablePrefix)) { "database.table-prefix may only contain letters, digits and underscores" }
-            val config = HikariConfig()
-            config.poolName = "XaliChat-Logs"
-            when (settings.type.trim().lowercase()) {
-                "sqlite" -> {
-                    config.jdbcUrl = "jdbc:sqlite:${folder.resolve(settings.sqlite.filename).toAbsolutePath()}"
-                    config.driverClassName = "org.sqlite.JDBC"
-                    config.maximumPoolSize = 1
+            val thread = Thread.currentThread()
+            val previous = thread.contextClassLoader
+            thread.contextClassLoader = LogDatabase::class.java.classLoader
+            return try {
+                val config = HikariConfig()
+                config.poolName = "XaliChat-Logs"
+                when (settings.type.trim().lowercase()) {
+                    "sqlite" -> {
+                        config.jdbcUrl = "jdbc:sqlite:${folder.resolve(settings.sqlite.filename).toAbsolutePath()}"
+                        config.driverClassName = "org.sqlite.JDBC"
+                        config.maximumPoolSize = 1
+                    }
+                    "mariadb", "mysql" -> {
+                        val mysql = settings.mysql
+                        val mariadb = settings.type.trim().equals("mariadb", ignoreCase = true)
+                        // MariaDB gets its own driver: Connector/J asks a MariaDB server for INFORMATION_SCHEMA columns it doesn't have.
+                        config.jdbcUrl = if (mariadb) "jdbc:mariadb://${mysql.host}:${mysql.port}/${mysql.database}?sslMode=${if (mysql.useSsl) "trust" else "disable"}"
+                        else "jdbc:mysql://${mysql.host}:${mysql.port}/${mysql.database}?useSSL=${mysql.useSsl}"
+                        config.driverClassName = if (mariadb) "org.mariadb.jdbc.Driver" else "com.mysql.cj.jdbc.Driver"
+                        config.username = mysql.username
+                        config.password = mysql.password
+                        config.maximumPoolSize = mysql.poolSize.coerceAtLeast(1)
+                        config.isReadOnly = true
+                    }
+                    else -> throw IllegalArgumentException("Unknown database type '${settings.type}': use sqlite, mariadb or mysql")
                 }
-                "mariadb", "mysql" -> {
-                    val mysql = settings.mysql
-                    val mariadb = settings.type.trim().equals("mariadb", ignoreCase = true)
-                    // MariaDB gets its own driver: Connector/J asks a MariaDB server for INFORMATION_SCHEMA columns it doesn't have.
-                    config.jdbcUrl = if (mariadb) "jdbc:mariadb://${mysql.host}:${mysql.port}/${mysql.database}?sslMode=${if (mysql.useSsl) "trust" else "disable"}"
-                    else "jdbc:mysql://${mysql.host}:${mysql.port}/${mysql.database}?useSSL=${mysql.useSsl}"
-                    config.driverClassName = if (mariadb) "org.mariadb.jdbc.Driver" else "com.mysql.cj.jdbc.Driver"
-                    config.username = mysql.username
-                    config.password = mysql.password
-                    config.maximumPoolSize = mysql.poolSize.coerceAtLeast(1)
-                    config.isReadOnly = true
+                val source = HikariDataSource(config)
+                try {
+                    LogStorage.use(Database.connect(source), settings.tablePrefix)
+                } catch (e: Throwable) {
+                    source.close()
+                    throw e
                 }
-                else -> throw IllegalArgumentException("Unknown database type '${settings.type}': use sqlite, mariadb or mysql")
+                LogDatabase(source)
+            } finally {
+                thread.contextClassLoader = previous
             }
-            val source = HikariDataSource(config)
-            try {
-                LogStorage.use(Database.connect(source), settings.tablePrefix)
-            } catch (e: Throwable) {
-                source.close()
-                throw e
-            }
-            return LogDatabase(source)
         }
     }
 }

@@ -99,6 +99,8 @@ class LogSearch {
         whisper(3, steve, "Steve", alex, "Alex", "c")
         whisper(4, null, "CONSOLE", null, "Steve", "d")
         assertEquals(listOf("d", "c", "a"), search(LogFilter(player = "steve")).map { it.text })
+        assertEquals(emptyList(), search(LogFilter(player = "ste")).map { it.text }, "default player filter stays exact for Plan")
+        assertEquals(listOf("d", "c", "a"), search(LogFilter(player = "ste", playerContains = true)).map { it.text })
         assertEquals(listOf("c", "b"), search(LogFilter(player = alex.toString())).map { it.text })
         assertEquals(listOf("d", "c"), search(LogFilter(kinds = setOf(LogKind.MESSAGE), player = "STEVE")).map { it.text })
     }
