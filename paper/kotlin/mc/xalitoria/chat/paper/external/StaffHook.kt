@@ -49,58 +49,33 @@ object StaffHook {
      */
     fun declare(commandSpyName: String, socialSpyName: String) {
         val channels = channels() ?: return
-        try {
-            val infos = try {
-                listOf(
-                    StaffChannelInfo.of(StaffChannel.COMMAND_SPY, commandSpyName, COMMAND_SPY_PERM, true),
-                    StaffChannelInfo.of(StaffChannel.SOCIAL_SPY, socialSpyName, SOCIAL_SPY_PERM, true),
-                )
-            } catch (_: NoSuchMethodError) {
-                // An older XaliStaff without opt-in channel declarations: still declare the display names.
-                listOf(
-                    StaffChannelInfo.of(StaffChannel.COMMAND_SPY, commandSpyName, COMMAND_SPY_PERM),
-                    StaffChannelInfo.of(StaffChannel.SOCIAL_SPY, socialSpyName, SOCIAL_SPY_PERM),
-                )
-            }
-            channels.declare(OWNER, infos)
-        } catch (_: LinkageError) {
-            // An older XaliStaff without channel declarations.
-        }
+        channels.declare(
+            OWNER,
+            listOf(
+                StaffChannelInfo.builder(StaffChannel.COMMAND_SPY, commandSpyName).permission(COMMAND_SPY_PERM).optIn().build(),
+                StaffChannelInfo.builder(StaffChannel.SOCIAL_SPY, socialSpyName).permission(SOCIAL_SPY_PERM).optIn().build(),
+            ),
+        )
     }
 
     /**
      * Tells XaliStaff that [player] switched a spy [channel] on or off with `/commandspy` or `/socialspy`: the channel is declared opt-in, so the player's mod is given its tab (and
-     * the history behind it) only while this says it is on. Without XaliStaff, or with one too old to have switches, nothing happens and the spy lines still go only to those who toggled.
+     * the history behind it) only while this says it is on.
      */
     fun setEnabled(player: Player, channel: String, enabled: Boolean) {
         val channels = channels() ?: return
-        try {
-            channels.setChannelEnabled(player.uniqueId, channel, enabled)
-        } catch (_: LinkageError) {
-            // An older XaliStaff without channel switches.
-        }
+        channels.setChannelEnabled(player.uniqueId, channel, enabled)
     }
 
     /** Removes XaliChat's channel declarations when the plugin disables, so `channels.yml` names return. */
     fun clear() {
         val channels = channels() ?: return
-        try {
-            channels.undeclare(OWNER)
-        } catch (_: NoSuchMethodError) {
-            channels.declare(OWNER, emptyList())
-        } catch (_: LinkageError) {
-            // An older XaliStaff without channel declarations.
-        }
+        channels.undeclare(OWNER)
     }
 
     private fun channels(): StaffChannels? {
         if (!INSTANCE.server.pluginManager.isPluginEnabled(PLUGIN)) return null
-        return try {
-            INSTANCE.server.servicesManager.load(StaffChannels::class.java)
-        } catch (_: NoClassDefFoundError) {
-            // Enabled, but without the API (an older XaliStaff).
-            null
-        }
+        return INSTANCE.server.servicesManager.load(StaffChannels::class.java)
     }
 
     /** What `CommandSender.send` does to a text before it sends it, so that a message in a channel looks as it does in chat. */

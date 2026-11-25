@@ -42,7 +42,7 @@ class ChatHistories {
 
     @Test
     fun `each kind of line is in its own channel and asks for the permission of its log`() {
-        val entries = provider().search(query()).associateBy { it.time }
+        val entries = provider().search(query()).entries.associateBy { it.time }
         assertEquals("general" to "xalichat.log", entries[300]?.let { it.channel to it.permission })
         assertEquals("command-spy" to "xalichat.log", entries[200]?.let { it.channel to it.permission })
         assertEquals("social-spy" to "xalichat.messages", entries[100]?.let { it.channel to it.permission })
@@ -62,13 +62,13 @@ class ChatHistories {
         provider().search(query(channel = "command-spy"))
         assertEquals(setOf(LogKind.COMMAND), seen?.kinds)
         seen = null
-        assertEquals(emptyList(), provider().search(query(channel = "economy-spy")))
+        assertEquals(emptyList(), provider().search(query(channel = "economy-spy")).entries)
         assertNull(seen, "no query is made for a tab that can't have lines")
     }
 
     @Test
     fun `the player, the first word and the start of the time go to the database, the other words are checked on what comes back`() {
-        val found = provider().search(query("diamonds", "sale", player = "Alice", from = 150))
+        val found = provider().search(query("diamonds", "sale", player = "Alice", from = 150)).entries
         assertEquals("Alice", seen?.player)
         assertEquals("diamonds", seen?.text)
         assertEquals(150L, seen?.from)
@@ -99,13 +99,13 @@ class ChatHistories {
             log.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.take(count)
         })
         // Four rows per batch (limit 1 x 4): the first match (needle 5, time 995) is in the second batch.
-        val found = provider.search(query("needle", limit = 1))
+        val found = provider.search(query("needle", limit = 1)).entries
         assertEquals(listOf(995L), found.map { it.time })
         // A full batch ends among the rows of one time, so its oldest time is read again by the next one.
         assertEquals(listOf(null, 996L), untils)
         // Nothing matches: it stops when the log runs out, not after the five batches.
         untils.clear()
-        assertEquals(emptyList(), provider.search(query("absent", limit = 1)))
+        assertEquals(emptyList(), provider.search(query("absent", limit = 1)).entries)
         assertEquals(4, untils.size)
     }
 
@@ -120,7 +120,7 @@ class ChatHistories {
             log.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.sortedByDescending { it.timestampMillis }.take(count)
         })
         // The whole first batch is of one time, which cannot move on: it is taken, and the rest of that time is given up.
-        assertEquals(emptyList(), provider.search(query("needle", "target", limit = 1)))
+        assertEquals(emptyList(), provider.search(query("needle", "target", limit = 1)).entries)
         // A batch that ends among the rows of a time while older rows are in it: that time is read again, from its start.
         val mixed = (1..3).map { LogRow(LogKind.CHAT, it.toLong(), 1000L, id, "Alice", "needle $it", null, "s") } +
             LogRow(LogKind.CHAT, 4L, 900L, id, "Alice", "needle old", null, "s") + LogRow(LogKind.CHAT, 5L, 900L, id, "Alice", "needle target", null, "s")
@@ -129,29 +129,29 @@ class ChatHistories {
             untils.add(filter.until)
             mixed.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.sortedByDescending { it.timestampMillis }.take(count)
         })
-        assertEquals(listOf("needle target"), again.search(query("needle", "target", limit = 1)).map { it.text })
+        assertEquals(listOf("needle target"), again.search(query("needle", "target", limit = 1)).entries.map { it.text })
         assertEquals(listOf(null, 900L), untils)
     }
 
     @Test
     fun `entries carry their kind and kind filters narrow the database query`() {
-        val entries = provider().search(query()).associateBy { it.time }
+        val entries = provider().search(query()).entries.associateBy { it.time }
         assertEquals("chat", entries[300]?.kind)
         assertEquals("command", entries[200]?.kind)
         assertEquals("message", entries[100]?.kind)
 
-        provider().searchPage(query(kind = "command"))
+        provider().search(query(kind = "command"))
         assertEquals(setOf(LogKind.COMMAND), seen?.kinds)
 
         seen = null
-        val none = provider().searchPage(query(kind = "payment"))
+        val none = provider().search(query(kind = "payment"))
         assertEquals(emptyList(), none.entries)
         assertEquals(true, none.exhausted)
         assertNull(seen, "an unknown kind avoids querying the database")
     }
 
     @Test
-    fun `searchPage returns an explicit cursor when MAX_BATCHES hits on sparse matches and marks exhaustion when the log ends`() {
+    fun `search returns an explicit cursor when MAX_BATCHES hits on sparse matches and marks exhaustion when the log ends`() {
         // 25 rows (time 1025 down to 1001), only the oldest (1001) matches both words.
         // With limit=1, batch=4, 5 batches scan rows 1025..1006 (wait: 3 settled per batch -> 1025..1011, last batch takes 4 -> 1010..1007).
         val log = (1..25).map { i ->
@@ -161,22 +161,22 @@ class ChatHistories {
         val provider = ChatHistory({ false }, { filter, count ->
             log.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.take(count)
         })
-        val first = provider.searchPage(query("needle", "rare", limit = 1))
+        val first = provider.search(query("needle", "rare", limit = 1))
         assertEquals(emptyList(), first.entries)
         assertEquals(false, first.exhausted, "more log rows remain after MAX_BATCHES")
         assertEquals(true, first.continueFrom > 1001L, "cursor points to the unscanned remainder")
 
-        val second = provider.searchPage(query("needle", "rare", limit = 1, until = first.continueFrom))
+        val second = provider.search(query("needle", "rare", limit = 1, until = first.continueFrom))
         assertEquals(listOf(1001L), second.entries.map { it.time })
         assertEquals(true, second.exhausted, "reaching the end of the log stops paging even when limit is filled")
     }
 
     @Test
     fun `a bare player name word matches rows sent by that player and leading slash command searches strip slash for SQL`() {
-        val found = provider().search(query("Alice"))
+        val found = provider().search(query("Alice")).entries
         assertEquals(listOf(300L, 200L, 100L), found.map { it.time })
 
-        val cmd = provider().search(query("/home"))
+        val cmd = provider().search(query("/home")).entries
         assertEquals("home", seen?.text, "command_log stores commands without leading slash")
         assertEquals(listOf(200L), cmd.map { it.time })
     }
@@ -207,13 +207,13 @@ class ChatHistories {
                 }
             }
             val live = ChatHistory({ true })
-            // Verify searchPage succeeds even when invoked from another plugin's thread with an isolated contextClassLoader.
+            // Verify search succeeds even when invoked from another plugin's thread with an isolated contextClassLoader.
             val thread = Thread.currentThread()
             val prevCl = thread.contextClassLoader
             val isolated = URLClassLoader(emptyArray(), null)
             val all = try {
                 thread.contextClassLoader = isolated
-                live.searchPage(query())
+                live.search(query())
             } finally {
                 thread.contextClassLoader = prevCl
                 isolated.close()
@@ -222,11 +222,11 @@ class ChatHistories {
             assertEquals(listOf("general", "command-spy", "social-spy"), all.entries.map { it.channel })
             assertEquals(listOf("skyblock", "skyblock", "skyblock"), all.entries.map { it.server })
 
-            val partialPlayer = live.searchPage(query(player = "audi"))
+            val partialPlayer = live.search(query(player = "audi"))
             assertEquals(3, partialPlayer.entries.size, "partial player: filter should match Audizian")
-            val partialRecipient = live.searchPage(query(player = "zer0"))
+            val partialRecipient = live.search(query(player = "zer0"))
             assertEquals(listOf(1_000L), partialRecipient.entries.map { it.time }, "partial player: filter should match PM receiver")
-            val slashCmd = live.searchPage(query("/spawn"))
+            val slashCmd = live.search(query("/spawn"))
             assertEquals(listOf("/spawn"), slashCmd.entries.map { it.text })
         } finally {
             db.close()

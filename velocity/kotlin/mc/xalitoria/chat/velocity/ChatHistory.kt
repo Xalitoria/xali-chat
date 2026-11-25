@@ -6,18 +6,19 @@ import com.xalitoria.chat.logs.LogRepository
 import com.xalitoria.chat.logs.LogRow
 import kotlinx.coroutines.runBlocking
 import net.xalitoria.staff.StaffChannel
-import net.xalitoria.staff.history.AbstractPagedHistoryProvider
+import net.xalitoria.staff.StaffRegistration
 import net.xalitoria.staff.history.HistoryEntry
 import net.xalitoria.staff.history.HistoryPage
 import net.xalitoria.staff.history.HistoryQuery
 import net.xalitoria.staff.history.StaffHistory
+import net.xalitoria.staff.history.StaffHistoryProvider
 
 /**
  * XaliChat's logs as a source of XaliStaff's history: the chat, the commands and (when [messages] says so) the private messages the servers wrote to the database. XaliStaff decides who is
  * shown a line, by the tab and the permission each one names here: chat is in the general tab, commands in the command spy's, private messages in the social spy's and need `xalichat.messages`.
  * Chat and commands need `xalichat.log`, the node the log page of Plan uses, so who reads the log is the same people everywhere.
  *
- * Implements [AbstractPagedHistoryProvider] so sparse word searches that hit [MAX_BATCHES] return an explicit [HistoryPage.continueFrom] cursor instead of ending the log early,
+ * Implements [StaffHistoryProvider] so sparse word searches that hit [MAX_BATCHES] return an explicit [HistoryPage.continueFrom] cursor instead of ending the log early,
  * and exhausted queries stop paging immediately. Only this class and [Hook] touch XaliStaff's classes, after XaliChat has checked it is loaded.
  *
  * @param search runs the query on the log; the database, in use. A seam so the mapping can be tested without one.
@@ -25,12 +26,12 @@ import net.xalitoria.staff.history.StaffHistory
 class ChatHistory(
     private val messages: () -> Boolean,
     private val search: suspend (LogFilter, Int) -> List<LogRow> = { filter, limit -> LogRepository.search(filter, limit) },
-) : AbstractPagedHistoryProvider() {
+) : StaffHistoryProvider {
     override fun id() = ID
 
     override fun name() = "XaliChat"
 
-    override fun searchPage(query: HistoryQuery): HistoryPage {
+    override fun search(query: HistoryQuery): HistoryPage {
         val thread = Thread.currentThread()
         val previous = thread.contextClassLoader
         thread.contextClassLoader = ChatHistory::class.java.classLoader
@@ -47,7 +48,7 @@ class ChatHistory(
             (query.channel == null || channel(it).equals(query.channel, ignoreCase = true)) &&
                 (query.kind == null || kind(it).equals(query.kind, ignoreCase = true))
         }.toSet()
-        if (chosen.isEmpty()) return HistoryPage.exhausted(emptyList())
+        if (chosen.isEmpty()) return HistoryPage.empty()
         // The database matches one piece of text, and that in names too; the words are checked on what comes back, which is also where XaliStaff looks again. So a batch can hold fewer
         // matches than rows: batches are read, each one starting where the last was settled, until there are enough, or the log has no more (a short batch), or [MAX_BATCHES] have been read.
         val found = ArrayList<HistoryEntry>()
@@ -109,17 +110,16 @@ class ChatHistory(
 
     /** Puts [ChatHistory] in and out of XaliStaff's registry; a class of its own so that the one that has to be loaded without XaliStaff doesn't name it. */
     object Hook {
-        private var registered: ChatHistory? = null
+        private var registration: StaffRegistration? = null
 
         fun register(provider: ChatHistory) {
             unregister()
-            registered = provider
-            StaffHistory.register(provider)
+            registration = StaffHistory.register(provider)
         }
 
         fun unregister() {
-            registered?.let { StaffHistory.unregister(it) }
-            registered = null
+            registration?.close()
+            registration = null
         }
     }
 
