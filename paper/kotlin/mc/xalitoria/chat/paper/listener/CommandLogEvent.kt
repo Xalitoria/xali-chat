@@ -1,5 +1,6 @@
 package mc.xalitoria.chat.paper.listener
 
+import com.xalitoria.chat.spy.SpyPriority
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.CommandAliases
@@ -37,7 +38,7 @@ class CommandLogEvent(private val plugin: XaliChat) : Listener {
 
         val logged = if (qualify) namespaced(words[0]) + command.substring(words[0].length) else command
         debug("Logging command /{0} by {1}", logged, name)
-        plugin.logs.command(CommandLogEntry(System.currentTimeMillis(), uniqueId, name, logged, SpyPriorities.of(plugin, uniqueId)))
+        plugin.logs.command(CommandLogEntry(System.currentTimeMillis(), uniqueId, name, logged, SpyPriorities.of(plugin, uniqueId, SpyPriority.Kind.COMMAND)))
     }
 
     /**

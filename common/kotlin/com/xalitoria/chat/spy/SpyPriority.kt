@@ -1,34 +1,48 @@
 package com.xalitoria.chat.spy
 
 /**
- * Who may see whose commands and private messages through the spies and their history.
+ * Who may see whose commands and private messages through the spies and their history. The two spies have a priority each, so a player can outrank another in one and not in the other.
  *
- * Everyone has a priority: the highest `xalichat.spy.priority.<n>` they hold (a whole number, 0 or more), 0 when they hold none, and [OPERATOR] for an operator or
- * for `xalichat.spy.priority.*`. A spy is shown a line when their priority is **at least** that of every player in it (the sender of a command; the sender and the receiver of
- * a private message), so a moderator never reads an administrator, and an operator, whose priority nothing exceeds, reads everyone. Players without a node are all 0 and read each other.
+ * Everyone has a priority per [Kind]: the highest `xalichat.spy.priority.<kind>.<n>` they hold (a whole number, 0 or more), 0 when they hold none, and [OPERATOR] for an operator, for
+ * `xalichat.spy.priority.<kind>.*` and for `xalichat.spy.priority.*` (both kinds). A spy is shown a line when their priority of that kind is **at least** that of every player in it (the sender of a command;
+ * the sender and the receiver of a private message), so a moderator never reads an administrator, and an operator, whom nothing exceeds, reads everyone. Players without a node are all 0 and read each other.
  *
  * Pure: the platform says which nodes a player holds. No platform API, Java 17.
  */
 object SpyPriority {
-    /** The permission a priority is given by, followed by its number: `xalichat.spy.priority.50`. */
-    const val NODE = "xalichat.spy.priority."
+    /** Which spy: what is read through it, and the permission its priority is given by. */
+    enum class Kind(val word: String) {
+        /** The command spy: the commands players run. */
+        COMMAND("command"),
 
-    /** The priority of an operator and of `xalichat.spy.priority.*`: above every number a node can give. */
+        /** The social spy: private messages. */
+        SOCIAL("social");
+
+        /** The permission a priority of this kind is given by, followed by its number: `xalichat.spy.priority.command.50`. */
+        val node: String get() = "$ALL$word."
+    }
+
+    /** `xalichat.spy.priority.`: the node of a number of a kind goes after it, and the node `*` after it is every kind at once. */
+    const val ALL = "xalichat.spy.priority."
+
+    /** The priority of an operator and of the wildcards: above every number a node can give. */
     const val OPERATOR = Int.MAX_VALUE
 
     /** What nobody has less than. */
     const val NONE = 0
 
     /**
-     * The priority of someone who is an operator or [isOperator] is false and holds [nodes] (permission names, those that are granted). Nodes that aren't ours or whose number
-     * is not a whole number of 0 or more are ignored; the number is capped just under [OPERATOR], which only an operator and the wildcard reach.
+     * The priority of [kind] of someone who is an operator or, when [isOperator] is false, holds [nodes] (permission names, those that are granted). Nodes that aren't ours, or of the other kind, or whose number
+     * is not a whole number of 0 or more are ignored; the number is capped just under [OPERATOR], which only an operator and the wildcards reach.
      */
     @JvmStatic
-    fun of(isOperator: Boolean, nodes: Iterable<String>): Int {
+    fun of(isOperator: Boolean, nodes: Iterable<String>, kind: Kind): Int {
         if (isOperator) return OPERATOR
         var best = NONE
         for (node in nodes) {
-            val tail = node.lowercase().takeIf { it.startsWith(NODE) }?.substring(NODE.length) ?: continue
+            val lower = node.lowercase()
+            if (lower == "$ALL*") return OPERATOR
+            val tail = lower.takeIf { it.startsWith(kind.node) }?.substring(kind.node.length) ?: continue
             if (tail == "*") return OPERATOR
             val number = tail.toLongOrNull()?.takeIf { it >= 0 } ?: continue
             best = maxOf(best, number.coerceAtMost((OPERATOR - 1).toLong()).toInt())

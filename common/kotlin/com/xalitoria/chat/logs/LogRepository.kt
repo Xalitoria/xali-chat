@@ -49,7 +49,7 @@ data class LogRow(
     val text: String,
     val target: String?,
     val server: String?,
-    /** What a spy has to have to read it, see [com.xalitoria.chat.spy.SpyPriority]; always 0 for a chat line, which has none. */
+    /** What a spy has to have to read it, see [com.xalitoria.chat.spy.SpyPriority] (the command spy's for a command, the social spy's for a message); always 0 for a chat line, which has none. */
     val priority: Int = 0,
 ) {
     /** Names the row across the three tables, whose ids overlap. */
@@ -60,7 +60,7 @@ data class LogRow(
  * What to look for. [player] is a name or a uuid (a private message matches on either end), [server] a server name,
  * [text] a case-insensitive substring of the text or of a name. [from] and [until] bound the time, both inclusive.
  * When [playerContains] is true, a non-UUID [player] matches as a case-insensitive substring rather than an exact name.
- * [maxPriority], when set, leaves out the commands and private messages whose [LogRow.priority] is above it (chat has none and is untouched): what a spy of that priority may read.
+ * [maxCommandPriority] and [maxMessagePriority], when set, leave out the commands, or the private messages, whose [LogRow.priority] is above it (chat has none and is untouched): what a command spy, or a social spy, of that priority may read.
  */
 data class LogFilter(
     val kinds: Set<LogKind> = LogKind.entries.toSet(),
@@ -70,7 +70,8 @@ data class LogFilter(
     val from: Long? = null,
     val until: Long? = null,
     val playerContains: Boolean = false,
-    val maxPriority: Int? = null,
+    val maxCommandPriority: Int? = null,
+    val maxMessagePriority: Int? = null,
 )
 
 /**
@@ -187,7 +188,12 @@ object LogRepository {
             val conditions = mutableListOf<Op<Boolean>>()
             filter.server?.let { conditions += ServerTable.name.lowerCase() eq it.lowercase() }
             filter.player?.let { conditions += byPlayer(runCatching { Uuid.parse(it) }.getOrNull(), it.lowercase(), filter.playerContains) }
-            filter.maxPriority?.let { max -> priority?.let { conditions += it lessEq max } }
+            val max = when (kind) {
+                LogKind.COMMAND -> filter.maxCommandPriority
+                LogKind.MESSAGE -> filter.maxMessagePriority
+                LogKind.CHAT -> null
+            }
+            if (max != null) priority?.let { conditions += it lessEq max }
             filter.from?.let { conditions += timestamp greaterEq it }
             filter.until?.let { conditions += timestamp lessEq it }
             filter.text?.let { text ->

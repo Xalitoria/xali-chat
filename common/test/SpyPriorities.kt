@@ -1,34 +1,43 @@
 import com.xalitoria.chat.spy.SpyPriority
+import com.xalitoria.chat.spy.SpyPriority.Kind.COMMAND
+import com.xalitoria.chat.spy.SpyPriority.Kind.SOCIAL
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** Who may read whose commands and private messages: the numbers a player's permissions give, and what outranks what. */
+/** Who may read whose commands and private messages: the numbers a player's permissions give for each spy, and what outranks what. */
 class SpyPriorities {
     @Test
     fun `nobody with no node has the lowest priority`() {
-        assertEquals(SpyPriority.NONE, SpyPriority.of(false, []))
-        assertEquals(SpyPriority.NONE, SpyPriority.of(false, ["xalichat.admin.spy.command", "xalichat.spy.priority", "essentials.fly"]))
+        for (kind in SpyPriority.Kind.entries) {
+            assertEquals(SpyPriority.NONE, SpyPriority.of(false, [], kind))
+            assertEquals(SpyPriority.NONE, SpyPriority.of(false, ["xalichat.admin.spy.command", "xalichat.spy.priority", "xalichat.spy.priority.50", "essentials.fly"], kind), "a number with no kind is nobody's")
+        }
     }
 
     @Test
-    fun `the highest number held counts`() {
-        assertEquals(50, SpyPriority.of(false, ["xalichat.spy.priority.10", "xalichat.spy.priority.50", "xalichat.spy.priority.20"]))
-        assertEquals(0, SpyPriority.of(false, ["xalichat.spy.priority.0"]))
+    fun `each spy has its own priority`() {
+        val nodes = ["xalichat.spy.priority.command.100", "xalichat.spy.priority.social.10", "xalichat.spy.priority.command.20"]
+        assertEquals(100, SpyPriority.of(false, nodes, COMMAND))
+        assertEquals(10, SpyPriority.of(false, nodes, SOCIAL))
+        assertEquals(0, SpyPriority.of(false, ["xalichat.spy.priority.command.5"], SOCIAL))
     }
 
     @Test
     fun `nodes that are not a whole number of zero or more are ignored`() {
-        assertEquals(7, SpyPriority.of(false, ["xalichat.spy.priority.7", "xalichat.spy.priority.-5", "xalichat.spy.priority.high", "xalichat.spy.priority.3.5", "xalichat.spy.priority."]))
+        assertEquals(7, SpyPriority.of(false, ["xalichat.spy.priority.command.7", "xalichat.spy.priority.command.-5", "xalichat.spy.priority.command.high", "xalichat.spy.priority.command.3.5", "xalichat.spy.priority.command."], COMMAND))
     }
 
     @Test
-    fun `an operator and the wildcard outrank every number`() {
-        assertEquals(SpyPriority.OPERATOR, SpyPriority.of(true, []))
-        assertEquals(SpyPriority.OPERATOR, SpyPriority.of(false, ["xalichat.spy.priority.*"]))
-        assertEquals(SpyPriority.OPERATOR, SpyPriority.of(false, ["xalichat.spy.priority.10", "XaliChat.Spy.Priority.*"]))
-        val huge = SpyPriority.of(false, ["xalichat.spy.priority.99999999999999"])
+    fun `an operator and the wildcards outrank every number`() {
+        assertEquals(SpyPriority.OPERATOR, SpyPriority.of(true, [], COMMAND))
+        assertEquals(SpyPriority.OPERATOR, SpyPriority.of(true, [], SOCIAL))
+        assertEquals(SpyPriority.OPERATOR, SpyPriority.of(false, ["xalichat.spy.priority.*"], COMMAND), "the wildcard is both spies")
+        assertEquals(SpyPriority.OPERATOR, SpyPriority.of(false, ["xalichat.spy.priority.*"], SOCIAL))
+        assertEquals(SpyPriority.OPERATOR, SpyPriority.of(false, ["xalichat.spy.priority.social.10", "XaliChat.Spy.Priority.Social.*"], SOCIAL))
+        assertEquals(SpyPriority.NONE, SpyPriority.of(false, ["xalichat.spy.priority.social.*"], COMMAND), "a kind's wildcard is only that spy")
+        val huge = SpyPriority.of(false, ["xalichat.spy.priority.command.99999999999999"], COMMAND)
         assertTrue(huge < SpyPriority.OPERATOR, "a number is never an operator's priority")
         assertTrue(SpyPriority.mayRead(SpyPriority.OPERATOR, huge))
         assertFalse(SpyPriority.mayRead(huge, SpyPriority.OPERATOR))

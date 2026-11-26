@@ -5,6 +5,7 @@ import com.charleskorn.kaml.YamlConfiguration
 import com.xalitoria.chat.protocol.Message
 import com.xalitoria.chat.protocol.Protocol
 import com.xalitoria.chat.protocol.Reassembler
+import com.xalitoria.chat.spy.SpyPriority
 import com.xalitoria.util.bukkit.runTask
 import com.xalitoria.util.message.GCOMP
 import com.xalitoria.util.message.send
@@ -121,7 +122,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
         val player = sender as? Player
         val whisper = Message.Whisper(
             UUID.randomUUID(), sender.name, player?.uniqueId,
-            sender.hasPermission(Permissions.BYP_MSG_IGNORE), VanishAPI.seesVanished(sender), SpyPriorities.of(sender), to, text,
+            sender.hasPermission(Permissions.BYP_MSG_IGNORE), VanishAPI.seesVanished(sender), SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL), to, text,
         )
         val deferred = CompletableDeferred<Message.WhisperAck>()
         pending[whisper.id] = deferred
@@ -154,7 +155,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
                     it.resolvePlaceholders(null, target)
                 })
                 ReplyTracker.remember(target, whisper.from)
-                val priority = SpyPriorities.of(target)
+                val priority = SpyPriorities.of(target, SpyPriority.Kind.SOCIAL)
                 SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text, maxOf(whisper.priority, priority)) { it.uniqueId == target.uniqueId }
                 Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DELIVERED, target.name, priority)
             }

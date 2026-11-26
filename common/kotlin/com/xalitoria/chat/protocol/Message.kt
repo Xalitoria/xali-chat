@@ -30,7 +30,7 @@ sealed interface Message {
      * `WHISPER`: a private message from [from] to [to], for the proxy to find on whichever server [to] is on. [id]
      * ties the [WhisperAck] back to the command that sent it; [bypassIgnore] is the sender's permission to reach
      * players who ignore them, since only the receiving server knows who ignores whom, and [seesVanished] that they
-     * may see vanished players, who are otherwise not found. [priority] is the sender's [com.xalitoria.chat.spy.SpyPriority], which the receiving server
+     * may see vanished players, who are otherwise not found. [priority] is the sender's social [com.xalitoria.chat.spy.SpyPriority], which the receiving server
      * can't work out for a player who is not there, and which decides who of its spies may read the message.
      */
     class Whisper(
@@ -50,15 +50,15 @@ sealed interface Message {
     }
 
     /**
-     * `SPY_PRIORITY`: the [com.xalitoria.chat.spy.SpyPriority] of the player [uuid], which only the server they are on can tell (operators exist there, and so do its permissions).
+     * `SPY_PRIORITY`: the [command] and [social] [com.xalitoria.chat.spy.SpyPriority] of the player [uuid], which only the server they are on can tell (operators exist there, and so do its permissions).
      * The proxy keeps it while they are connected, to decide what of the command and private message history they may read; it believes it only from the server the player is on.
      */
-    class PriorityReport(val uuid: UUID, val priority: Int) : Message {
-        override fun encode() = write("SPY_PRIORITY") { writeUTF(uuid.toString()); writeInt(priority) }
+    class PriorityReport(val uuid: UUID, val command: Int, val social: Int) : Message {
+        override fun encode() = write("SPY_PRIORITY") { writeUTF(uuid.toString()); writeInt(command); writeInt(social) }
     }
 
     /**
-     * `WHISPER_ACK`: how the [Whisper] [id] ended, with the receiver's exact [name] when it was found and, then, their [priority]
+     * `WHISPER_ACK`: how the [Whisper] [id] ended, with the receiver's exact [name] when it was found and, then, their social [priority]
      * ([com.xalitoria.chat.spy.SpyPriority]), which the sender's server needs to store the message with.
      */
     class WhisperAck(val id: UUID, val status: Status, val name: String?, val priority: Int = 0) : Message {
@@ -108,7 +108,7 @@ sealed interface Message {
                     UUID.fromString(readUTF()), readUTF(), readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString),
                     readBoolean(), readBoolean(), readInt(), readUTF(), String(readAllBytes()),
                 )
-                "SPY_PRIORITY" -> PriorityReport(UUID.fromString(readUTF()), readInt())
+                "SPY_PRIORITY" -> PriorityReport(UUID.fromString(readUTF()), readInt(), readInt())
                 "WHISPER_ACK" -> WhisperAck(
                     UUID.fromString(readUTF()), WhisperAck.Status.entries[readByte().toInt()], readUTF().takeIf { it.isNotEmpty() }, readInt(),
                 )

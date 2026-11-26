@@ -6,6 +6,7 @@ import com.xalitoria.chat.logs.LogRow
 import com.xalitoria.chat.logs.LogStorage
 import com.xalitoria.chat.logs.MessageLogTable
 import com.xalitoria.chat.logs.ServerTable
+import com.xalitoria.chat.spy.SpyPriority
 import kotlinx.coroutines.runBlocking
 import mc.xalitoria.chat.velocity.ChatHistory
 import mc.xalitoria.chat.velocity.LogDatabase
@@ -53,14 +54,16 @@ class ChatHistories {
     }
 
     @Test
-    fun `the priority of the staff member asking limits what is read, and nobody the servers have not vouched for reads above 0`() {
-        val reads = mutableListOf<Int?>()
-        val asked = ChatHistory({ true }, { filter, _ -> reads += filter.maxPriority; rows }, viewerPriority = { if (it == UUID(9, 9)) 40 else 0 })
+    fun `the priority of the staff member asking limits what is read, one for the commands and one for the messages, and nobody the servers have not vouched for reads above 0`() {
+        val reads = mutableListOf<Pair<Int?, Int?>>()
+        val asked = ChatHistory({ true }, { filter, _ -> reads += filter.maxCommandPriority to filter.maxMessagePriority; rows }, viewerPriority = { id, kind ->
+            if (id != UUID(9, 9)) 0 else if (kind == SpyPriority.Kind.COMMAND) 40 else 70
+        })
         asked.search(query())
-        assertEquals(listOf<Int?>(40), reads)
-        val stranger = ChatHistory({ true }, { filter, _ -> reads += filter.maxPriority; rows })
+        assertEquals(listOf<Pair<Int?, Int?>>(40 to 70), reads)
+        val stranger = ChatHistory({ true }, { filter, _ -> reads += filter.maxCommandPriority to filter.maxMessagePriority; rows })
         stranger.search(query())
-        assertEquals(listOf<Int?>(40, 0), reads)
+        assertEquals(listOf<Pair<Int?, Int?>>(40 to 70, 0 to 0), reads)
     }
 
     @Test
@@ -226,11 +229,14 @@ class ChatHistories {
             val live = ChatHistory({ true })
             // A viewer the server never vouched for has priority 0: what an administrator (100) said is not theirs to read, in commands or private messages, but the chat is.
             assertEquals(listOf(3_000L, 2_000L, 1_000L), live.search(query()).entries.map { it.time })
-            val mod = ChatHistory({ true }, viewerPriority = { 50 })
+            val mod = ChatHistory({ true }, viewerPriority = { _, _ -> 50 })
             assertEquals(listOf(3_000L, 2_000L, 1_000L), mod.search(query()).entries.map { it.time }, "a priority 50 spy does not read a priority 100 player")
-            val admin = ChatHistory({ true }, viewerPriority = { 100 })
+            val admin = ChatHistory({ true }, viewerPriority = { _, _ -> 100 })
             assertEquals(listOf(3_000L, 2_500L, 2_000L, 1_500L, 1_000L), admin.search(query()).entries.map { it.time })
-            val op = ChatHistory({ true }, viewerPriority = { Int.MAX_VALUE })
+            // Each spy has its own: a command priority of 100 with a social one of 0 reads the admin's command but not their message.
+            val commandsOnly = ChatHistory({ true }, viewerPriority = { _, kind -> if (kind == SpyPriority.Kind.COMMAND) 100 else 0 })
+            assertEquals(listOf(3_000L, 2_500L, 2_000L, 1_000L), commandsOnly.search(query()).entries.map { it.time })
+            val op = ChatHistory({ true }, viewerPriority = { _, _ -> Int.MAX_VALUE })
             assertEquals(5, op.search(query()).entries.size, "an operator reads everyone")
             // Verify search succeeds even when invoked from another plugin's thread with an isolated contextClassLoader.
             val thread = Thread.currentThread()

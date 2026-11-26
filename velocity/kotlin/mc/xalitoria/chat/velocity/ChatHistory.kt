@@ -20,20 +20,20 @@ import java.util.UUID
  * shown a line, by the tab and the permission each one names here: chat is in the general tab, commands in the command spy's, private messages in the social spy's and need `xalichat.messages`.
  * Chat and commands need `xalichat.log`, the node the log page of Plan uses, so who reads the log is the same people everywhere.
  *
- * Commands and private messages also carry the spy priority of the players in them (see [SpyPriority]), as the server stored it, and are shown only to a staff member whose own is at least that:
- * what the live command and social spy do, so the history is not a way round them. The priority of a staff member is what the server they are on reported ([viewerPriority], 0 when it has not); an operator's outranks every
- * number, and the chat has no priority.
+ * Commands and private messages also carry the spy priority of the players in them (see [SpyPriority]: the command spy's for a command, the social spy's for a message), as the server stored it,
+ * and are shown only to a staff member whose own of that kind is at least that: what the live command and social spy do, so the history is not a way round them. The priority of a staff member is what the server
+ * they are on reported ([viewerPriority], 0 when it has not); an operator's outranks every number, and the chat has no priority.
  *
  * Implements [StaffHistoryProvider] so sparse word searches that hit [MAX_BATCHES] return an explicit [HistoryPage.continueFrom] cursor instead of ending the log early,
  * and exhausted queries stop paging immediately. Only this class and [Hook] touch XaliStaff's classes, after XaliChat has checked it is loaded.
  *
  * @param search runs the query on the log; the database, in use. A seam so the mapping can be tested without one.
- * @param viewerPriority the [SpyPriority] of the player with that uuid, as their server reported it, [SpyPriority.NONE] when it hasn't.
+ * @param viewerPriority the priority of that [SpyPriority.Kind] of the player with that uuid, as their server reported it, [SpyPriority.NONE] when it hasn't.
  */
 class ChatHistory(
     private val messages: () -> Boolean,
     private val search: suspend (LogFilter, Int) -> List<LogRow> = { filter, limit -> LogRepository.search(filter, limit) },
-    private val viewerPriority: (UUID) -> Int = { SpyPriority.NONE },
+    private val viewerPriority: (UUID, SpyPriority.Kind) -> Int = { _, _ -> SpyPriority.NONE },
 ) : StaffHistoryProvider {
     override fun id() = ID
 
@@ -63,12 +63,13 @@ class ChatHistory(
         var until = query.until.takeIf { it > 0 }?.minus(1)
         val batch = if (query.words.isEmpty()) query.limit else (query.limit * 4).coerceAtMost(800).coerceAtLeast(query.limit)
         var exhausted = false
-        val priority = viewerPriority(query.viewer)
+        val commands = viewerPriority(query.viewer, SpyPriority.Kind.COMMAND)
+        val social = viewerPriority(query.viewer, SpyPriority.Kind.SOCIAL)
         val rawFirstWord = query.words.firstOrNull()
         // Commands are stored in command_log without a leading slash, so strip `/` when pushing down to SQL while still verifying exact words on entry.text.
         val dbText = rawFirstWord?.let { if (it.startsWith("/") && it.length > 1) it.removePrefix("/") else it }
         for (round in 1..MAX_BATCHES) {
-            val filter = LogFilter(chosen, query.player, null, dbText, query.from.takeIf { it > 0 }, until, playerContains = true, maxPriority = priority)
+            val filter = LogFilter(chosen, query.player, null, dbText, query.from.takeIf { it > 0 }, until, playerContains = true, maxCommandPriority = commands, maxMessagePriority = social)
             val rows = runBlocking { search(filter, batch) }
             // Rows come newest first. A full batch may end in the middle of the rows of one millisecond: those wait for the next batch, which starts at that time again (unless the whole
             // batch is of one time, which cannot move on, and then it is all taken).

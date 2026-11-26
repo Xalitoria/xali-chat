@@ -1,5 +1,6 @@
 package mc.xalitoria.chat.paper.listener
 
+import com.xalitoria.chat.spy.SpyPriority
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.CommandAliases
@@ -15,7 +16,7 @@ import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerCommandPreprocessEvent
 
 /**
- * Shows players' commands to commandspy watchers whose [SpyPriorities] is at least the player's (operators outrank everyone). Message commands are skipped; socialspy covers them.
+ * Shows players' commands to commandspy watchers whose command [SpyPriority] is at least the player's (operators outrank everyone). Message commands are skipped; socialspy covers them.
  */
 class CommandSpyEvent(private val plugin: XaliChat) : Listener {
 
@@ -32,12 +33,12 @@ class CommandSpyEvent(private val plugin: XaliChat) : Listener {
 
         debug("Command spy: /{0} by {1} shown to {2} watchers", raw.substringBefore(' '), player.name, SpyState.commandSpies.size)
         val msg = plugin.messageConfig.data.commands.commandSpy
-        val priority = SpyPriorities.of(player)
+        val priority = SpyPriorities.of(player, SpyPriority.Kind.COMMAND)
         SpyState.commandSpies.forEach { id ->
             val viewer = plugin.server.getPlayer(id) ?: return@forEach
             if (viewer.uniqueId == player.uniqueId || !viewer.hasPermission(Permissions.CMD_ADMIN_SPY_COMMAND)) return@forEach
             // A spy reads only players of their own priority or lower; operators read everyone.
-            if (!SpyPriorities.mayRead(viewer, priority)) return@forEach
+            if (!SpyPriorities.mayRead(viewer, SpyPriority.Kind.COMMAND, priority)) return@forEach
             StaffHook.info(viewer, StaffChannel.COMMAND_SPY, msg.format(player.name, raw) { it.resolvePlaceholders(player, viewer) })
         }
     }

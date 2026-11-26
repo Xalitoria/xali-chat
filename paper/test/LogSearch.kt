@@ -107,8 +107,10 @@ class LogSearch {
             }
         }
         command(4, steve, "Steve", "home")
-        assertEquals(listOf("home", "hi"), search(LogFilter(maxPriority = 49)).map { it.text }, "default priority is 0; chat is never limited")
-        assertEquals(listOf("home", "secret", "ban", "hi"), search(LogFilter(maxPriority = 50)).map { it.text })
+        assertEquals(listOf("home", "hi"), search(LogFilter(maxCommandPriority = 49, maxMessagePriority = 49)).map { it.text }, "default priority is 0; chat is never limited")
+        assertEquals(listOf("home", "secret", "ban", "hi"), search(LogFilter(maxCommandPriority = 50, maxMessagePriority = 50)).map { it.text })
+        assertEquals(listOf("home", "ban", "hi"), search(LogFilter(maxCommandPriority = 50, maxMessagePriority = 49)).map { it.text }, "each log has its own limit")
+        assertEquals(listOf("home", "secret", "hi"), search(LogFilter(maxCommandPriority = 49, maxMessagePriority = 50)).map { it.text })
         assertEquals(50, search(LogFilter(setOf(LogKind.COMMAND), player = "Alex")).single().priority)
         assertEquals(4, search().size, "no limit by default")
     }

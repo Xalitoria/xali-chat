@@ -78,10 +78,10 @@ class XaliChat(
     private var config = ProxyConfig()
 
     /**
-     * What the server each connected player is on says their [com.xalitoria.chat.spy.SpyPriority] is: the proxy has no operators and not the server's permissions. Forgotten when they
+     * What the server each connected player is on says their command and social [com.xalitoria.chat.spy.SpyPriority] are (in that order): the proxy has no operators and not the server's permissions. Forgotten when they
      * leave or move on, and a player not in it has none, which is what keeps the command and private message history from a staff member the server never vouched for.
      */
-    private val priorities = ConcurrentHashMap<UUID, Int>()
+    private val priorities = ConcurrentHashMap<UUID, Pair<Int, Int>>()
 
     /** The servers' log database, while the log page is on. */
     @Volatile
@@ -172,7 +172,7 @@ class XaliChat(
     /** Offers the log to XaliStaff's search of the past, which XaliStaff reaches only through this (it may be absent or too old to have the API). */
     private fun registerHistory() {
         try {
-            ChatHistory.Hook.register(ChatHistory({ config.staff.messages }, viewerPriority = { priorities[it] ?: SpyPriority.NONE }))
+            ChatHistory.Hook.register(ChatHistory({ config.staff.messages }, viewerPriority = { id, kind -> priorities[id]?.let { if (kind == SpyPriority.Kind.COMMAND) it.first else it.second } ?: SpyPriority.NONE }))
             logger.info("XaliStaff found: staff can search the chat and command log from the mod")
         } catch (e: Throwable) {
             logger.warn("XaliStaff is loaded but its history API couldn't be used, so staff can't search the log from the mod", e)
@@ -342,7 +342,7 @@ class XaliChat(
             is PriorityReport -> {
                 // Only the server the player is on may say what they may read; a message about anyone else, or about someone who has since left, is dropped.
                 val on = proxy.getPlayer(message.uuid).flatMap { it.currentServer }.map { it.serverInfo.name }.orElse(null)
-                if (on == origin.serverInfo.name) priorities[message.uuid] = message.priority
+                if (on == origin.serverInfo.name) priorities[message.uuid] = message.command to message.social
                 else logger.warn("Dropped a priority report from {}: the player is not on that server", origin.serverInfo.name)
             }
             is Players -> logger.warn("Dropped a Players from {}: only the proxy sends those", origin.serverInfo.name)
