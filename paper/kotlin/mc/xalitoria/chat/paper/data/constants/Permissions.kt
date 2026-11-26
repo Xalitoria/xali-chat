@@ -18,6 +18,7 @@ object Permissions {
     const val FORMAT_NICKNAME_OTHERS = "xalichat.format.nickname.others"
     const val FORMAT_SIGN = "xalichat.format.sign"
     const val FORMAT_DISCORD = "xalichat.format.discord"
+    const val FORMAT_MESSAGE = "xalichat.format.message"
     const val FORMAT_BROADCAST = "xalichat.format.broadcast"
 
     const val NICKNAME = "xalichat.command.nickname"
@@ -63,6 +64,37 @@ object Permissions {
 
     val TAG_NBT = ["data", "nbt"]
     val TAG_SELECTOR = ["selector", "sel"]
+    val TAG_LANG = ["lang", "tr", "translate", "lang_or", "tr_or", "translate_or"]
+
+    /**
+     * Every tag that does more than color text, with the `<prefix>.tag.<name>` nodes that allow it (any of them). In
+     * [stripColors] with `strict`, these are only for players who hold such a node themselves, see [holdsExactly].
+     */
+    private val RISKY_TAGS: List<Pair<List<String>, List<TagResolver>>> = listOf(
+        listOf("click") to listOf(StandardTags.clickEvent()),
+        listOf("hover") to listOf(StandardTags.hoverEvent()),
+        listOf("insert") to listOf(StandardTags.insertion()),
+        listOf("key") to listOf(StandardTags.keybind()),
+        listOf("score") to listOf(StandardTags.score()),
+        TAG_NBT to listOf(StandardTags.nbt()),
+        TAG_SELECTOR to listOf(StandardTags.selector()),
+        listOf("head") to listOf(StandardTags.sequentialHead()),
+        listOf("sprite") to listOf(StandardTags.sprite()),
+        listOf("font") to listOf(StandardTags.font()),
+        listOf("newline") to listOf(StandardTags.newline()),
+        TAG_LANG to listOf(StandardTags.translatable(), StandardTags.translatableFallback()),
+    )
+
+    /**
+     * Whether [this] holds one of [nodes] by itself: set to true for them on its own (a group's or a player's own entry), or
+     * they are an operator who has not been denied them. A wildcard never counts: `*`, `xalichat.*`, `<prefix>.tag.*` and
+     * whatever a permissions plugin expands them to are not the node, so granting everything does not grant this.
+     */
+    fun Permissible.holdsExactly(vararg nodes: String): Boolean {
+        val set = effectivePermissions
+        val found = nodes.mapNotNull { node -> set.firstOrNull { it.permission.equals(node, ignoreCase = true) } }
+        return found.any { it.value } || (isOp && found.isEmpty())
+    }
 
     /**
      * Whether web addresses typed by [this] under [permissionPrefix] become clickable links (`<prefix>.link`). A separate node
@@ -70,9 +102,18 @@ object Permissions {
      */
     fun Permissible.mayLink(permissionPrefix: String = FORMAT_GLOBAL): Boolean = hasPermission(permissionPrefix, "link")
 
+    /**
+     * [this] with the formatting [target] may not use under [permissionPrefix] removed.
+     *
+     * With [strict], the tags that do more than color text (click, hover, insertion, key, score, nbt, selector, head, sprite,
+     * font, newline and lang, see [RISKY_TAGS]) are removed unless [target] holds `<prefix>.tag.<name>` itself: a wildcard
+     * does not grant them and `<prefix>.tag.*` is ignored, only the exact node or being an operator does. Rainbow, transition and
+     * pride follow `<prefix>.gradient`. Text that other players read as a message from the sender is written with it.
+     */
     fun String.stripColors(
         target: Permissible,
         permissionPrefix: String = FORMAT_GLOBAL,
+        strict: Boolean = false,
     ): String {
         // '<' catches raw MiniMessage tags (e.g. a typed <click:...>), which use neither '&' nor '{'.
         if ('&' !in this && '{' !in this && '<' !in this) return this
@@ -81,6 +122,9 @@ object Permissions {
         var message = if (target.hasPermission(permissionPrefix, "gradient")) applyColors()
         else MiniMessage.builder().tags(StandardTags.gradient()).build().stripTags(stripCmiGradients())
         message = message.componentColors()
+
+        if (strict && !target.hasPermission(permissionPrefix, "gradient"))
+            tagsToStrip.addAll(listOf(StandardTags.rainbow(), StandardTags.transition(), StandardTags.pride()))
 
         if (!target.hasPermission(permissionPrefix, "color"))
             tagsToStrip += StandardTags.color()
@@ -104,7 +148,10 @@ object Permissions {
         }
 
         val tagPermission = "$permissionPrefix.tag"
-        if (!target.hasPermission(tagPermission, "*")) {
+        if (strict) {
+            for (risky in RISKY_TAGS)
+                if (!target.holdsExactly(*risky.first.map { "$tagPermission.$it" }.toTypedArray())) tagsToStrip.addAll(risky.second)
+        } else if (!target.hasPermission(tagPermission, "*")) {
             if (!target.hasPermission(tagPermission, "click"))
                 tagsToStrip += StandardTags.clickEvent()
             if (!target.hasPermission(tagPermission, "head"))

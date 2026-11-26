@@ -123,7 +123,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
         val player = sender as? Player
         val whisper = Message.Whisper(
             UUID.randomUUID(), sender.name, player?.uniqueId,
-            sender.hasPermission(Permissions.BYP_MSG_IGNORE), VanishAPI.seesVanished(sender), SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL), to, text, sender.mayLink(),
+            sender.hasPermission(Permissions.BYP_MSG_IGNORE), VanishAPI.seesVanished(sender), SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL), to, text, sender.mayLink(Permissions.FORMAT_MESSAGE),
         )
         val deferred = CompletableDeferred<Message.WhisperAck>()
         pending[whisper.id] = deferred

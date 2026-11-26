@@ -20,6 +20,7 @@ import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.data.constants.Permissions.mayLink
+import mc.xalitoria.chat.paper.data.constants.Permissions.stripColors
 import mc.xalitoria.chat.paper.data.db.IgnoreCache
 import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.tables.Setting
@@ -91,6 +92,11 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
             }
         }
 
+        // What the receiver, the console and the spies are shown is the text without the formatting the sender may not use
+        // (a click event in a private message would run a command for whoever reads it); the log keeps what was typed.
+        val typed = message
+        if (sender is Player) message = message.stripColors(sender, Permissions.FORMAT_MESSAGE, strict = true)
+
         // `@` isn't allowed in a brigadier word, so the console is reached as plain `console` or `server`,
         // after online players so a player with that name still wins.
         // A vanished player the sender can't see is as good as offline: they aren't found, here or through the proxy.
@@ -121,7 +127,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 ReplyTracker.remember(sender, "CONSOLE")
                 // The console is not a player to protect: only the sender's priority counts.
                 val priority = SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL)
-                record(sender, null, "CONSOLE", message, priority)
+                record(sender, null, "CONSOLE", typed, priority)
                 ReplyTracker.remember(target, sender.name)
                 SpyNotifier.notify(plugin, sender.name, "CONSOLE", message, priority) { it.name == sender.name }
             }
@@ -143,7 +149,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 }
                 // Placeholders always describe the *other* party, as seen by the reader.
                 // Whether the addresses in the text are links is the sender's permission, for both of them.
-                val links = sender.mayLink()
+                val links = sender.mayLink(Permissions.FORMAT_MESSAGE)
                 StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, target.name, message) {
                     it.resolvePlaceholders(target, sender)
                 }, links)
@@ -153,7 +159,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 ReplyTracker.remember(sender, target.name)
                 ReplyTracker.remember(target, sender.name)
                 val priority = SpyPriorities.of(sender, target, SpyPriority.Kind.SOCIAL)
-                record(sender, target.uniqueId, target.name, message, priority)
+                record(sender, target.uniqueId, target.name, typed, priority)
                 SpyNotifier.notify(plugin, sender.name, target.name, message, priority, subject = sender as? Player) {
                     it.uniqueId == (sender as? Player)?.uniqueId || it.uniqueId == target.uniqueId
                 }
@@ -189,11 +195,11 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                         when (ack?.status) {
                             Message.WhisperAck.Status.DELIVERED -> {
                                 val name = ack.name ?: proxyName
-                                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, name, message), sender.mayLink())
+                                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, name, message), sender.mayLink(Permissions.FORMAT_MESSAGE))
                                 ReplyTracker.remember(sender, name)
                                 // The receiver's priority comes back with the answer; the sender's server tells only its own spies, by the higher of the two.
                                 val priority = maxOf(SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL), ack.priority)
-                                record(sender, null, name, message, priority)
+                                record(sender, null, name, typed, priority)
                                 SpyNotifier.notify(plugin, sender.name, name, message, priority, subject = sender as? Player) {
                                     it.uniqueId == (sender as? Player)?.uniqueId
                                 }

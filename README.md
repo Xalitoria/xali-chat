@@ -696,15 +696,16 @@ text. Only `http`, `https` and a bare `www.` are linked, never another scheme, a
 by `.tag.click` and has nothing to do with this node. A part of the message that already has a click event is not linked
 again, so a format that makes the whole line clickable shows no links in it. Granted to nobody by default.
 
-Private messages (`/msg`, `/reply`) use the same node, `xalichat.format.global.link`, **of the sender**: when they hold it the
-addresses in their message are links for the sender's echo and for the receiver, on this server or another (the sender's
-server tells the proxy, which tells the receiving server, since only the sender's server can check their permissions). The
-console's lines and the social spy's copies are plain text. The `WHISPER` message has a new field for this, so update the
-servers and the proxy together.
+Private messages (`/msg`, `/reply`) have their own prefix, so `xalichat.format.message.link` is what makes the addresses in a
+player's private message links, for the sender's echo and for the receiver, on this server or another (the sender's server
+tells the proxy, which tells the receiving server, since only the sender's server can check their permissions). The console's
+lines and the social spy's copies are plain text. The `WHISPER` message has a field for this, so update the servers and the
+proxy together.
 
 | Prefix | Applies to |
 |---|---|
 | `xalichat.format.global` | Public chat (default prefix). |
+| `xalichat.format.message` | Private messages (`/msg`, `/reply`) a player writes. Its tags follow the [stricter rule](#private-messages-and-risky-tags). |
 | `xalichat.format.discord` | Messages coming from Discord (the linked player's permissions; `.link` applies to addresses in them). |
 | `xalichat.format.broadcast` | `/xbroadcast` and `/xgbroadcast`. |
 | `xalichat.format.nickname` | The player's own nickname. |
@@ -714,6 +715,31 @@ servers and the proxy together.
 Decoration names: `obfuscated`/`magic`/`k`, `bold`/`b`/`l`, `strikethrough`/`st`/`m`, `underline`/`u`/`n`,
 `italic`/`i`/`em`/`o`, `reset`/`r`. Tag names: `click`, `head`, `hover`, `insert`, `key`, `score`, `sprite`,
 `data`/`nbt`, `selector`/`sel`.
+
+#### Private messages and risky tags
+
+What a player types in a private message is cleaned before anyone reads it (the receiver, the console and the social spy; the
+log keeps what was typed). Colors, gradients and decorations follow the usual sub-nodes of `xalichat.format.message`
+(`.color`, `.shadow`, `.gradient`, `.decor.<name|*>`). The tags that do more than color text are different: they are removed
+unless the player holds the **exact** node, or is an **operator**. Granting a wildcard does not grant them: `*`, `xalichat.*`,
+`xalichat.format.*`, `xalichat.format.message.*` and `xalichat.format.message.tag.*` all leave them out, whatever a
+permissions plugin makes of the wildcard. An operator who has the node set to false does not get the tag either.
+
+| Node under `xalichat.format.message.tag.` | Tag |
+|---|---|
+| `click` | `<click>`: runs a command, opens a link or copies text for whoever clicks. |
+| `hover` | `<hover>`: shows text, an item or an entity. |
+| `insert` | `<insert>`: puts text in the reader's chat box on a shift-click. |
+| `key` | `<key>`: shows the reader's key binding. |
+| `score`, `nbt` (or `data`), `selector` (or `sel`) | Read values of the server's scoreboard, data and entities. |
+| `head`, `sprite` | Draw a player's head or a sprite. |
+| `font` | Changes the font. |
+| `newline` | Starts a new line, so a message can look like several. |
+| `lang` (also `tr`, `translate`, `lang_or`, `tr_or`, `translate_or`) | Shows a translation key. |
+
+`rainbow`, `transition` and `pride` follow `xalichat.format.message.gradient`. Any other `xalichat.format.*` prefix keeps
+its rule above: `tag.*` counts there. Those also let a few tags through that this rule covers (`font`, `newline`, `lang`):
+give those prefixes the same rule when it matters to the server.
 
 ### Bypass
 
@@ -930,6 +956,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/common` `AnnouncementSync` | The sync between several participants, including skewed clocks. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `Colorizer` | Formatting permissions: what is stripped and what stays. |
 | `chat/paper` `Links` | The `<prefix>.link` rule: which addresses become `open_url` links (`http`, `https`, `www.`), what is left out of them (ending punctuation, an unmatched `)`), other schemes ignored, and a component that already has a click event left alone. |
+| `chat/paper` `PrivateFormat` | What a private message keeps of its sender's formatting: every risky tag is removed from a player with nothing, no wildcard grants one, the exact node or an operator keeps that tag only, an operator denied the node loses it, and colors follow their own nodes. |
 | `chat/paper` `PlanExtension` | Plan's own validation of the extension's annotations, parameters and return types. |
 | `chat/common` `LogPings` | Log pings: one a window however many writes, none to the sender itself, and a plain count without Redis. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `RemoteDatabase` | The schema setup and the log page's queries (newest-first search, an escaped `LIKE`, the timeline's grouping) on a real MariaDB and MySQL server, each with its own driver. Needs both: skipped unless `XALI_MARIADB_TEST` and `XALI_MYSQL_TEST` (`host:port`, root, empty `xalichat` database, over TLS) and `XALI_DB_PASSWORD` are set. |
