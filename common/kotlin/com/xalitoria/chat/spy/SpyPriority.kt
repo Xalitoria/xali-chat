@@ -2,9 +2,10 @@ package com.xalitoria.chat.spy
 
 /**
  * Who may see whose commands and private messages through the spies and their history. The two spies have a priority each, so a player can outrank another in one and not in the other.
+ * A priority hangs off the permission of the spy's own command (`xalichat.admin.spy.command`, `xalichat.admin.spy.social`): the number is a last node under it.
  *
- * Everyone has a priority per [Kind]: the highest `xalichat.spy.priority.<kind>.<n>` they hold (a whole number, 0 or more), 0 when they hold none, and [OPERATOR] for an operator, for
- * `xalichat.spy.priority.<kind>.*` and for `xalichat.spy.priority.*` (both kinds). A spy is shown a line when their priority of that kind is **at least** that of every player in it (the sender of a command;
+ * Everyone has a priority per [Kind]: the highest `xalichat.admin.spy.<kind>.<n>` they hold (a whole number, 0 or more), 0 when they hold none, and [OPERATOR] for an operator, for
+ * `xalichat.admin.spy.<kind>.*` and for `xalichat.admin.spy.*` (both kinds). The numbers only rank: the command's own permission is still what allows the spy. A spy is shown a line when their priority of that kind is **at least** that of every player in it (the sender of a command;
  * the sender and the receiver of a private message), so a moderator never reads an administrator, and an operator, whom nothing exceeds, reads everyone. Players without a node are all 0 and read each other.
  *
  * Pure: the platform says which nodes a player holds. No platform API, Java 17.
@@ -18,12 +19,12 @@ object SpyPriority {
         /** The social spy: private messages. */
         SOCIAL("social");
 
-        /** The permission a priority of this kind is given by, followed by its number: `xalichat.spy.priority.command.50`. */
+        /** The permission of the spy's command with a dot, which its priority's number follows: `xalichat.admin.spy.command.50`. */
         val node: String get() = "$ALL$word."
     }
 
-    /** `xalichat.spy.priority.`: the node of a number of a kind goes after it, and the node `*` after it is every kind at once. */
-    const val ALL = "xalichat.spy.priority."
+    /** `xalichat.admin.spy.`: the permission of both spy commands up to the kind; `*` after it is every kind at once. */
+    const val ALL = "xalichat.admin.spy."
 
     /** The priority of an operator and of the wildcards: above every number a node can give. */
     const val OPERATOR = Int.MAX_VALUE

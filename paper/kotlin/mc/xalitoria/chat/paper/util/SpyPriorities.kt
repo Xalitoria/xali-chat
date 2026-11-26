@@ -10,11 +10,11 @@ import org.bukkit.permissions.Permissible
 import java.util.UUID
 
 /**
- * What the spies of this server may read: the priority of a player for each spy (see [SpyPriority]) from their operator status and the `xalichat.spy.priority.<command|social>.<n>` nodes they hold now.
+ * What the spies of this server may read: the priority of a player for each spy (see [SpyPriority]) from their operator status and the `xalichat.admin.spy.<command|social>.<n>` nodes they hold now.
  * A command and a private message are stored with the priority of the players in them, so that the history, which reads them long after the players have gone, applies the same rule as the live spies.
  */
 object SpyPriorities {
-    /** The [kind] priority of [who]: [SpyPriority.OPERATOR] for an operator (and the console), else the highest `xalichat.spy.priority.<kind>.<n>`, else 0. */
+    /** The [kind] priority of [who]: [SpyPriority.OPERATOR] for an operator (and the console), else the highest `xalichat.admin.spy.<kind>.<n>`, else 0. */
     fun of(who: Permissible, kind: Kind): Int =
         SpyPriority.of(who.isOp, who.effectivePermissions.asSequence().filter { it.value }.map { it.permission }.asIterable(), kind)
 

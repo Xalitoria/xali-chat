@@ -712,17 +712,20 @@ Decoration names: `obfuscated`/`magic`/`k`, `bold`/`b`/`l`, `strikethrough`/`st`
 
 ### Spy priority
 
-Not every spy may read every player, and the two spies rank players separately: **command spy** and **social spy** each have a priority. A player's priority for a spy is the highest `xalichat.spy.priority.<spy>.<n>` they hold, with `<spy>`
+Not every spy may read every player, and the two spies rank players separately: **command spy** and **social spy** each have a priority. A player's priority for a spy is the highest `xalichat.admin.spy.<spy>.<n>` they hold, with `<spy>`
 `command` or `social` and `<n>` a whole number from 0 up, and 0 when they hold none. An **operator** has the highest priority of all in both, and so has a wildcard. A spy reads a command or a private message only when their priority **for that spy** is
 **at least** that of every player in it (the one who ran the command; the sender *and* the receiver of a message), so a moderator never reads an administrator, an administrator never reads an operator, and an operator reads everyone. Players with
-no node are all 0 and read each other. The numbers mean only their order, and the two spies need not agree: a senior moderator can be `command.50` and `social.10`.
+no node are all 0 and read each other. The numbers mean only their order, and the two spies need not agree: a senior moderator can be `xalichat.admin.spy.command.50` and `xalichat.admin.spy.social.10`.
 
 | Permission | Effect |
 |---|---|
-| `xalichat.spy.priority.command.<n>` | The player's command spy priority is `n`, or the highest of those they hold. |
-| `xalichat.spy.priority.social.<n>` | The player's social spy priority is `n`, or the highest of those they hold. |
-| `xalichat.spy.priority.command.*`, `xalichat.spy.priority.social.*` | As an operator's, for that spy only: nothing outranks it. |
-| `xalichat.spy.priority.*` | As an operator's, for both spies. |
+| `xalichat.admin.spy.command.<n>` | The player's command spy priority is `n`, or the highest of those they hold. |
+| `xalichat.admin.spy.social.<n>` | The player's social spy priority is `n`, or the highest of those they hold. |
+| `xalichat.admin.spy.command.*`, `xalichat.admin.spy.social.*` | As an operator's, for that spy only: nothing outranks it. |
+| `xalichat.admin.spy.*` | As an operator's, for both spies. |
+
+The numbers are children of the permissions of the commands (`xalichat.admin.spy.command`, `xalichat.admin.spy.social`), which are still what allows `/commandspy` and `/socialspy`: a player with only `xalichat.admin.spy.command.50` cannot spy, and
+one with only `xalichat.admin.spy.command` can, at priority 0. Beware that granting a command's wildcard (`xalichat.admin.spy.*`, or `xalichat.admin.spy.command.*`) therefore makes the player outrank everyone for that spy.
 
 The rule is the same everywhere a spy line can be read:
 
@@ -739,7 +742,7 @@ The log page of Plan has its own [web permissions](#plan) and is not limited by 
 
 `xalichat.reload`, `xalichat.message`, `xalichat.spam`, `xalichat.ignore`, `xalichat.setting.mute`,
 `xalichat.setting.mute.players`, `xalichat.setting.mute.broadcasts`, `xalichat.command.nickname`,
-`xalichat.command.nickname.others`, `xalichat.admin.spy.command`, `xalichat.admin.spy.social` (and the [spy priority](#spy-priority) nodes),
+`xalichat.command.nickname.others`, `xalichat.admin.spy.command`, `xalichat.admin.spy.social` (and the numbered [spy priority](#spy-priority) nodes under them),
 `xalichat.admin.chatlog`, `xalichat.admin.chatlog.export`, `xalichat.admin.chatlog.import`,
 `xalichat.admin.broadcast`, `xalichat.admin.broadcast.global`, `xalichat.admin.announce`,
 `xalichat.admin.announce.global`, `xalichat.admin.alert.characters` (told when `characters.mode` is `alert`) and the four `xalichat.interactive.*` nodes are described in the tables above.
