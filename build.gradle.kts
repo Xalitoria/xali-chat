@@ -39,6 +39,7 @@ paper {
         // Essentials, so Essentials AFTER this plugin is a loop. Labels it owns are taken over when the server has
         // started (XCommand.claim), which does not depend on load order.
         register("Essentials") { required = false }
+        register("CMI") { required = false }
         register("SignedVelocity")
         register("PlaceholderAPI")
         register("ProtocolLib") { load = RelativeLoad.BEFORE; required = false }

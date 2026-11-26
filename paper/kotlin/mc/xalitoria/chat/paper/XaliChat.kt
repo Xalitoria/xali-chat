@@ -10,6 +10,7 @@ import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
 import kotlinx.coroutines.*
 import mc.xalitoria.chat.paper.command.*
 import mc.xalitoria.chat.paper.concurrent.ProxyMessenger
+import mc.xalitoria.chat.paper.data.NicknameStore
 import mc.xalitoria.chat.paper.data.config.*
 import mc.xalitoria.chat.paper.data.db.DatabaseManager
 import mc.xalitoria.chat.paper.data.log.LogService
@@ -152,6 +153,7 @@ class XaliChat : JavaPlugin() {
         server.servicesManager.unregisterAll(this)
         if (::announcements.isInitialized) announcements.close()
         StaffHook.clear()
+        NicknameStore.reset()
         if (server.pluginManager.getPlugin("Plan") != null) try { PlanHook.unhook() } catch (e: NoClassDefFoundError) { }
         DatabaseManager.close()
     }
@@ -241,7 +243,7 @@ class XaliChat : JavaPlugin() {
             if (config.data.debug) { message: String, args: Array<out Any?> -> logger.info(message.formatArgs(*args)) }
             else { message: String, args: Array<out Any?> -> }
         debug("Reloaded: language={0}, interactive-chat={1}, database={2}", config.data.language, config.data.interactiveChat, config.data.database.type)
-        debugEssentialsDisplayNames()
+        debugNicknameBackend()
         // The database is only connected after the first load, so a reload before that is a no-op here.
         if (::logs.isInitialized) applyPacketListeners()
         messageConfig.load()
@@ -255,12 +257,12 @@ class XaliChat : JavaPlugin() {
         logger.pass(messageConfig.data.commands.reload.pass)
     }
 
-    /** Essentials rewrites display names on chat, join and world change by default, which undoes our nicknames. */
-    private fun debugEssentialsDisplayNames() {
+    /** Logs which nickname storage is active, and warns when an external backend is misconfigured. */
+    private fun debugNicknameBackend() {
         if (!config.data.nickname.enable) return
-        val essentials = server.pluginManager.getPlugin("Essentials") ?: return
-        if (essentials.config.getBoolean("change-displayname", true))
-            debug("Nicknames are enabled here and Essentials' change-displayname is on too; Essentials will overwrite nicknames. Set change-displayname: false in its config.yml.")
+        val backend = NicknameStore.active(this)
+        debug("Nickname storage: {0} (managesDisplayName={1})", backend.name, backend.managesDisplayName)
+        backend.conflictWarning?.let { debug("{0}", it) }
     }
 
     /** Registers or unregisters the ProtocolLib listeners to match `protocolor`, so a reload can flip it live. */

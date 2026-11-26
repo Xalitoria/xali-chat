@@ -83,6 +83,9 @@ class XaliChat(
      */
     private val priorities = ConcurrentHashMap<UUID, Pair<Int, Int>>()
 
+    /** Players whose current Paper server reported them as vanished (via Bukkit `"vanished"` metadata or a local vanish plugin). */
+    private val serverVanished = ConcurrentHashMap.newKeySet<UUID>()
+
     /** The servers' log database, while the log page is on. */
     @Volatile
     private var logs: LogDatabase? = null
@@ -278,6 +281,7 @@ class XaliChat(
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
         priorities.remove(event.player.uniqueId)
+        serverVanished.remove(event.player.uniqueId)
         refreshPlayers()
     }
 
@@ -285,6 +289,7 @@ class XaliChat(
     @Subscribe
     fun onServerPreConnect(event: ServerPreConnectEvent) {
         priorities.remove(event.player.uniqueId)
+        if (serverVanished.remove(event.player.uniqueId)) refreshPlayers()
     }
 
     /**
@@ -340,10 +345,13 @@ class XaliChat(
             is Whisper -> whisper(origin, message)
             is WhisperAck -> whispers.remove(message.id)?.let { deliver(it, message) }
             is PriorityReport -> {
-                // Only the server the player is on may say what they may read; a message about anyone else, or about someone who has since left, is dropped.
+                // Only the server the player is on may say what they may read or whether they are vanished; a message about anyone else, or about someone who has since left, is dropped.
                 val on = proxy.getPlayer(message.uuid).flatMap { it.currentServer }.map { it.serverInfo.name }.orElse(null)
-                if (on == origin.serverInfo.name) priorities[message.uuid] = message.command to message.social
-                else logger.warn("Dropped a priority report from {}: the player is not on that server", origin.serverInfo.name)
+                if (on == origin.serverInfo.name) {
+                    priorities[message.uuid] = message.command to message.social
+                    val changed = if (message.vanished) serverVanished.add(message.uuid) else serverVanished.remove(message.uuid)
+                    if (changed) refreshPlayers()
+                } else logger.warn("Dropped a priority report from {}: the player is not on that server", origin.serverInfo.name)
             }
             is Players -> logger.warn("Dropped a Players from {}: only the proxy sends those", origin.serverInfo.name)
             is ProxyCommand -> logger.warn("Dropped a ProxyCommand from {}: only the proxy sends those", origin.serverInfo.name)
@@ -361,11 +369,14 @@ class XaliChat(
         val target = proxy.getPlayer(message.to).orElse(null)
             ?: proxy.allPlayers.filter { it.username.startsWith(message.to, ignoreCase = true) }.minByOrNull { it.username.length }
         val server = target?.currentServer?.orElse(null)?.server
-        // PremiumVanish, when it is here, knows what the sender may see; otherwise the receiving server checks the flag.
-        val hidden = target != null && vanish?.let { vanish ->
-            val viewer = proxy.getPlayer(message.from).orElse(null)
-            viewer != null && target.uniqueId in vanish.invisible() && !vanish.canSee(viewer, target)
-        } == true
+        // PremiumVanish, when it is here, knows what the sender may see (levels included), so its answer is final;
+        // otherwise the receiving server checks the sender's flag.
+        val viewer = message.fromUuid?.let { proxy.getPlayer(it).orElse(null) } ?: proxy.getPlayer(message.from).orElse(null)
+        val pv = vanish
+        val pvInvisible = pv != null && target != null && target.uniqueId in pv.invisible()
+        val judged = pvInvisible && viewer != null
+        val hidden = if (judged) !pv!!.canSee(viewer!!, target!!)
+        else target != null && target.uniqueId in serverVanished && !message.seesVanished
         if (target == null || server == null || hidden || !participates(origin) || !participates(server)) {
             deliver(origin, WhisperAck(message.id, WhisperAck.Status.NOT_FOUND, null))
             return
@@ -373,7 +384,7 @@ class XaliChat(
         whispers[message.id] = origin
         // The id means nothing once the answer is late, and a server that never answers shouldn't pile these up.
         proxy.scheduler.buildTask(plugin, Runnable { whispers.remove(message.id) }).delay(30, TimeUnit.SECONDS).schedule()
-        deliver(server, Whisper(message.id, message.from, message.fromUuid, message.bypassIgnore, message.seesVanished, message.priority, target.username, message.text, message.links))
+        deliver(server, Whisper(message.id, message.from, message.fromUuid, message.bypassIgnore, message.seesVanished || judged, message.priority, target.username, message.text, message.links))
     }
 
     /** Takes what Redis holds that is newer than the master file and writes the file; hand-written comments are lost. */
@@ -430,19 +441,23 @@ class XaliChat(
             player.currentServer.map { participates(it.server) }.getOrElse { false }
         }
         val names = everyone.map { it.username }
-        val invisible = try {
+        val pvInvisible = try {
             vanish?.invisible().orEmpty()
         } catch (e: Throwable) {
             logger.warn("Could not ask PremiumVanish who is vanished, so the list is sent unfiltered", e)
             emptySet()
         }
+        val invisible = pvInvisible + serverVanished
         val vanished = everyone.filter { it.uniqueId in invisible }
         val reached = proxy.allServers.count { server ->
             val viewers = server.playersConnected
             if (viewers.isEmpty() || !participates(server)) return@count false
             val hidden = vanished.associate { target ->
-                target.username to viewers.filter { it != target && vanish?.canSee(it, target) == false }.map { it.username }
-            }.filterValues { it.isNotEmpty() }
+                val blocked = if (vanish != null && target.uniqueId in pvInvisible) {
+                    viewers.filter { it != target && vanish?.canSee(it, target) == false }.map { it.username }
+                } else emptyList()
+                target.username to blocked
+            }
             deliver(server, Players(names, hidden))
         }
         debug("Sent {} players ({} vanished) to {} servers", names.size, vanished.size, reached)

@@ -4,6 +4,7 @@ import com.xalitoria.chat.protocol.Message
 import com.xalitoria.chat.spy.SpyPriority
 import com.xalitoria.chat.spy.SpyPriority.Kind
 import mc.xalitoria.chat.paper.XaliChat
+import mc.xalitoria.chat.paper.external.VanishAPI
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.permissions.Permissible
@@ -27,8 +28,8 @@ object SpyPriorities {
     /** Whether [viewer] may read a line of [kind] whose most senior player has [subject] priority. */
     fun mayRead(viewer: Player, kind: Kind, subject: Int): Boolean = SpyPriority.mayRead(of(viewer, kind), subject)
 
-    /** Tells the proxy what [player]'s priorities are, for the history there. Nothing is sent without a proxy. */
-    fun report(plugin: XaliChat, player: Player) {
-        plugin.messenger.send(Message.PriorityReport(player.uniqueId, of(player, Kind.COMMAND), of(player, Kind.SOCIAL)))
+    /** Tells the proxy what [player]'s priorities and vanish state are. Nothing is sent without a proxy. */
+    fun report(plugin: XaliChat, player: Player, vanished: Boolean = VanishAPI.isVanished(player)) {
+        plugin.messenger.send(Message.PriorityReport(player.uniqueId, of(player, Kind.COMMAND), of(player, Kind.SOCIAL), vanished))
     }
 }

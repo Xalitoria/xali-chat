@@ -16,6 +16,10 @@ dependencies {
     api(libs.jedis)
 
     compileOnly(libs.paper.api)
+    compileOnly(libs.cmi.api)
+    compileOnly(libs.essentialsx) {
+        exclude(group = "io.papermc.paper", module = "paper-api")
+    }
     compileOnly(libs.discordsrv)
     compileOnly(libs.placeholderapi)
     compileOnly(libs.plan)

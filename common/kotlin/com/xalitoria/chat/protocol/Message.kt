@@ -53,11 +53,19 @@ sealed interface Message {
     }
 
     /**
-     * `SPY_PRIORITY`: the [command] and [social] [com.xalitoria.chat.spy.SpyPriority] of the player [uuid], which only the server they are on can tell (operators exist there, and so do its permissions).
-     * The proxy keeps it while they are connected, to decide what of the command and private message history they may read; it believes it only from the server the player is on.
+     * `SPY_PRIORITY`: the [command] and [social] [com.xalitoria.chat.spy.SpyPriority] of the player [uuid], and whether
+     * they are [vanished] on that server, which only the server they are on can tell (operators, permissions and Bukkit
+     * vanish metadata exist there). The proxy keeps it while they are connected, to decide what of the command and
+     * private message history they may read and who may tab-complete them across servers; it believes it only from the
+     * server the player is on.
      */
-    class PriorityReport(val uuid: UUID, val command: Int, val social: Int) : Message {
-        override fun encode() = write("SPY_PRIORITY") { writeUTF(uuid.toString()); writeInt(command); writeInt(social) }
+    class PriorityReport(val uuid: UUID, val command: Int, val social: Int, val vanished: Boolean = false) : Message {
+        override fun encode() = write("SPY_PRIORITY") {
+            writeUTF(uuid.toString())
+            writeInt(command)
+            writeInt(social)
+            writeBoolean(vanished)
+        }
     }
 
     /**
@@ -116,7 +124,7 @@ sealed interface Message {
                     val links = readBoolean()
                     Whisper(id, from, fromUuid, bypassIgnore, seesVanished, readInt(), readUTF(), String(readAllBytes()), links)
                 }
-                "SPY_PRIORITY" -> PriorityReport(UUID.fromString(readUTF()), readInt(), readInt())
+                "SPY_PRIORITY" -> PriorityReport(UUID.fromString(readUTF()), readInt(), readInt(), available() > 0 && readBoolean())
                 "WHISPER_ACK" -> WhisperAck(
                     UUID.fromString(readUTF()), WhisperAck.Status.entries[readByte().toInt()], readUTF().takeIf { it.isNotEmpty() }, readInt(),
                 )

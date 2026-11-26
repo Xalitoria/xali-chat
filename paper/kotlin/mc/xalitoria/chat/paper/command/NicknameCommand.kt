@@ -17,23 +17,24 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
+import mc.xalitoria.chat.paper.data.NicknameBackend.WriteResult
+import mc.xalitoria.chat.paper.data.NicknameFormatting
+import mc.xalitoria.chat.paper.data.NicknameStore
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.data.constants.Permissions.stripColors
-import mc.xalitoria.chat.paper.data.db.repository.NicknameRepository
 import mc.xalitoria.chat.paper.modal.command.XCommand
 import mc.xalitoria.chat.paper.util.visiblePlayerNames
 import net.kyori.adventure.text.Component
 import org.bukkit.entity.Player
 
 /**
- * `/nickname <nickname|reset>` sets your own; `/nickname <player|uuid> <nickname|reset>` sets another
- * player's, offline included. Formatting the sender lacks permission for is stripped; no spaces.
+ * `/nickname <nickname|reset|off>` sets or clears your own; `/nickname <player|uuid> <nickname|reset|off>` sets or
+ * clears another player's, offline included. Formatting the sender lacks permission for is stripped; no spaces.
  */
 object NicknameCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Nickname command"
     override val mainCommand = "xnickname"
     override val aliases: List<String> = ["nickname", "nick"]
-    private const val RESET = "reset"
     private const val MAX_STORED_LENGTH = 64
 
     // One lock for every nickname write: the uniqueness check and the save must not interleave.
@@ -46,9 +47,11 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
         .then(Commands
             .argument("args", StringArgumentType.greedyString())
             .suggests { ctx, builder ->
-                // Only the first word can be a target; after a space it's the nickname itself.
-                if (' ' in builder.remaining) builder.buildFuture()
-                else builder.suggestMatching(plugin.server.visiblePlayerNames(ctx.source.sender) + RESET)
+                // First word can be a target or reset/off; after one space, suggest reset/off for the target's nickname.
+                val space = builder.remaining.indexOf(' ')
+                if (space < 0) builder.suggestMatching(plugin.server.visiblePlayerNames(ctx.source.sender) + NicknameFormatting.RESET_KEYWORDS)
+                else if (' ' !in builder.remaining.substring(space + 1)) builder.createOffset(builder.start + space + 1).suggestMatching(NicknameFormatting.RESET_KEYWORDS)
+                else builder.buildFuture()
             }
             .executes { ctx ->
                 val sender = ctx.source.sender
@@ -81,14 +84,22 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
                     return@executes Command.SINGLE_SUCCESS
                 }
 
-                if (input.equals(RESET, ignoreCase = true)) {
+                if (NicknameFormatting.isResetKeyword(input)) {
                     plugin.scope.launch(Dispatchers.IO) {
                         try {
-                            lock.withLock { NicknameRepository.clear(target.uniqueId) }
-                            debug("{0} reset the nickname of {1}", sender.name, target.nameOrId)
-                            plugin.server.getPlayer(target.uniqueId)?.applyNickname(null)
+                            val backend = NicknameStore.active(plugin)
+                            val result = lock.withLock { backend.clear(sender, target) }
+                            debug("{0} reset the nickname of {1} via {2}: {3}", sender.name, target.nameOrId, backend.name, result)
+                            if (result is WriteResult.Saved && !backend.managesDisplayName) {
+                                plugin.server.getPlayer(target.uniqueId)?.applyNickname(result.applied)
+                            }
                             sender.runOwned(plugin) {
-                                if (isSelf) sender pass msg.reset else sender pass msg.resetOther(target.nameOrId)
+                                when (result) {
+                                    is WriteResult.Saved ->
+                                        if (isSelf) sender pass msg.reset else sender pass msg.resetOther(target.nameOrId)
+                                    WriteResult.Cancelled -> sender fail msg.canceled
+                                    WriteResult.UnknownTarget -> sender fail msg.targetInvalid(target.nameOrId)
+                                }
                             }
                         } catch (e: Exception) {
                             plugin.logger.fail("Failed to reset nickname for ${target.nameOrId}", e)
@@ -99,7 +110,7 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
                 }
 
                 val nickname = input.stripColors(sender, if (isSelf) Permissions.FORMAT_NICKNAME else Permissions.FORMAT_NICKNAME_OTHERS)
-                val plain = MINI.stripTags(nickname)
+                val plain = NicknameFormatting.plain(nickname)
                 val maxLength = plugin.config.data.nickname.maxLength.coerceIn(1, MAX_STORED_LENGTH)
                 when {
                     plain.isBlank() || nickname.any(Char::isWhitespace) -> {
@@ -125,17 +136,26 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
 
                 plugin.scope.launch(Dispatchers.IO) {
                     try {
-                        val saved = lock.withLock {
-                            val taken = unique && NicknameRepository.isTaken(plain.lowercase(), target.uniqueId)
-                            if (!taken) NicknameRepository.set(target.uniqueId, nickname, plain.lowercase())
-                            !taken
+                        val backend = NicknameStore.active(plugin)
+                        val result = lock.withLock {
+                            if (unique && backend.isTaken(plain.lowercase(), target.uniqueId)) null
+                            else backend.set(sender, target, nickname, plain.lowercase())
                         }
-                        debug("{0} set the nickname of {1} to '{2}': {3}", sender.name, target.nameOrId, nickname, if (saved) "saved" else "taken")
-                        if (saved) plugin.server.getPlayer(target.uniqueId)?.applyNickname(nickname)
+                        debug("{0} set the nickname of {1} to '{2}' via {3}: {4}", sender.name, target.nameOrId, nickname, backend.name, result ?: "taken")
+                        if (result is WriteResult.Saved && !backend.managesDisplayName) {
+                            plugin.server.getPlayer(target.uniqueId)?.applyNickname(result.applied)
+                        }
                         sender.runOwned(plugin) {
-                            if (!saved) return@runOwned sender fail msg.taken
-                            if (isSelf) sender pass msg.set(nickname)
-                            else sender pass msg.setOther(target.nameOrId, nickname)
+                            when (result) {
+                                null -> sender fail msg.taken
+                                is WriteResult.Saved -> {
+                                    val shown = result.applied ?: nickname
+                                    if (isSelf) sender pass msg.set(shown)
+                                    else sender pass msg.setOther(target.nameOrId, shown)
+                                }
+                                WriteResult.Cancelled -> sender fail msg.canceled
+                                WriteResult.UnknownTarget -> sender fail msg.targetInvalid(target.nameOrId)
+                            }
                         }
                     } catch (e: Exception) {
                         plugin.logger.fail("Failed to set nickname for ${target.nameOrId}", e)

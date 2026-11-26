@@ -33,7 +33,8 @@ optional DiscordSRV 3.0 (Ascension) integration. A small Velocity plugin relays 
 | Plan | No | Chat, command and private message log on Plan's pages, see [Plan](#plan). On a network, Plan on the proxy serves it. |
 | SuperVanish, PremiumVanish | No | Vanished players are hidden from player lists and private messages. |
 | [XaliStaff](../staff/README.md) | No | Private messages and the social spy and command spy lines go to the channels of a player who has its client mod, see [XaliStaff](#xalistaff). |
-| Essentials | No | Plain labels it owns are taken over once the server has started, whatever the load order, see [Commands](#commands). |
+| Essentials | No | Plain labels it owns are taken over once the server has started, whatever the load order, see [Commands](#commands). When enabled, `/nickname` reads and updates EssentialsX's own nickname data instead of XaliChat's table. |
+| CMI | No | When enabled (and Essentials is not), `/nickname` reads and updates CMI's own nickname data instead of XaliChat's table. |
 
 ### Modules
 
@@ -87,7 +88,7 @@ treat it as optional, see [Working with other plugins](#working-with-other-plugi
 | `plugins/XaliChat/announcements.yml` | [Announcements](#announcements). |
 | `plugins/XaliChat/announcements.state.json` | Save times of the announcements. Keep it with the file. |
 | `plugins/XaliChat/xalichat.db` | The database when `database.type` is `sqlite` (the file name is `database.sqlite.filename`). |
-| `plugins/XaliChat/nicknames.db` | Nicknames, when `database` is shared (MariaDB or MySQL) and `nickname.remote` is off. |
+| `plugins/XaliChat/nicknames.db` | Nicknames, when neither EssentialsX nor CMI is enabled, `database` is shared (MariaDB or MySQL), and `nickname.remote` is off. |
 | `plugins/XaliChat/exports/` | Output of `/chatlog export`. |
 | `plugins/XaliChat/assets/` | Cached vanilla Minecraft client jar used to render interactive chat PNG embeds for DiscordSRV-Ascension. |
 | `plugins/xalichat/config.yml` (proxy) | Settings of the [Velocity relay](#velocity-relay), and of the [log page](#on-a-network-plan-on-the-proxy) there. |
@@ -108,7 +109,7 @@ reloads the proxy's own plugin and `/xalichatv greload` the proxy and every serv
 | `cross-server-messages` | `true` | Private messages to and from other servers behind the proxy, see [Velocity relay](#velocity-relay). |
 | `database` | SQLite | `type` (`sqlite`, `mysql` or `mariadb`), `table-prefix` (`xalichat_`; a new prefix means new, empty tables), `server-name`, and the `sqlite` and `mysql` connection settings. Servers that share a database need different `server-name` values. |
 | `redis` | off | Announcement sharing, see [Redis](#redis). |
-| `nickname` | on | `enable`, `remote` (keep nicknames in the database), `max-length` (16, at most 64), `unique`. |
+| `nickname` | on | `enable`, `remote` (keep nicknames in the shared database when using XaliChat's own table), `max-length` (16, at most 64), `unique`. When EssentialsX or CMI is enabled, `/nickname` reads and changes that plugin's nickname data instead. |
 | `characters` | `allow` | Limits chat to [basic characters](#limiting-characters): `allow`, `alert`, `strip` or `block`. |
 | `plan` | on | See [Plan](#plan). |
 | `discord` | on | DiscordSRV-Ascension interactive embeds: `interactive-embeds` (PNG embeds and interactive controls), `download-assets` (cache vanilla client assets into `plugins/XaliChat/assets/`), `resource-pack` (optional overlay pack zip; empty auto-detects Nexo, Oraxen or ItemsAdder). Applies on reload. |
@@ -175,8 +176,8 @@ over at startup and logs which labels it took. `/xsilence` has no `/mute` alias,
 | `/xsilence broadcasts` | `silence` | Toggle hiding broadcasts and announcements (a personal setting). | `xalichat.setting.mute.broadcasts` |
 | `/xcommandspy` | `commandspy` | Toggle seeing other players' commands, those of players of your command [spy priority](#spy-priority) or lower. | `xalichat.admin.spy.command` |
 | `/xsocialspy` | `socialspy` | Toggle seeing private messages, those between players of your social [spy priority](#spy-priority) or lower. | `xalichat.admin.spy.social` |
-| `/xnickname <nickname\|reset>` | `nickname`, `nick` | Set or clear the sender's nickname. | `xalichat.command.nickname` |
-| `/xnickname <player\|uuid> <nickname\|reset>` | `nickname`, `nick` | Set or clear another player's nickname, offline players included. | `xalichat.command.nickname.others` |
+| `/xnickname <nickname\|reset\|off>` | `nickname`, `nick` | Set or clear the sender's nickname. | `xalichat.command.nickname` |
+| `/xnickname <player\|uuid> <nickname\|reset\|off>` | `nickname`, `nick` | Set or clear another player's nickname, offline players included. | `xalichat.command.nickname.others` |
 | `/xbroadcast <message>` | `broadcast`, `bcast`, `bc` | Announce to every online player on this server. The console gets `Broadcast by <sender>`, not the message. | `xalichat.admin.broadcast` |
 | `/xgbroadcast <message>` | `gbroadcast`, `gbcast`, `gbc` | The same on every server behind the proxy. | `xalichat.admin.broadcast.global` |
 | `/xannounce <announcement> [player]` | `announce`, `ann` | Play an [announcement](#announcements) on this server, for that player if one is given. | `xalichat.admin.announce` |
@@ -882,7 +883,7 @@ DiscordSRV, and the event listeners.
 | `data/db` | `DatabaseManager` (the pool and the schema), repositories, and `IgnoreCache` / `SettingCache`: in-memory, loaded on join, written through by their commands, so chat never waits on the database. |
 | `data/log`, `concurrent` | `LogService` and `LogWriter`: entries are queued, written in batches of up to 200 off the main thread, and a failed or timed-out write falls back to `CHATLOG\|` / `CMDLOG\|` lines in the server log, which `/chatlog` can read back. Private messages have no such fallback. |
 | `modal/announce`, `modal/ic` | The [announcement](#announcements) runner and [interactive chat](#interactive-chat) (item, inventory and ender chest snapshots, at most 200 kept, read on the thread that owns the player). |
-| `external` | Everything that names another plugin's classes: ProtocolLib, Vault, vanish plugins, DiscordSRV, Plan. Each is touched only when that plugin is present. |
+| `external` | Everything that names another plugin's classes: ProtocolLib, Vault, vanish plugins, DiscordSRV, Plan, EssentialsX and CMI. Each is touched only when that plugin is present. |
 | `concurrent/ProxyMessenger` | The server end of `xalichat:main`: signs and sends, reassembles chunks, and acts on what the proxy sends. |
 
 **Threads.** Chat events arrive asynchronously. Database work runs on a coroutine scope (`Dispatchers.IO`), and results
@@ -975,6 +976,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): the value of a click event stays as written. |
 | `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders) and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages. |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
+| `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
 
 ```console
 user $ ./gradlew :chat:common:test :chat:paper:test

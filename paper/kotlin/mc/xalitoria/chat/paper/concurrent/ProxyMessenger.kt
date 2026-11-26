@@ -142,9 +142,13 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
     /** A private message the proxy found one of this server's players for; says how it went, to be passed back. */
     private fun receiveWhisper(whisper: Message.Whisper) {
         val target = plugin.server.getPlayerExact(whisper.to)
+        val localSender = whisper.fromUuid?.let(plugin.server::getPlayer)
+        val hidden = if (target == null) true
+        else if (localSender != null) !VanishAPI.canSee(localSender, target)
+        else !whisper.seesVanished && VanishAPI.isVanished(target)
         val ack = when {
-            !plugin.config.data.crossServerMessages ||
-                target == null || (!whisper.seesVanished && VanishAPI.isVanished(target)) -> Message.WhisperAck(whisper.id, Message.WhisperAck.Status.NOT_FOUND, null)
+            !plugin.config.data.crossServerMessages || target == null || hidden ->
+                Message.WhisperAck(whisper.id, Message.WhisperAck.Status.NOT_FOUND, null)
             !whisper.bypassIgnore && whisper.fromUuid?.let { IgnoreCache.isIgnoring(target.uniqueId, it) } == true ->
                 Message.WhisperAck(whisper.id, Message.WhisperAck.Status.IGNORED, target.name)
             !whisper.bypassIgnore && SettingCache.isEnabled(target.uniqueId, Setting.MUTE_MESSAGES) ->

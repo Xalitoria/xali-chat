@@ -103,7 +103,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
         val exact = plugin.server.findOnlinePlayer(receiverName)
         if (exact != null && !VanishAPI.canSee(sender, exact)) {
             debug("/xmessage {0} -> {1}: target is vanished", sender.name, exact.name)
-            sender fail msg.targetInvalid(receiverName)
+            sender fail msg.targetOffline(exact.name)
             return
         }
         val target: CommandSender? =

@@ -170,7 +170,7 @@ data class MessageConfig(
 
         @Serializable
         data class Nickname(
-            private val usage: String = "Usage: &d/{0} &r[player|uuid] <nickname|reset>",
+            private val usage: String = "Usage: &d/{0} &r[player|uuid] <nickname|reset|off>",
             private val set: String = "Your nickname is now &r{0}&a.",
             @SerialName("set-other")
             private val setOther: String = "{0}'s nickname is now &r{1}&a.",
@@ -183,6 +183,7 @@ data class MessageConfig(
             private val tooLong: String = "Nicknames can be at most {0} characters long.",
             val invalid: String = "A nickname can't be empty or contain spaces.",
             val taken: String = "That nickname is already taken.",
+            val canceled: String = "The nickname change was canceled.",
             val disabled: String = "Nicknames are disabled.",
         ) {
             fun usage(label: String): String = usage.formatArgs(label)
