@@ -27,6 +27,7 @@ object CommandLogRepository {
                 this[CommandLogTable.uniqueId] = entry.uniqueId.toKotlinUuid()
                 this[CommandLogTable.username] = entry.username
                 this[CommandLogTable.command] = entry.command
+                this[CommandLogTable.priority] = entry.priority
             }
         }
     }

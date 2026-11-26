@@ -10,6 +10,7 @@ import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.modal.command.XCommand
+import mc.xalitoria.chat.paper.util.SpyPriorities
 import mc.xalitoria.chat.paper.util.SpyState
 import net.xalitoria.staff.StaffChannel
 import org.bukkit.entity.Player
@@ -34,6 +35,7 @@ object SocialSpyCommand : XCommand(XaliChat.INSTANCE) {
             }
             val enabled = SpyState.toggleSocialSpy(sender.uniqueId)
             StaffHook.setEnabled(sender, StaffChannel.SOCIAL_SPY, enabled)
+            SpyPriorities.report(XaliChat.INSTANCE, sender)
             debug("{0} toggled socialspy: {1}", sender.name, enabled)
             sender pass msg.toggle.get(enabled)
             Command.SINGLE_SUCCESS

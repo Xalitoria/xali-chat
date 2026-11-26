@@ -117,9 +117,11 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.console.sender(sender.name, "CONSOLE", message))
                 target send msg.console.target(sender.name, "CONSOLE", message)
                 ReplyTracker.remember(sender, "CONSOLE")
-                record(sender, null, "CONSOLE", message)
+                // The console is not a player to protect: only the sender's priority counts.
+                val priority = SpyPriorities.of(sender)
+                record(sender, null, "CONSOLE", message, priority)
                 ReplyTracker.remember(target, sender.name)
-                SpyNotifier.notify(plugin, sender.name, "CONSOLE", message) { it.name == sender.name }
+                SpyNotifier.notify(plugin, sender.name, "CONSOLE", message, priority) { it.name == sender.name }
             }
             is Player -> {
                 if (sender is Player && IgnoreCache.hidesFrom(target.uniqueId, sender)) {
@@ -146,8 +148,9 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 })
                 ReplyTracker.remember(sender, target.name)
                 ReplyTracker.remember(target, sender.name)
-                record(sender, target.uniqueId, target.name, message)
-                SpyNotifier.notify(plugin, sender.name, target.name, message, subject = sender as? Player) {
+                val priority = SpyPriorities.of(sender, target)
+                record(sender, target.uniqueId, target.name, message, priority)
+                SpyNotifier.notify(plugin, sender.name, target.name, message, priority, subject = sender as? Player) {
                     it.uniqueId == (sender as? Player)?.uniqueId || it.uniqueId == target.uniqueId
                 }
             }
@@ -184,9 +187,10 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                                 val name = ack.name ?: proxyName
                                 StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, name, message))
                                 ReplyTracker.remember(sender, name)
-                                record(sender, null, name, message)
-                                // Only spies on this server are told here; the receiver's server tells its own.
-                                SpyNotifier.notify(plugin, sender.name, name, message, subject = sender as? Player) {
+                                // The receiver's priority comes back with the answer; the sender's server tells only its own spies, by the higher of the two.
+                                val priority = maxOf(SpyPriorities.of(sender), ack.priority)
+                                record(sender, null, name, message, priority)
+                                SpyNotifier.notify(plugin, sender.name, name, message, priority, subject = sender as? Player) {
                                     it.uniqueId == (sender as? Player)?.uniqueId
                                 }
                             }
@@ -203,8 +207,8 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
     }
 
     /** Logs a delivered message here, on the sender's server; the receiver's server leaves it out. */
-    private fun record(sender: CommandSender, receiverId: UUID?, receiver: String, message: String) {
-        plugin.logs.message(MessageLogEntry(System.currentTimeMillis(), (sender as? Player)?.uniqueId, sender.name, receiverId, receiver, message))
+    private fun record(sender: CommandSender, receiverId: UUID?, receiver: String, message: String, priority: Int) {
+        plugin.logs.message(MessageLogEntry(System.currentTimeMillis(), (sender as? Player)?.uniqueId, sender.name, receiverId, receiver, message, priority))
     }
 
     private val cmdMsg get() = XaliChat.INSTANCE.messageConfig.data.commands

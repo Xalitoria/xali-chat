@@ -7,20 +7,24 @@ import mc.xalitoria.chat.paper.external.StaffHook
 import net.xalitoria.staff.StaffChannel
 import org.bukkit.entity.Player
 
-/** Tells socialspy watchers about a delivered DM. Proxied DMs only reach spies on this server. */
+/**
+ * Tells socialspy watchers about a delivered DM, when their [SpyPriorities] is at least [priority] (the highest of the players in it; operators outrank everyone).
+ * Proxied DMs only reach spies on this server.
+ */
 object SpyNotifier {
     fun notify(
         plugin: XaliChat,
         senderName: String,
         targetName: String,
         message: String,
+        priority: Int,
         subject: SenderPlayer? = null,
         exclude: (Player) -> Boolean = { false },
     ) {
         val msg = plugin.messageConfig.data.commands.socialSpy
         SpyState.socialSpies.forEach { id ->
             val viewer = plugin.server.getPlayer(id) ?: return@forEach
-            if (!viewer.hasPermission(Permissions.CMD_ADMIN_SPY_SOCIAL) || exclude(viewer)) return@forEach
+            if (!viewer.hasPermission(Permissions.CMD_ADMIN_SPY_SOCIAL) || exclude(viewer) || !SpyPriorities.mayRead(viewer, priority)) return@forEach
             StaffHook.info(viewer, StaffChannel.SOCIAL_SPY, msg.format(senderName, targetName, message) { it.resolvePlaceholders(subject, viewer) })
         }
     }

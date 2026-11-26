@@ -24,6 +24,7 @@ import net.xalitoria.staff.StaffChannel
 import mc.xalitoria.chat.paper.util.ProxyPlayers
 import mc.xalitoria.chat.paper.util.ReplyTracker
 import mc.xalitoria.chat.paper.util.SpyNotifier
+import mc.xalitoria.chat.paper.util.SpyPriorities
 import mc.xalitoria.chat.paper.util.resolvePlaceholders
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
@@ -100,6 +101,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
                 is Message.ProxyCommand -> plugin.commandLog.record(opened.uuid, opened.name, opened.command, qualify = false)
                 is Message.Whisper -> receiveWhisper(opened)
                 is Message.WhisperAck -> pending.remove(opened.id)?.complete(opened)
+                is Message.PriorityReport -> debug("Ignored a priority report from the proxy: only servers send those")
                 null -> debug("Ignored a proxy message with a missing or wrong signature")
             }
             else -> debug("Ignored proxy message {0}", subchannel)
@@ -119,7 +121,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
         val player = sender as? Player
         val whisper = Message.Whisper(
             UUID.randomUUID(), sender.name, player?.uniqueId,
-            sender.hasPermission(Permissions.BYP_MSG_IGNORE), VanishAPI.seesVanished(sender), to, text,
+            sender.hasPermission(Permissions.BYP_MSG_IGNORE), VanishAPI.seesVanished(sender), SpyPriorities.of(sender), to, text,
         )
         val deferred = CompletableDeferred<Message.WhisperAck>()
         pending[whisper.id] = deferred
@@ -152,8 +154,9 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
                     it.resolvePlaceholders(null, target)
                 })
                 ReplyTracker.remember(target, whisper.from)
-                SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text) { it.uniqueId == target.uniqueId }
-                Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DELIVERED, target.name)
+                val priority = SpyPriorities.of(target)
+                SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text, maxOf(whisper.priority, priority)) { it.uniqueId == target.uniqueId }
+                Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DELIVERED, target.name, priority)
             }
         }
         debug("Whisper {0} from {1} to {2}: {3}", whisper.id, whisper.from, whisper.to, ack.status)

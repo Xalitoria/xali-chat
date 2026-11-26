@@ -173,8 +173,8 @@ over at startup and logs which labels it took. `/xsilence` has no `/mute` alias,
 | `/xignore <player>` | `ignore` | Toggle ignoring a player's chat and messages. | `xalichat.ignore` |
 | `/xsilence players` | `silence` | Toggle hiding global chat from other players (a personal setting). | `xalichat.setting.mute.players` |
 | `/xsilence broadcasts` | `silence` | Toggle hiding broadcasts and announcements (a personal setting). | `xalichat.setting.mute.broadcasts` |
-| `/xcommandspy` | `commandspy` | Toggle seeing other players' commands. | `xalichat.admin.spy.command` |
-| `/xsocialspy` | `socialspy` | Toggle seeing private messages. | `xalichat.admin.spy.social` |
+| `/xcommandspy` | `commandspy` | Toggle seeing other players' commands, those of players of your [spy priority](#spy-priority) or lower. | `xalichat.admin.spy.command` |
+| `/xsocialspy` | `socialspy` | Toggle seeing private messages, those between players of your [spy priority](#spy-priority) or lower. | `xalichat.admin.spy.social` |
 | `/xnickname <nickname\|reset>` | `nickname`, `nick` | Set or clear the sender's nickname. | `xalichat.command.nickname` |
 | `/xnickname <player\|uuid> <nickname\|reset>` | `nickname`, `nick` | Set or clear another player's nickname, offline players included. | `xalichat.command.nickname.others` |
 | `/xbroadcast <message>` | `broadcast`, `bcast`, `bc` | Announce to every online player on this server. The console gets a line saying who sent it and to how many, not the message. | `xalichat.admin.broadcast` |
@@ -531,7 +531,7 @@ touches it only from `external/StaffHook`.
 **History for staff.** The proxy plugin also registers the chat, command and private message logs as a source of XaliStaff's [history](../staff/README.md#the-history): a staff member with the mod's staff tools open
 presses **Search the server's log** in its chat search, or scrolls up past the top of a tab in the chat, and gets what was said before they joined, from the same database as the [log page](#searching-the-chat-log) (the proxy's `database` section; it is read, never written).
 XaliStaff decides who is shown what, and the lines say what they need: chat is in the `general` channel, commands in `command-spy` (so staff who are given that channel), and private messages in `social-spy` (so staff who are given that channel); chat and commands need the permission `xalichat.log`
-and private messages `xalichat.messages` (the nodes of the Plan page, now checked on the proxy for the staff member), on top of `xalistaff.history`. `player:` is matched exactly against a name or uuid here. In the proxy's `config.yml`:
+and private messages `xalichat.messages` (the nodes of the Plan page, now checked on the proxy for the staff member), on top of `xalistaff.history`. Commands and private messages are also limited by the staff member's [spy priority](#spy-priority): they are shown only those of players of that priority or lower. `player:` is matched exactly against a name or uuid here. In the proxy's `config.yml`:
 
 | Key | Default | Description |
 |---|---|---|
@@ -710,11 +710,33 @@ Decoration names: `obfuscated`/`magic`/`k`, `bold`/`b`/`l`, `strikethrough`/`st`
 | `xalichat.bypass.mute.broadcasts` | The player's broadcasts and announcements still reach players who muted broadcasts. |
 | `xalichat.bypass.characters` | Chat and private messages are not limited by [`characters`](#limiting-characters). Operators are never limited. |
 
+### Spy priority
+
+Not every spy may read every player. A player has a **priority**: the highest `xalichat.spy.priority.<n>` they hold, with `<n>` a whole number from 0 up, and 0 when they hold none. An **operator** has the highest priority of all, and so has
+`xalichat.spy.priority.*`. A spy reads a command or a private message only when their priority is **at least** that of every player in it (the one who ran the command; the sender *and* the receiver of a message), so a moderator never
+reads an administrator, an administrator never reads an operator's commands, and an operator reads everyone. Players with no node are all 0 and read each other. The numbers mean only their order: give a moderator `10`, a senior moderator `50`, an administrator `100`.
+
+| Permission | Effect |
+|---|---|
+| `xalichat.spy.priority.<n>` | The player's priority is `n`, or the highest of those they hold. |
+| `xalichat.spy.priority.*` | As an operator's: nothing outranks it, and it reads everything. |
+
+The rule is the same everywhere a spy line can be read:
+
+- **Live**: `/commandspy` and `/socialspy` (and the `command-spy` and `social-spy` channels of the [mod](#xalistaff)) pass on only what the spy outranks or equals. The console counts as an operator when it sends a private message, so only operators spy on it.
+- **History**: each command and private message is stored with the priority of the players in it, when it happened (the highest of the two for a message; a receiver on another server is told back with the answer), so what is read later
+  from the database follows the same rule even when the player is offline or their permissions have changed since. XaliStaff's history of the proxy plugin applies the staff member's own priority; chat has none and is not limited by it. Rows from before
+  the column existed are priority 0, which every spy reads.
+- A server tells the proxy the priority of a player when they join, if it is above 0, and again when they toggle a spy, since the proxy has neither operators nor the server's permissions. The proxy forgets it when they leave or move to another
+  server, which tells it again; a staff member whose server has not said anything has priority 0 in the history. A priority changed in the middle of a session reaches the history at their next join or spy toggle.
+
+The log page of Plan has its own [web permissions](#plan) and is not limited by this. Update the servers before the proxy: a server adds the `priority` column to the log tables on its first start, and a proxy that reads the log before that finds none.
+
 ### Everything else
 
 `xalichat.reload`, `xalichat.message`, `xalichat.spam`, `xalichat.ignore`, `xalichat.setting.mute`,
 `xalichat.setting.mute.players`, `xalichat.setting.mute.broadcasts`, `xalichat.command.nickname`,
-`xalichat.command.nickname.others`, `xalichat.admin.spy.command`, `xalichat.admin.spy.social`,
+`xalichat.command.nickname.others`, `xalichat.admin.spy.command`, `xalichat.admin.spy.social` (and the [spy priority](#spy-priority) nodes),
 `xalichat.admin.chatlog`, `xalichat.admin.chatlog.export`, `xalichat.admin.chatlog.import`,
 `xalichat.admin.broadcast`, `xalichat.admin.broadcast.global`, `xalichat.admin.announce`,
 `xalichat.admin.announce.global`, `xalichat.admin.alert.characters` (told when `characters.mode` is `alert`) and the four `xalichat.interactive.*` nodes are described in the tables above.
@@ -882,7 +904,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 
 | Test | Covers |
 |---|---|
-| `chat/common` `Protocol` | Frames, signing, chunking and the message encodings. |
+| `chat/common` `Protocol` | Frames, signing, chunking and the message encodings (private messages carry the sender's spy priority, and servers report a player's). |
 | `chat/common` `AnnouncementStore` | Reading, writing and merging `announcements.yml`. |
 | `chat/common` `Actions` | The `actions` tree: reading and writing it through the file and the wire, the old `messages` and `commands` format, the errors for a bad action, delays and conditions. |
 | `chat/common` `AnnouncementSync` | The sync between several participants, including skewed clocks. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
@@ -890,8 +912,9 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `PlanExtension` | Plan's own validation of the extension's annotations, parameters and return types. |
 | `chat/common` `LogPings` | Log pings: one a window however many writes, none to the sender itself, and a plain count without Redis. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `RemoteDatabase` | The schema setup and the log page's queries (newest-first search, an escaped `LIKE`, the timeline's grouping) on a real MariaDB and MySQL server, each with its own driver. Needs both: skipped unless `XALI_MARIADB_TEST` and `XALI_MYSQL_TEST` (`host:port`, root, empty `xalichat` database, over TLS) and `XALI_DB_PASSWORD` are set. |
-| `chat/paper` `LogSearch` | The merged log search and its focus window, the timeline's histogram, the page's search syntax and framed scope, the pings' short answer, and who the log page lets in. It tests code that lives in `chat/common` (`logs`) and runs here because it needs the Paper side's database setup. Uses a temporary SQLite database. |
-| `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the channel and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `social-spy` with `xalichat.messages`), private messages left out by the config, a channel filter asking only the kinds of that channel, what goes to the database against what is checked afterwards, a page asking for the rows before a time, and batches read until there are enough matches. The database is a stand-in. |
+| `chat/paper` `LogSearch` | The merged log search, the spy priority limit on commands and private messages and its focus window, the timeline's histogram, the page's search syntax and framed scope, the pings' short answer, and who the log page lets in. It tests code that lives in `chat/common` (`logs`) and runs here because it needs the Paper side's database setup. Uses a temporary SQLite database. |
+| `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the channel and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `social-spy` with `xalichat.messages`), private messages left out by the config, a channel filter asking only the kinds of that channel, what goes to the database against what is checked afterwards, a page asking for the rows before a time, batches read until there are enough matches, and the priority of the staff member asking limiting commands and private messages (a staff member the servers never vouched for reads priority 0). The database is a stand-in, except in the test that runs on a SQLite database. |
+| `chat/common` `SpyPriorities` | Spy priority: what the nodes give (the highest, bad numbers ignored, the wildcard and operators above any number) and who may read whom. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
 | `chat/paper` `Filter`, `FilterPermutations` | Tools for the unfinished phrase filter, which the plugin does not load. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): the value of a click event stays as written. |

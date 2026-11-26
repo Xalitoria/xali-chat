@@ -93,6 +93,27 @@ class LogSearch {
     }
 
     @Test
+    fun aSpyPriorityLimitsCommandsAndMessagesButNotChat() {
+        chat(1, steve, "Steve", "hi")
+        runBlocking {
+            dbTransaction {
+                CommandLogTable.insert {
+                    it[server] = DatabaseManager.serverId; it[timestamp] = 2; it[uniqueId] = alex.toKotlinUuid(); it[username] = "Alex"; it[command] = "ban"; it[priority] = 50
+                }
+                MessageLogTable.insert {
+                    it[server] = DatabaseManager.serverId; it[timestamp] = 3; it[senderId] = alex.toKotlinUuid(); it[sender] = "Alex"
+                    it[receiverId] = null; it[receiver] = "Steve"; it[message] = "secret"; it[priority] = 50
+                }
+            }
+        }
+        command(4, steve, "Steve", "home")
+        assertEquals(listOf("home", "hi"), search(LogFilter(maxPriority = 49)).map { it.text }, "default priority is 0; chat is never limited")
+        assertEquals(listOf("home", "secret", "ban", "hi"), search(LogFilter(maxPriority = 50)).map { it.text })
+        assertEquals(50, search(LogFilter(setOf(LogKind.COMMAND), player = "Alex")).single().priority)
+        assertEquals(4, search().size, "no limit by default")
+    }
+
+    @Test
     fun aPlayerIsFoundByNameOrIdAndAMessageOnEitherEnd() {
         chat(1, steve, "Steve", "a")
         chat(2, alex, "Alex", "b")

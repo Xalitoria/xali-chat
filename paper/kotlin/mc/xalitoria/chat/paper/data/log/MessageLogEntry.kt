@@ -10,4 +10,6 @@ data class MessageLogEntry(
     val receiverId: UniqueId?,
     val receiver: String,
     val message: String,
+    /** The highest [com.xalitoria.chat.spy.SpyPriority] of the two players, which decides who of the spies reads it. */
+    val priority: Int = 0,
 )

@@ -18,6 +18,9 @@ object MessageLogTable : Table(LogStorage.tableName("message_log")) {
     val receiver = varchar("receiver", 32)
     val message = text("message")
 
+    /** The highest [com.xalitoria.chat.spy.SpyPriority] of the two players, as far as the sender's server knew it; the social spy and the history show a message only to a spy of at least this. 0 for rows from before it was kept. */
+    val priority = integer("priority").default(0)
+
     override val primaryKey = PrimaryKey(id)
 
     init {

@@ -30,7 +30,8 @@ sealed interface Message {
      * `WHISPER`: a private message from [from] to [to], for the proxy to find on whichever server [to] is on. [id]
      * ties the [WhisperAck] back to the command that sent it; [bypassIgnore] is the sender's permission to reach
      * players who ignore them, since only the receiving server knows who ignores whom, and [seesVanished] that they
-     * may see vanished players, who are otherwise not found.
+     * may see vanished players, who are otherwise not found. [priority] is the sender's [com.xalitoria.chat.spy.SpyPriority], which the receiving server
+     * can't work out for a player who is not there, and which decides who of its spies may read the message.
      */
     class Whisper(
         val id: UUID,
@@ -38,21 +39,33 @@ sealed interface Message {
         val fromUuid: UUID?,
         val bypassIgnore: Boolean,
         val seesVanished: Boolean,
+        val priority: Int,
         val to: String,
         val text: String,
     ) : Message {
         override fun encode() = write("WHISPER") {
             writeUTF(id.toString()); writeUTF(from); writeUTF(fromUuid?.toString().orEmpty())
-            writeBoolean(bypassIgnore); writeBoolean(seesVanished); writeUTF(to); write(text.toByteArray())
+            writeBoolean(bypassIgnore); writeBoolean(seesVanished); writeInt(priority); writeUTF(to); write(text.toByteArray())
         }
     }
 
-    /** `WHISPER_ACK`: how the [Whisper] [id] ended, with the receiver's exact [name] when it was found. */
-    class WhisperAck(val id: UUID, val status: Status, val name: String?) : Message {
+    /**
+     * `SPY_PRIORITY`: the [com.xalitoria.chat.spy.SpyPriority] of the player [uuid], which only the server they are on can tell (operators exist there, and so do its permissions).
+     * The proxy keeps it while they are connected, to decide what of the command and private message history they may read; it believes it only from the server the player is on.
+     */
+    class PriorityReport(val uuid: UUID, val priority: Int) : Message {
+        override fun encode() = write("SPY_PRIORITY") { writeUTF(uuid.toString()); writeInt(priority) }
+    }
+
+    /**
+     * `WHISPER_ACK`: how the [Whisper] [id] ended, with the receiver's exact [name] when it was found and, then, their [priority]
+     * ([com.xalitoria.chat.spy.SpyPriority]), which the sender's server needs to store the message with.
+     */
+    class WhisperAck(val id: UUID, val status: Status, val name: String?, val priority: Int = 0) : Message {
         /** [DECLINED]: a gate of another plugin (the friend list, say) turned the message away. Last, as the wire carries the ordinal. */
         enum class Status { DELIVERED, NOT_FOUND, IGNORED, DECLINED }
 
-        override fun encode() = write("WHISPER_ACK") { writeUTF(id.toString()); writeByte(status.ordinal); writeUTF(name.orEmpty()) }
+        override fun encode() = write("WHISPER_ACK") { writeUTF(id.toString()); writeByte(status.ordinal); writeUTF(name.orEmpty()); writeInt(priority) }
     }
 
     /**
@@ -93,10 +106,11 @@ sealed interface Message {
                 "ANNOUNCE" -> Announce(readUTF(), readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString), readUTF().takeIf { it.isNotEmpty() })
                 "WHISPER" -> Whisper(
                     UUID.fromString(readUTF()), readUTF(), readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString),
-                    readBoolean(), readBoolean(), readUTF(), String(readAllBytes()),
+                    readBoolean(), readBoolean(), readInt(), readUTF(), String(readAllBytes()),
                 )
+                "SPY_PRIORITY" -> PriorityReport(UUID.fromString(readUTF()), readInt())
                 "WHISPER_ACK" -> WhisperAck(
-                    UUID.fromString(readUTF()), WhisperAck.Status.entries[readByte().toInt()], readUTF().takeIf { it.isNotEmpty() },
+                    UUID.fromString(readUTF()), WhisperAck.Status.entries[readByte().toInt()], readUTF().takeIf { it.isNotEmpty() }, readInt(),
                 )
                 "PROXY_COMMAND" -> ProxyCommand(UUID.fromString(readUTF()), readUTF(), String(readAllBytes()))
                 "RELOAD" -> Reload()

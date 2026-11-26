@@ -13,6 +13,7 @@ import mc.xalitoria.chat.paper.data.db.repository.NicknameRepository
 import mc.xalitoria.chat.paper.data.db.repository.SettingRepository
 import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.util.ReplyTracker
+import mc.xalitoria.chat.paper.util.SpyPriorities
 import mc.xalitoria.chat.paper.util.SpyState
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
@@ -37,6 +38,9 @@ class PlayerCacheListener(private val plugin: XaliChat) : Listener {
         val player = event.player
         val uuid = player.uniqueId
         val generation = generations.computeIfAbsent(uuid) { AtomicLong() }.incrementAndGet()
+
+        // The proxy can't see operators or this server's permissions: it is told what the player may read of the spy history, when it is anything.
+        if (SpyPriorities.of(player) > 0) SpyPriorities.report(plugin, player)
 
         plugin.scope.launch(Dispatchers.IO) {
             // One transaction: the repositories join it instead of each taking a connection.

@@ -53,6 +53,17 @@ class ChatHistories {
     }
 
     @Test
+    fun `the priority of the staff member asking limits what is read, and nobody the servers have not vouched for reads above 0`() {
+        val reads = mutableListOf<Int?>()
+        val asked = ChatHistory({ true }, { filter, _ -> reads += filter.maxPriority; rows }, viewerPriority = { if (it == UUID(9, 9)) 40 else 0 })
+        asked.search(query())
+        assertEquals(listOf<Int?>(40), reads)
+        val stranger = ChatHistory({ true }, { filter, _ -> reads += filter.maxPriority; rows })
+        stranger.search(query())
+        assertEquals(listOf<Int?>(40, 0), reads)
+    }
+
+    @Test
     fun `private messages are not asked for when the config leaves them out`() {
         assertEquals(setOf(LogKind.CHAT, LogKind.COMMAND), provider(messages = false).also { it.search(query()) }.let { seen?.kinds })
     }
@@ -192,8 +203,8 @@ class ChatHistories {
                     // Simulate a legacy servers table without version/seen columns to verify LogRepository only selects ServerTable.name.
                     exec("CREATE TABLE xalichat_servers (id INTEGER PRIMARY KEY AUTOINCREMENT, name VARCHAR(64) NOT NULL UNIQUE)")
                     exec("CREATE TABLE xalichat_chat_log (id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER, timestamp BIGINT NOT NULL, unique_id BLOB NOT NULL, username VARCHAR(32) NOT NULL, message TEXT NOT NULL)")
-                    exec("CREATE TABLE xalichat_command_log (id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER, timestamp BIGINT NOT NULL, unique_id BLOB NOT NULL, username VARCHAR(32) NOT NULL, command TEXT NOT NULL)")
-                    exec("CREATE TABLE xalichat_message_log (id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER, timestamp BIGINT NOT NULL, sender_id BLOB, sender VARCHAR(32) NOT NULL, receiver_id BLOB, receiver VARCHAR(32) NOT NULL, message TEXT NOT NULL)")
+                    exec("CREATE TABLE xalichat_command_log (id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER, timestamp BIGINT NOT NULL, unique_id BLOB NOT NULL, username VARCHAR(32) NOT NULL, command TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0)")
+                    exec("CREATE TABLE xalichat_message_log (id INTEGER PRIMARY KEY AUTOINCREMENT, server_id INTEGER, timestamp BIGINT NOT NULL, sender_id BLOB, sender VARCHAR(32) NOT NULL, receiver_id BLOB, receiver VARCHAR(32) NOT NULL, message TEXT NOT NULL, priority INTEGER NOT NULL DEFAULT 0)")
                     val sid = ServerTable.insert { it[name] = "skyblock" }[ServerTable.id]
                     ChatLogTable.insert {
                         it[server] = sid; it[timestamp] = 3_000L; it[uniqueId] = senderUuid; it[username] = "Audizian"; it[message] = "hello everyone"
@@ -201,12 +212,26 @@ class ChatHistories {
                     CommandLogTable.insert {
                         it[server] = sid; it[timestamp] = 2_000L; it[uniqueId] = senderUuid; it[username] = "Audizian"; it[command] = "spawn"
                     }
+                    CommandLogTable.insert {
+                        it[server] = sid; it[timestamp] = 2_500L; it[uniqueId] = senderUuid; it[username] = "Admin"; it[command] = "op secret"; it[priority] = 100
+                    }
+                    MessageLogTable.insert {
+                        it[server] = sid; it[timestamp] = 1_500L; it[senderId] = null; it[sender] = "Admin"; it[receiverId] = null; it[receiver] = "zZer0_"; it[message] = "for your eyes"; it[priority] = 100
+                    }
                     MessageLogTable.insert {
                         it[server] = sid; it[timestamp] = 1_000L; it[senderId] = senderUuid; it[sender] = "Audizian"; it[receiverId] = null; it[receiver] = "zZer0_"; it[message] = "hi there"
                     }
                 }
             }
             val live = ChatHistory({ true })
+            // A viewer the server never vouched for has priority 0: what an administrator (100) said is not theirs to read, in commands or private messages, but the chat is.
+            assertEquals(listOf(3_000L, 2_000L, 1_000L), live.search(query()).entries.map { it.time })
+            val mod = ChatHistory({ true }, viewerPriority = { 50 })
+            assertEquals(listOf(3_000L, 2_000L, 1_000L), mod.search(query()).entries.map { it.time }, "a priority 50 spy does not read a priority 100 player")
+            val admin = ChatHistory({ true }, viewerPriority = { 100 })
+            assertEquals(listOf(3_000L, 2_500L, 2_000L, 1_500L, 1_000L), admin.search(query()).entries.map { it.time })
+            val op = ChatHistory({ true }, viewerPriority = { Int.MAX_VALUE })
+            assertEquals(5, op.search(query()).entries.size, "an operator reads everyone")
             // Verify search succeeds even when invoked from another plugin's thread with an isolated contextClassLoader.
             val thread = Thread.currentThread()
             val prevCl = thread.contextClassLoader

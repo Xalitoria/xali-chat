@@ -49,6 +49,8 @@ data class LogRow(
     val text: String,
     val target: String?,
     val server: String?,
+    /** What a spy has to have to read it, see [com.xalitoria.chat.spy.SpyPriority]; always 0 for a chat line, which has none. */
+    val priority: Int = 0,
 ) {
     /** Names the row across the three tables, whose ids overlap. */
     val key get() = "${kind.code}$id"
@@ -58,6 +60,7 @@ data class LogRow(
  * What to look for. [player] is a name or a uuid (a private message matches on either end), [server] a server name,
  * [text] a case-insensitive substring of the text or of a name. [from] and [until] bound the time, both inclusive.
  * When [playerContains] is true, a non-UUID [player] matches as a case-insensitive substring rather than an exact name.
+ * [maxPriority], when set, leaves out the commands and private messages whose [LogRow.priority] is above it (chat has none and is untouched): what a spy of that priority may read.
  */
 data class LogFilter(
     val kinds: Set<LogKind> = LogKind.entries.toSet(),
@@ -67,6 +70,7 @@ data class LogFilter(
     val from: Long? = null,
     val until: Long? = null,
     val playerContains: Boolean = false,
+    val maxPriority: Int? = null,
 )
 
 /**
@@ -168,6 +172,8 @@ object LogRepository {
         val username: Column<String>,
         val text: Column<String>,
         val target: Column<String>?,
+        /** The column of the spy priority of a row, null for a log that has none. */
+        val priority: Column<Int>?,
         /** Whether a row involves the player, by uuid or by name (lowercase; substring when `contains` is true). */
         val byPlayer: (Uuid?, String, Boolean) -> Op<Boolean>,
         val read: (ResultRow) -> LogRow,
@@ -181,6 +187,7 @@ object LogRepository {
             val conditions = mutableListOf<Op<Boolean>>()
             filter.server?.let { conditions += ServerTable.name.lowerCase() eq it.lowercase() }
             filter.player?.let { conditions += byPlayer(runCatching { Uuid.parse(it) }.getOrNull(), it.lowercase(), filter.playerContains) }
+            filter.maxPriority?.let { max -> priority?.let { conditions += it lessEq max } }
             filter.from?.let { conditions += timestamp greaterEq it }
             filter.until?.let { conditions += timestamp lessEq it }
             filter.text?.let { text ->
@@ -228,7 +235,7 @@ object LogRepository {
     private val sources = listOf(
         Source(
             LogKind.CHAT, ChatLogTable, ChatLogTable.id, ChatLogTable.server, ChatLogTable.timestamp,
-            ChatLogTable.username, ChatLogTable.message, null,
+            ChatLogTable.username, ChatLogTable.message, null, null,
             byPlayer = { id, name, contains ->
                 when {
                     id != null -> ChatLogTable.uniqueId eq id
@@ -245,7 +252,7 @@ object LogRepository {
         ),
         Source(
             LogKind.COMMAND, CommandLogTable, CommandLogTable.id, CommandLogTable.server, CommandLogTable.timestamp,
-            CommandLogTable.username, CommandLogTable.command, null,
+            CommandLogTable.username, CommandLogTable.command, null, CommandLogTable.priority,
             byPlayer = { id, name, contains ->
                 when {
                     id != null -> CommandLogTable.uniqueId eq id
@@ -256,13 +263,13 @@ object LogRepository {
             read = {
                 LogRow(
                     LogKind.COMMAND, it[CommandLogTable.id], it[CommandLogTable.timestamp], it[CommandLogTable.uniqueId].toJavaUuid(),
-                    it[CommandLogTable.username], it[CommandLogTable.command], null, it.getOrNull(ServerTable.name),
+                    it[CommandLogTable.username], it[CommandLogTable.command], null, it.getOrNull(ServerTable.name), it[CommandLogTable.priority],
                 )
             },
         ),
         Source(
             LogKind.MESSAGE, MessageLogTable, MessageLogTable.id, MessageLogTable.server, MessageLogTable.timestamp,
-            MessageLogTable.sender, MessageLogTable.message, MessageLogTable.receiver,
+            MessageLogTable.sender, MessageLogTable.message, MessageLogTable.receiver, MessageLogTable.priority,
             byPlayer = { id, name, contains ->
                 when {
                     id != null -> (MessageLogTable.senderId eq id) or (MessageLogTable.receiverId eq id)
@@ -276,7 +283,7 @@ object LogRepository {
             read = {
                 LogRow(
                     LogKind.MESSAGE, it[MessageLogTable.id], it[MessageLogTable.timestamp], it[MessageLogTable.senderId]?.toJavaUuid(),
-                    it[MessageLogTable.sender], it[MessageLogTable.message], it[MessageLogTable.receiver], it.getOrNull(ServerTable.name),
+                    it[MessageLogTable.sender], it[MessageLogTable.message], it[MessageLogTable.receiver], it.getOrNull(ServerTable.name), it[MessageLogTable.priority],
                 )
             },
         ),

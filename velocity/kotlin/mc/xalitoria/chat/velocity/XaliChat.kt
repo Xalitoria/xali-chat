@@ -7,6 +7,7 @@ import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.connection.PluginMessageEvent
 import com.velocitypowered.api.event.player.ServerPostConnectEvent
+import com.velocitypowered.api.event.player.ServerPreConnectEvent
 import com.velocitypowered.api.proxy.ProxyServer
 import com.velocitypowered.api.proxy.ServerConnection
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier
@@ -22,6 +23,7 @@ import com.xalitoria.chat.protocol.Message
 import com.xalitoria.chat.protocol.Message.*
 import com.xalitoria.chat.protocol.Protocol
 import com.xalitoria.chat.protocol.Reassembler
+import com.xalitoria.chat.spy.SpyPriority
 import org.slf4j.Logger
 import java.nio.file.FileSystems
 import java.nio.file.Files
@@ -74,6 +76,12 @@ class XaliChat(
     private var sync: AnnouncementSync? = null
 
     private var config = ProxyConfig()
+
+    /**
+     * What the server each connected player is on says their [com.xalitoria.chat.spy.SpyPriority] is: the proxy has no operators and not the server's permissions. Forgotten when they
+     * leave or move on, and a player not in it has none, which is what keeps the command and private message history from a staff member the server never vouched for.
+     */
+    private val priorities = ConcurrentHashMap<UUID, Int>()
 
     /** The servers' log database, while the log page is on. */
     @Volatile
@@ -164,7 +172,7 @@ class XaliChat(
     /** Offers the log to XaliStaff's search of the past, which XaliStaff reaches only through this (it may be absent or too old to have the API). */
     private fun registerHistory() {
         try {
-            ChatHistory.Hook.register(ChatHistory({ config.staff.messages }))
+            ChatHistory.Hook.register(ChatHistory({ config.staff.messages }, viewerPriority = { priorities[it] ?: SpyPriority.NONE }))
             logger.info("XaliStaff found: staff can search the chat and command log from the mod")
         } catch (e: Throwable) {
             logger.warn("XaliStaff is loaded but its history API couldn't be used, so staff can't search the log from the mod", e)
@@ -268,7 +276,16 @@ class XaliChat(
     fun onServerPostConnect(event: ServerPostConnectEvent) = refreshPlayers()
 
     @Subscribe
-    fun onDisconnect(event: DisconnectEvent) = refreshPlayers()
+    fun onDisconnect(event: DisconnectEvent) {
+        priorities.remove(event.player.uniqueId)
+        refreshPlayers()
+    }
+
+    /** What a server said of a player is about that server: the next one has to say its own. */
+    @Subscribe
+    fun onServerPreConnect(event: ServerPreConnectEvent) {
+        priorities.remove(event.player.uniqueId)
+    }
 
     /**
      * A command the proxy handles itself (`/server`, `/glist`, a plugin's) never reaches the server the player is on, so
@@ -322,6 +339,12 @@ class XaliChat(
             }
             is Whisper -> whisper(origin, message)
             is WhisperAck -> whispers.remove(message.id)?.let { deliver(it, message) }
+            is PriorityReport -> {
+                // Only the server the player is on may say what they may read; a message about anyone else, or about someone who has since left, is dropped.
+                val on = proxy.getPlayer(message.uuid).flatMap { it.currentServer }.map { it.serverInfo.name }.orElse(null)
+                if (on == origin.serverInfo.name) priorities[message.uuid] = message.priority
+                else logger.warn("Dropped a priority report from {}: the player is not on that server", origin.serverInfo.name)
+            }
             is Players -> logger.warn("Dropped a Players from {}: only the proxy sends those", origin.serverInfo.name)
             is ProxyCommand -> logger.warn("Dropped a ProxyCommand from {}: only the proxy sends those", origin.serverInfo.name)
             is Reload -> logger.warn("Dropped a Reload from {}: only the proxy sends those", origin.serverInfo.name)
@@ -350,7 +373,7 @@ class XaliChat(
         whispers[message.id] = origin
         // The id means nothing once the answer is late, and a server that never answers shouldn't pile these up.
         proxy.scheduler.buildTask(plugin, Runnable { whispers.remove(message.id) }).delay(30, TimeUnit.SECONDS).schedule()
-        deliver(server, Whisper(message.id, message.from, message.fromUuid, message.bypassIgnore, message.seesVanished, target.username, message.text))
+        deliver(server, Whisper(message.id, message.from, message.fromUuid, message.bypassIgnore, message.seesVanished, message.priority, target.username, message.text))
     }
 
     /** Takes what Redis holds that is newer than the master file and writes the file; hand-written comments are lost. */

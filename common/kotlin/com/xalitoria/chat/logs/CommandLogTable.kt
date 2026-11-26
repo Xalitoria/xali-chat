@@ -13,6 +13,9 @@ object CommandLogTable : Table(LogStorage.tableName("command_log")) {
     val username = varchar("username", 32)
     val command = text("command")
 
+    /** The [com.xalitoria.chat.spy.SpyPriority] of the player when they ran it; the spies and the history show a command only to a spy of at least this. 0 for rows from before it was kept. */
+    val priority = integer("priority").default(0)
+
     override val primaryKey = PrimaryKey(id)
 
     init {

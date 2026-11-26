@@ -18,6 +18,7 @@ object MessageLogRepository {
                 this[MessageLogTable.receiverId] = entry.receiverId?.toKotlinUuid()
                 this[MessageLogTable.receiver] = entry.receiver
                 this[MessageLogTable.message] = entry.message
+                this[MessageLogTable.priority] = entry.priority
             }
         }
     }

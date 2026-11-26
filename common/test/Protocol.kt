@@ -32,9 +32,12 @@ class Protocol {
         val everyone = assertIs<Message.Announce>(receive(Protocol.seal(secret, Message.Announce("rank", null, null))))
         assertEquals(Triple("rank", null, null), Triple(everyone.key, everyone.uuid, everyone.name), "an announcement needs no player")
 
-        val whisper = assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, true, true, "jeb_", "hi é"))))
-        assertEquals(listOf(uuid, "Notch", uuid, true, true, "jeb_", "hi é"), listOf(whisper.id, whisper.from, whisper.fromUuid, whisper.bypassIgnore, whisper.seesVanished, whisper.to, whisper.text))
-        assertNull(assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "CONSOLE", null, false, false, "jeb_", "")))).fromUuid)
+        val whisper = assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"))))
+        assertEquals(listOf(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"), listOf(whisper.id, whisper.from, whisper.fromUuid, whisper.bypassIgnore, whisper.seesVanished, whisper.priority, whisper.to, whisper.text))
+        assertNull(assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "CONSOLE", null, false, false, 0, "jeb_", "")))).fromUuid)
+
+        val report = assertIs<Message.PriorityReport>(receive(Protocol.seal(secret, Message.PriorityReport(uuid, 50))))
+        assertEquals(uuid to 50, report.uuid to report.priority)
 
         val ack = assertIs<Message.WhisperAck>(receive(Protocol.seal(secret, Message.WhisperAck(uuid, Message.WhisperAck.Status.IGNORED, "Jeb_"))))
         assertEquals(Triple(uuid, Message.WhisperAck.Status.IGNORED, "Jeb_"), Triple(ack.id, ack.status, ack.name))
