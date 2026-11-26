@@ -41,7 +41,7 @@ paper {
         register("Essentials") { required = false }
         register("SignedVelocity")
         register("PlaceholderAPI")
-        register("ProtocolLib") { required = false }
+        register("ProtocolLib") { load = RelativeLoad.BEFORE; required = false }
         register("Vault") { required = false }
         // Loaded first: it registers the tabs service while it enables, and chat asks for it when it sends.
         register("XaliStaff") { load = RelativeLoad.BEFORE; required = false }

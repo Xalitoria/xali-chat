@@ -26,6 +26,8 @@ object StaffHook {
     private const val OWNER = "XaliChat"
     private const val COMMAND_SPY_PERM = "xalistaff.channel.command-spy"
     private const val SOCIAL_SPY_PERM = "xalistaff.channel.social-spy"
+    @Volatile
+    private var warnedIncompatible = false
 
     /**
      * [message] to [target], in the channel [channel] if [target] has the mod and as a chat message if not. [message] is a
@@ -35,13 +37,21 @@ object StaffHook {
         if (message == null) return
         val player = target as? Player
         val channels = if (player != null) channels() else null
-        val hasMod = channels != null && channels.hasMod(player!!)
+        val hasMod = channels != null && try { channels.hasMod(player!!) } catch (e: LinkageError) { warnIncompatible(e); false }
         if (!hasMod && !links) {
             target send message
             return
         }
         val component = message.render().let { if (links) it.linkified() else it }
-        if (hasMod) channels!!.send(player!!, channel, component) else target.sendMessage(component)
+        if (hasMod) {
+            try {
+                channels!!.send(player!!, channel, component)
+                return
+            } catch (e: LinkageError) {
+                warnIncompatible(e)
+            }
+        }
+        target.sendMessage(component)
     }
 
     /** [send] with the color of a note, as `info` has. */
@@ -55,13 +65,18 @@ object StaffHook {
      */
     fun declare(commandSpyName: String, socialSpyName: String) {
         val channels = channels() ?: return
-        channels.declare(
-            OWNER,
-            listOf(
-                StaffChannelInfo.builder(StaffChannel.COMMAND_SPY, commandSpyName).permission(COMMAND_SPY_PERM).optIn().build(),
-                StaffChannelInfo.builder(StaffChannel.SOCIAL_SPY, socialSpyName).permission(SOCIAL_SPY_PERM).optIn().build(),
-            ),
-        )
+        try {
+            channels.declare(
+                OWNER,
+                listOf(
+                    StaffChannelInfo.builder(StaffChannel.COMMAND_SPY, commandSpyName).permission(COMMAND_SPY_PERM).optIn().build(),
+                    StaffChannelInfo.builder(StaffChannel.SOCIAL_SPY, socialSpyName).permission(SOCIAL_SPY_PERM).optIn().build(),
+                ),
+            )
+            warnedIncompatible = false
+        } catch (e: LinkageError) {
+            warnIncompatible(e)
+        }
     }
 
     /**
@@ -70,18 +85,36 @@ object StaffHook {
      */
     fun setEnabled(player: Player, channel: String, enabled: Boolean) {
         val channels = channels() ?: return
-        channels.setChannelEnabled(player.uniqueId, channel, enabled)
+        try {
+            channels.setChannelEnabled(player.uniqueId, channel, enabled)
+        } catch (e: LinkageError) {
+            warnIncompatible(e)
+        }
     }
 
     /** Removes XaliChat's channel declarations when the plugin disables, so `channels.yml` names return. */
     fun clear() {
         val channels = channels() ?: return
-        channels.undeclare(OWNER)
+        try {
+            channels.undeclare(OWNER)
+        } catch (_: LinkageError) {
+        }
     }
 
     private fun channels(): StaffChannels? {
         if (!INSTANCE.server.pluginManager.isPluginEnabled(PLUGIN)) return null
-        return INSTANCE.server.servicesManager.load(StaffChannels::class.java)
+        return try {
+            INSTANCE.server.servicesManager.load(StaffChannels::class.java)
+        } catch (e: LinkageError) {
+            warnIncompatible(e)
+            null
+        }
+    }
+
+    private fun warnIncompatible(error: LinkageError) {
+        if (warnedIncompatible) return
+        warnedIncompatible = true
+        INSTANCE.logger.warning("XaliStaff is installed, but its API could not be used (update XaliStaff): $error")
     }
 
     /** What `CommandSender.send` does to a text before it sends it, so that a message in a channel looks as it does in chat. */

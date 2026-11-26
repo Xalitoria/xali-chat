@@ -866,9 +866,10 @@ chat/common ──────▶ chat/paper  (shades common and api; libraries 
 
 ### Inside the Paper plugin
 
-`XaliChat.onEnable` runs in this order, and a failure in the first three disables the plugin: coroutine scope and
-ProtocolLib; the configuration files; the database (Hikari pool, Exposed, schema statements generated
-by `MigrationUtils`, this server's row in `servers`). After those: log writers and pings, ProtocolLib listeners,
+`XaliChat.onEnable` runs in this order, and a failure in the database connection disables the plugin: coroutine scope;
+the configuration files; the database (Hikari pool, Exposed, schema statements generated
+by `MigrationUtils`, this server's row in `servers`). After those: log writers and pings, ProtocolLib listeners (when
+ProtocolLib is enabled and `protocolor` is on),
 Brigadier commands (registered in the `COMMANDS` lifecycle event), the proxy messenger, announcements, vanish
 support, the Plan hook (whenever Plan enables, whichever loads first), the services other plugins use, interactive chat,
 DiscordSRV, and the event listeners.
