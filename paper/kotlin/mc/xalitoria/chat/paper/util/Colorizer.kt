@@ -28,15 +28,6 @@ object Colorizer {
         Permissions.DECOR_UNDERLINE.map { "decor.$it" } + "decor.*" to StandardTags.decorations(TextDecoration.UNDERLINED),
         Permissions.DECOR_ITALIC.map { "decor.$it" } + "decor.*" to StandardTags.decorations(TextDecoration.ITALIC),
         Permissions.DECOR_RESET.map { "decor.$it" } + "decor.*" to StandardTags.reset(),
-        listOf("tag.click", "tag.*") to StandardTags.clickEvent(),
-        listOf("tag.head", "tag.*") to StandardTags.sequentialHead(),
-        listOf("tag.hover", "tag.*") to StandardTags.hoverEvent(),
-        listOf("tag.insert", "tag.*") to StandardTags.insertion(),
-        listOf("tag.key", "tag.*") to StandardTags.keybind(),
-        listOf("tag.score", "tag.*") to StandardTags.score(),
-        listOf("tag.sprite", "tag.*") to StandardTags.sprite(),
-        Permissions.TAG_NBT.map { "tag.$it" } + "tag.*" to StandardTags.nbt(),
-        Permissions.TAG_SELECTOR.map { "tag.$it" } + "tag.*" to StandardTags.selector(),
     )
 
     /**
@@ -53,7 +44,8 @@ object Colorizer {
     ): Component {
         var body = text.componentColors()
         if (sender != null) {
-            val denied = gated.filter { entry -> entry.first.none { sender.hasPermission("$prefix.$it") } }.map { it.second }
+            // The tags that do more than color text are the exact node's or an operator's, never a wildcard's (Permissions.deniedTags).
+            val denied = gated.filter { entry -> entry.first.none { sender.hasPermission("$prefix.$it") } }.map { it.second } + Permissions.deniedTags(sender, prefix)
             if (denied.isNotEmpty()) body = MiniMessage.builder().tags(TagResolver.resolver(denied)).build().stripTags(body)
         }
         return MINI.deserialize(template.componentColors().replace("{0}", body))

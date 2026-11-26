@@ -95,7 +95,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
         // What the receiver, the console and the spies are shown is the text without the formatting the sender may not use
         // (a click event in a private message would run a command for whoever reads it); the log keeps what was typed.
         val typed = message
-        if (sender is Player) message = message.stripColors(sender, Permissions.FORMAT_MESSAGE, strict = true)
+        if (sender is Player) message = message.stripColors(sender, Permissions.FORMAT_MESSAGE)
 
         // `@` isn't allowed in a brigadier word, so the console is reached as plain `console` or `server`,
         // after online players so a player with that name still wins.

@@ -67,8 +67,8 @@ object Permissions {
     val TAG_LANG = ["lang", "tr", "translate", "lang_or", "tr_or", "translate_or"]
 
     /**
-     * Every tag that does more than color text, with the `<prefix>.tag.<name>` nodes that allow it (any of them). In
-     * [stripColors] with `strict`, these are only for players who hold such a node themselves, see [holdsExactly].
+     * Every tag that does more than color text, with the `<prefix>.tag.<name>` nodes that allow it (any of them). These are only
+     * for players who hold such a node themselves, see [holdsExactly] and [deniedTags].
      */
     private val RISKY_TAGS: List<Pair<List<String>, List<TagResolver>>> = listOf(
         listOf("click") to listOf(StandardTags.clickEvent()),
@@ -97,23 +97,32 @@ object Permissions {
     }
 
     /**
+     * The tags [target] may not use under [permissionPrefix], for a resolver that strips them. Colors and decorations follow their own
+     * nodes (`.color`, `.decor.<name>`...); rainbow, transition and pride follow `<prefix>.gradient`; every tag of [RISKY_TAGS] is
+     * denied unless [target] holds its exact `<prefix>.tag.<name>` node ([holdsExactly]): `<prefix>.tag.*` and any other wildcard
+     * are ignored, for every prefix.
+     */
+    fun deniedTags(target: Permissible, permissionPrefix: String): List<TagResolver> {
+        val denied = ArrayList<TagResolver>()
+        if (!target.hasPermission(permissionPrefix, "gradient")) denied.addAll(listOf(StandardTags.rainbow(), StandardTags.transition(), StandardTags.pride()))
+        for (risky in RISKY_TAGS)
+            if (!target.holdsExactly(*risky.first.map { "$permissionPrefix.tag.$it" }.toTypedArray())) denied.addAll(risky.second)
+        return denied
+    }
+
+    /**
      * Whether web addresses typed by [this] under [permissionPrefix] become clickable links (`<prefix>.link`). A separate node
      * from `<prefix>.tag.click`, which allows typing the tag itself.
      */
     fun Permissible.mayLink(permissionPrefix: String = FORMAT_GLOBAL): Boolean = hasPermission(permissionPrefix, "link")
 
     /**
-     * [this] with the formatting [target] may not use under [permissionPrefix] removed.
-     *
-     * With [strict], the tags that do more than color text (click, hover, insertion, key, score, nbt, selector, head, sprite,
-     * font, newline and lang, see [RISKY_TAGS]) are removed unless [target] holds `<prefix>.tag.<name>` itself: a wildcard
-     * does not grant them and `<prefix>.tag.*` is ignored, only the exact node or being an operator does. Rainbow, transition and
-     * pride follow `<prefix>.gradient`. Text that other players read as a message from the sender is written with it.
+     * [this] with the formatting [target] may not use under [permissionPrefix] removed: colors, gradients, decorations and, for
+     * the tags that do more than color text, only what [deniedTags] leaves (an exact node or an operator, never a wildcard).
      */
     fun String.stripColors(
         target: Permissible,
         permissionPrefix: String = FORMAT_GLOBAL,
-        strict: Boolean = false,
     ): String {
         // '<' catches raw MiniMessage tags (e.g. a typed <click:...>), which use neither '&' nor '{'.
         if ('&' !in this && '{' !in this && '<' !in this) return this
@@ -122,9 +131,6 @@ object Permissions {
         var message = if (target.hasPermission(permissionPrefix, "gradient")) applyColors()
         else MiniMessage.builder().tags(StandardTags.gradient()).build().stripTags(stripCmiGradients())
         message = message.componentColors()
-
-        if (strict && !target.hasPermission(permissionPrefix, "gradient"))
-            tagsToStrip.addAll(listOf(StandardTags.rainbow(), StandardTags.transition(), StandardTags.pride()))
 
         if (!target.hasPermission(permissionPrefix, "color"))
             tagsToStrip += StandardTags.color()
@@ -147,30 +153,7 @@ object Permissions {
                 tagsToStrip += StandardTags.reset()
         }
 
-        val tagPermission = "$permissionPrefix.tag"
-        if (strict) {
-            for (risky in RISKY_TAGS)
-                if (!target.holdsExactly(*risky.first.map { "$tagPermission.$it" }.toTypedArray())) tagsToStrip.addAll(risky.second)
-        } else if (!target.hasPermission(tagPermission, "*")) {
-            if (!target.hasPermission(tagPermission, "click"))
-                tagsToStrip += StandardTags.clickEvent()
-            if (!target.hasPermission(tagPermission, "head"))
-                tagsToStrip += StandardTags.sequentialHead()
-            if (!target.hasPermission(tagPermission, "hover"))
-                tagsToStrip += StandardTags.hoverEvent()
-            if (!target.hasPermission(tagPermission, "insert"))
-                tagsToStrip += StandardTags.insertion()
-            if (!target.hasPermission(tagPermission, "key"))
-                tagsToStrip += StandardTags.keybind()
-            if (!target.hasPermission(tagPermission, "score"))
-                tagsToStrip += StandardTags.score()
-            if (!target.hasPermission(tagPermission, "sprite"))
-                tagsToStrip += StandardTags.sprite()
-            if (!target.hasAnyPermission(tagPermission, TAG_NBT))
-                tagsToStrip += StandardTags.nbt()
-            if (!target.hasAnyPermission(tagPermission, TAG_SELECTOR))
-                tagsToStrip += StandardTags.selector()
-        }
+        tagsToStrip.addAll(deniedTags(target, permissionPrefix))
         if (tagsToStrip.isEmpty()) return message
         return MiniMessage.builder().tags(TagResolver.resolver(tagsToStrip)).build().stripTags(message)
     }

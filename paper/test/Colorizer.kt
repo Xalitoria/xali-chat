@@ -7,6 +7,7 @@ import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextDecoration
 import org.bukkit.permissions.Permissible
+import org.bukkit.permissions.PermissionAttachmentInfo
 import java.lang.reflect.Proxy
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -15,9 +16,19 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class Colorizer {
-    private fun holding(vararg nodes: String): Permissible = Proxy.newProxyInstance(
-        Permissible::class.java.classLoader, arrayOf(Permissible::class.java),
-    ) { _, method, args -> method.name == "hasPermission" && args[0] in nodes } as Permissible
+    /** A player who is not an operator, with [nodes] set on them (which `hasPermission` and the effective permissions both say). */
+    private fun holding(vararg nodes: String): Permissible {
+        lateinit var self: Permissible
+        self = Proxy.newProxyInstance(Permissible::class.java.classLoader, arrayOf(Permissible::class.java)) { _, method, args ->
+            when (method.name) {
+                "hasPermission" -> args[0] in nodes || nodes.any { it.endsWith(".*") && (args[0] as String).startsWith(it.removeSuffix("*")) }
+                "isOp" -> false
+                "getEffectivePermissions" -> nodes.map { PermissionAttachmentInfo(self, it, null, true) }.toSet()
+                else -> error("unexpected ${method.name}")
+            }
+        } as Permissible
+        return self
+    }
 
     /** Every component in the tree, the root first. */
     private fun Component.flatten(): List<Component> = listOf(this) + children().flatMap { it.flatten() }
@@ -79,9 +90,12 @@ class Colorizer {
     }
 
     @Test
-    fun wildcardAllowsEveryTag() {
-        val component = Colorizer.parse("{0}", "<click:run_command:/say hi>x</click>", holding("xalichat.format.broadcast.tag.*"))
-        assertTrue(component.flatten().any { it.clickEvent() != null })
+    fun aWildcardAllowsNoRiskyTag() {
+        for (node in listOf("xalichat.format.broadcast.tag.*", "xalichat.format.broadcast.*", "xalichat.*", "*")) {
+            val component = Colorizer.parse("{0}", "<click:run_command:/say hi>x</click><font:uniform>y</font>", holding(node))
+            assertEquals("xy", PLAIN.serialize(component), node)
+            assertTrue(component.flatten().none { it.clickEvent() != null || it.style().font() != null }, node)
+        }
     }
 
     @Test

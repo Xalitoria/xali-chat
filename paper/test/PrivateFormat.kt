@@ -11,7 +11,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
-/** What a private message keeps of the formatting its sender typed: [Permissions.FORMAT_MESSAGE] with `strict`. */
+/** What is kept of the formatting a sender typed: private messages ([Permissions.FORMAT_MESSAGE]), and every other prefix by the same rule. */
 class PrivateFormat {
     /**
      * A player as a permissions plugin shows them: [granted] are the nodes set on them (listed as effective permissions),
@@ -34,7 +34,7 @@ class PrivateFormat {
         return self
     }
 
-    private fun strip(sender: Permissible, text: String): String = text.stripColors(sender, Permissions.FORMAT_MESSAGE, strict = true)
+    private fun strip(sender: Permissible, text: String): String = text.stripColors(sender, Permissions.FORMAT_MESSAGE)
 
     private fun plain(text: String): String = Component.empty().append(MINI.deserialize(text)).let(com.xalitoria.util.message.PLAIN::serialize)
 
@@ -97,9 +97,12 @@ class PrivateFormat {
     }
 
     @Test
-    fun theLooserRuleOfOtherPrefixesIsUnchanged() {
-        // Public chat and the rest still accept the wildcard, as before.
-        val wild = player(listOf("xalichat.format.global.tag.*"))
-        assertTrue("<click:run_command:/say hi>x</click>".stripColors(wild).contains("<click"))
+    fun everyPrefixHasTheSameRule() {
+        for (prefix in listOf(Permissions.FORMAT_GLOBAL, Permissions.FORMAT_DISCORD, Permissions.FORMAT_SIGN, Permissions.FORMAT_NICKNAME, Permissions.FORMAT_BROADCAST)) {
+            val wild = player(listOf("$prefix.tag.*", "$prefix.*"))
+            assertFalse("<" in "hi <click:run_command:/say hi>x</click> <newline><font:uniform>y</font>".stripColors(wild, prefix), prefix)
+            val exact = player(listOf("$prefix.tag.click"))
+            assertTrue("<click" in "<click:run_command:/say hi>x</click>".stripColors(exact, prefix), prefix)
+        }
     }
 }
