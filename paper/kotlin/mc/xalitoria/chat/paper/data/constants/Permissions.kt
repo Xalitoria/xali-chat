@@ -64,6 +64,12 @@ object Permissions {
     val TAG_NBT = ["data", "nbt"]
     val TAG_SELECTOR = ["selector", "sel"]
 
+    /**
+     * Whether web addresses typed by [this] under [permissionPrefix] become clickable links (`<prefix>.link`). A separate node
+     * from `<prefix>.tag.click`, which allows typing the tag itself.
+     */
+    fun Permissible.mayLink(permissionPrefix: String = FORMAT_GLOBAL): Boolean = hasPermission(permissionPrefix, "link")
+
     fun String.stripColors(
         target: Permissible,
         permissionPrefix: String = FORMAT_GLOBAL,

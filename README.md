@@ -688,10 +688,18 @@ so in its log and leaves the page off. The servers' own `plan.page` can stay on,
 Each prefix accepts the same sub-nodes: `<prefix>.gradient`, `.color`, `.shadow`, `.decor.<name|*>` and
 `.tag.<name|*>`. Formatting the sender lacks is stripped from the message.
 
+`<prefix>.link` is different: it does not allow a tag, it makes **web addresses typed as plain text clickable**. With
+`xalichat.format.global.link` a player's `https://example.com`, `http://example.com` or `www.example.com` in public chat
+opens that page when clicked (Minecraft asks the viewer first, as it does for any link); without it the address is plain
+text. Only `http`, `https` and a bare `www.` are linked, never another scheme, and the punctuation that ends a sentence
+(`.`, `,`, `!`, a `)` that has no `(` in the address) stays outside the link. Typing the `<click>` tag yourself is allowed
+by `.tag.click` and has nothing to do with this node. A part of the message that already has a click event is not linked
+again, so a format that makes the whole line clickable shows no links in it. Granted to nobody by default.
+
 | Prefix | Applies to |
 |---|---|
 | `xalichat.format.global` | Public chat (default prefix). |
-| `xalichat.format.discord` | Messages coming from Discord. |
+| `xalichat.format.discord` | Messages coming from Discord (the linked player's permissions; `.link` applies to addresses in them). |
 | `xalichat.format.broadcast` | `/xbroadcast` and `/xgbroadcast`. |
 | `xalichat.format.nickname` | The player's own nickname. |
 | `xalichat.format.nickname.others` | Nicknames set on others. |
@@ -915,6 +923,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/common` `Actions` | The `actions` tree: reading and writing it through the file and the wire, the old `messages` and `commands` format, the errors for a bad action, delays and conditions. |
 | `chat/common` `AnnouncementSync` | The sync between several participants, including skewed clocks. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `Colorizer` | Formatting permissions: what is stripped and what stays. |
+| `chat/paper` `Links` | The `<prefix>.link` rule: which addresses become `open_url` links (`http`, `https`, `www.`), what is left out of them (ending punctuation, an unmatched `)`), other schemes ignored, and a component that already has a click event left alone. |
 | `chat/paper` `PlanExtension` | Plan's own validation of the extension's annotations, parameters and return types. |
 | `chat/common` `LogPings` | Log pings: one a window however many writes, none to the sender itself, and a plain count without Redis. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `RemoteDatabase` | The schema setup and the log page's queries (newest-first search, an escaped `LIKE`, the timeline's grouping) on a real MariaDB and MySQL server, each with its own driver. Needs both: skipped unless `XALI_MARIADB_TEST` and `XALI_MYSQL_TEST` (`host:port`, root, empty `xalichat` database, over TLS) and `XALI_DB_PASSWORD` are set. |

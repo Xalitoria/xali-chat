@@ -5,6 +5,7 @@ import io.papermc.paper.event.player.AsyncChatEvent
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
+import mc.xalitoria.chat.paper.data.constants.Permissions.mayLink
 import mc.xalitoria.chat.paper.data.constants.Permissions.stripColors
 import mc.xalitoria.chat.paper.data.db.IgnoreCache
 import mc.xalitoria.chat.paper.data.db.SettingCache
@@ -12,6 +13,7 @@ import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.data.log.ChatLogEntry
 import mc.xalitoria.chat.paper.util.CharacterCheck
 import mc.xalitoria.chat.paper.util.checkCharacters
+import mc.xalitoria.chat.paper.util.linkified
 import mc.xalitoria.chat.paper.util.withPlaceholders
 import mc.xalitoria.chat.paper.util.withRelationalPlaceholders
 import mc.xalitoria.chat.paper.util.withoutCharacters
@@ -35,10 +37,12 @@ class ChatEvent(private val plugin: XaliChat) : Listener {
         // Placeholders expand on the template before the message goes in, so typed text is never resolved.
         val template = plugin.config.data.chatFormat.withPlaceholders(player)
         val tokens = plugin.interactive.expand(player, rawText)
+        val links = player.mayLink()
         fun render(viewer: CommandSender?) = template
             .withRelationalPlaceholders(viewer, player)
             .formatArgs(player.name, rawText.stripColors(player))
             .toComponent()
+            .let { if (links) it.linkified() else it }
             .let { with(plugin.interactive) { it.expandTokens(tokens) } }
 
         // Only relational placeholders differ per viewer; otherwise one component serves everyone.

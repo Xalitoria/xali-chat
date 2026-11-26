@@ -26,6 +26,7 @@ import mc.xalitoria.chat.paper.modal.ic.ItemDetails.BookSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InteractiveCapture
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
 import mc.xalitoria.chat.paper.util.CHAT_MINI
+import mc.xalitoria.chat.paper.util.linkified
 import net.kyori.adventure.text.Component
 import org.bukkit.permissions.Permissible
 import org.bukkit.permissions.PermissibleBase
@@ -33,6 +34,7 @@ import java.io.ByteArrayInputStream
 import java.util.Collections
 import java.util.IdentityHashMap
 import kotlin.uuid.Uuid
+import mc.xalitoria.chat.paper.data.constants.Permissions.mayLink
 import mc.xalitoria.chat.paper.data.constants.Permissions.stripColors as stripFormat
 
 /**
@@ -216,6 +218,7 @@ class DiscordSRVAddon(
                 // The "&r" makes stripColors always run; it returns early on text without codes, which would skip
                 // permission checks for typed MiniMessage tags.
                 message.mapText { CHAT_MINI.deserialize("&r$it".stripFormat(author, Permissions.FORMAT_DISCORD)) }
+                    .let { if (author.mayLink(Permissions.FORMAT_DISCORD)) it.linkified() else it }
             )
         }
         event.recipients?.removeIf { SettingCache.isEnabled(it.uniqueId(), Setting.MUTE_PLAYERS) }
