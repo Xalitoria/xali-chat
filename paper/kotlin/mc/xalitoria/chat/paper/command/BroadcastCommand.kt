@@ -47,12 +47,11 @@ object BroadcastCommand : XCommand(XaliChat.INSTANCE) {
 
                 val relayed = global && plugin.messenger.send(Message.Broadcast(bypassesMute, GCOMP.serialize(announcement)))
                 // The console gets a line about it, not the message; the text is only in the debug log.
-                if (relayed) plugin.logger.info("${sender.name} sent a broadcast to every server")
-                else {
+                if (!relayed) {
                     if (global) sender warn msg.localOnly
-                    val reached = plugin.announcements.send(bypassesMute, console = false) { listOf(announcement) }
-                    plugin.logger.info("${sender.name} broadcast to $reached player${if (reached == 1) "" else "s"}")
+                    plugin.announcements.send(bypassesMute, console = false) { listOf(announcement) }
                 }
+                plugin.logger.info("Broadcast by ${sender.name}")
                 Command.SINGLE_SUCCESS
             }
         )

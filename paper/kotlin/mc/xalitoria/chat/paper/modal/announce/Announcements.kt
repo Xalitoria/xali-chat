@@ -271,7 +271,7 @@ class Announcements(private val plugin: XaliChat) {
             }
         }
 
-        plugin.logger.info("Announcement $key sent " + if (uuid == null && name == null) "to all players" else "on behalf of ${name ?: uuid}")
+        plugin.logger.info("Announcement $key" + (name ?: uuid)?.let { " for $it" }.orEmpty())
         plugin.scope.launch { play(announcement.actions) }
     }
 

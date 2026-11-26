@@ -19,6 +19,7 @@ import kotlinx.coroutines.launch
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
+import mc.xalitoria.chat.paper.data.constants.Permissions.mayLink
 import mc.xalitoria.chat.paper.data.db.IgnoreCache
 import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.tables.Setting
@@ -141,12 +142,14 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                     return
                 }
                 // Placeholders always describe the *other* party, as seen by the reader.
+                // Whether the addresses in the text are links is the sender's permission, for both of them.
+                val links = sender.mayLink()
                 StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, target.name, message) {
                     it.resolvePlaceholders(target, sender)
-                })
+                }, links)
                 StaffHook.send(target, StaffChannel.SOCIAL_SPY, msg.player.target(sender.name, target.name, message) {
                     it.resolvePlaceholders(sender as? Player, target)
-                })
+                }, links)
                 ReplyTracker.remember(sender, target.name)
                 ReplyTracker.remember(target, sender.name)
                 val priority = SpyPriorities.of(sender, target, SpyPriority.Kind.SOCIAL)
@@ -186,7 +189,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                         when (ack?.status) {
                             Message.WhisperAck.Status.DELIVERED -> {
                                 val name = ack.name ?: proxyName
-                                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, name, message))
+                                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, name, message), sender.mayLink())
                                 ReplyTracker.remember(sender, name)
                                 // The receiver's priority comes back with the answer; the sender's server tells only its own spies, by the higher of the two.
                                 val priority = maxOf(SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL), ack.priority)

@@ -31,7 +31,9 @@ sealed interface Message {
      * ties the [WhisperAck] back to the command that sent it; [bypassIgnore] is the sender's permission to reach
      * players who ignore them, since only the receiving server knows who ignores whom, and [seesVanished] that they
      * may see vanished players, who are otherwise not found. [priority] is the sender's social [com.xalitoria.chat.spy.SpyPriority], which the receiving server
-     * can't work out for a player who is not there, and which decides who of its spies may read the message.
+     * can't work out for a player who is not there, and which decides who of its spies may read the message. [links] is that
+     * the sender may have the web addresses in [text] made clickable (`xalichat.format.global.link`), which the receiving
+     * server can't ask either.
      */
     class Whisper(
         val id: UUID,
@@ -42,10 +44,11 @@ sealed interface Message {
         val priority: Int,
         val to: String,
         val text: String,
+        val links: Boolean = false,
     ) : Message {
         override fun encode() = write("WHISPER") {
             writeUTF(id.toString()); writeUTF(from); writeUTF(fromUuid?.toString().orEmpty())
-            writeBoolean(bypassIgnore); writeBoolean(seesVanished); writeInt(priority); writeUTF(to); write(text.toByteArray())
+            writeBoolean(bypassIgnore); writeBoolean(seesVanished); writeBoolean(links); writeInt(priority); writeUTF(to); write(text.toByteArray())
         }
     }
 
@@ -104,10 +107,15 @@ sealed interface Message {
             when (readUTF()) {
                 "BROADCAST" -> Broadcast(readBoolean(), String(readAllBytes()))
                 "ANNOUNCE" -> Announce(readUTF(), readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString), readUTF().takeIf { it.isNotEmpty() })
-                "WHISPER" -> Whisper(
-                    UUID.fromString(readUTF()), readUTF(), readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString),
-                    readBoolean(), readBoolean(), readInt(), readUTF(), String(readAllBytes()),
-                )
+                "WHISPER" -> {
+                    val id = UUID.fromString(readUTF())
+                    val from = readUTF()
+                    val fromUuid = readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString)
+                    val bypassIgnore = readBoolean()
+                    val seesVanished = readBoolean()
+                    val links = readBoolean()
+                    Whisper(id, from, fromUuid, bypassIgnore, seesVanished, readInt(), readUTF(), String(readAllBytes()), links)
+                }
                 "SPY_PRIORITY" -> PriorityReport(UUID.fromString(readUTF()), readInt(), readInt())
                 "WHISPER_ACK" -> WhisperAck(
                     UUID.fromString(readUTF()), WhisperAck.Status.entries[readByte().toInt()], readUTF().takeIf { it.isNotEmpty() }, readInt(),

@@ -15,6 +15,7 @@ import kotlinx.serialization.Serializable
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
+import mc.xalitoria.chat.paper.data.constants.Permissions.mayLink
 import mc.xalitoria.chat.paper.data.db.IgnoreCache
 import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.tables.Setting
@@ -84,8 +85,8 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
             Protocol.SIGNED -> when (val opened = Protocol.open(secret, frame)) {
                 is Message.Broadcast -> {
                     val component = GCOMP.deserialize(opened.json)
-                    val reached = plugin.announcements.send(opened.bypassMute, console = false) { listOf(component) }
-                    plugin.logger.info("Broadcast from the proxy to $reached player${if (reached == 1) "" else "s"}")
+                    plugin.announcements.send(opened.bypassMute, console = false) { listOf(component) }
+                    plugin.logger.info("Broadcast from the proxy")
                 }
                 is Message.Announce -> plugin.announcements.announce(opened.key, opened.uuid, opened.name, respectServers = true)
                 is Message.Players -> {
@@ -122,7 +123,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
         val player = sender as? Player
         val whisper = Message.Whisper(
             UUID.randomUUID(), sender.name, player?.uniqueId,
-            sender.hasPermission(Permissions.BYP_MSG_IGNORE), VanishAPI.seesVanished(sender), SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL), to, text,
+            sender.hasPermission(Permissions.BYP_MSG_IGNORE), VanishAPI.seesVanished(sender), SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL), to, text, sender.mayLink(),
         )
         val deferred = CompletableDeferred<Message.WhisperAck>()
         pending[whisper.id] = deferred
@@ -153,7 +154,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
             else -> {
                 StaffHook.send(target, StaffChannel.SOCIAL_SPY, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
                     it.resolvePlaceholders(null, target)
-                })
+                }, whisper.links)
                 ReplyTracker.remember(target, whisper.from)
                 val priority = SpyPriorities.of(target, SpyPriority.Kind.SOCIAL)
                 SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text, maxOf(whisper.priority, priority)) { it.uniqueId == target.uniqueId }

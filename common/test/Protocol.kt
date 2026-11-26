@@ -35,6 +35,9 @@ class Protocol {
         val whisper = assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"))))
         assertEquals(listOf(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"), listOf(whisper.id, whisper.from, whisper.fromUuid, whisper.bypassIgnore, whisper.seesVanished, whisper.priority, whisper.to, whisper.text))
         assertNull(assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "CONSOLE", null, false, false, 0, "jeb_", "")))).fromUuid)
+        assertEquals(false, whisper.links, "a whisper carries no link permission unless it is given")
+        val linking = assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, false, true, 70, "jeb_", "hi é", links = true))))
+        assertEquals(listOf(true, false, true, 70, "jeb_", "hi é"), listOf(linking.links, linking.bypassIgnore, linking.seesVanished, linking.priority, linking.to, linking.text))
 
         val report = assertIs<Message.PriorityReport>(receive(Protocol.seal(secret, Message.PriorityReport(uuid, 50, 10))))
         assertEquals(Triple(uuid, 50, 10), Triple(report.uuid, report.command, report.social))

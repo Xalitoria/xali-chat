@@ -332,8 +332,8 @@ class XaliChat(
                 val reached = proxy.allServers.count { deliver(it, message) }
                 when (message) {
                     // Who it came from and how far it went, not the text.
-                    is Broadcast -> logger.info("[Broadcast from {}] relayed to {} of {} servers", origin.serverInfo.name, reached, proxy.allServers.size)
-                    is Announce -> logger.info("[Announcement {} from {}] for {}", message.key, origin.serverInfo.name, message.name ?: message.uuid ?: "everyone")
+                    is Broadcast -> logger.info("Broadcast from {}", origin.serverInfo.name)
+                    is Announce -> logger.info("Announcement {}{}", message.key, (message.name ?: message.uuid)?.let { " for $it" }.orEmpty())
                 }
                 debug("Relayed {} from {} to {} of {} servers", message::class.simpleName, origin.serverInfo.name, reached, proxy.allServers.size)
             }
@@ -373,7 +373,7 @@ class XaliChat(
         whispers[message.id] = origin
         // The id means nothing once the answer is late, and a server that never answers shouldn't pile these up.
         proxy.scheduler.buildTask(plugin, Runnable { whispers.remove(message.id) }).delay(30, TimeUnit.SECONDS).schedule()
-        deliver(server, Whisper(message.id, message.from, message.fromUuid, message.bypassIgnore, message.seesVanished, message.priority, target.username, message.text))
+        deliver(server, Whisper(message.id, message.from, message.fromUuid, message.bypassIgnore, message.seesVanished, message.priority, target.username, message.text, message.links))
     }
 
     /** Takes what Redis holds that is newer than the master file and writes the file; hand-written comments are lost. */

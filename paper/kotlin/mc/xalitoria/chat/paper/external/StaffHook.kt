@@ -5,6 +5,7 @@ import com.xalitoria.color.componentColors
 import com.xalitoria.util.message.INFO_COLOR
 import com.xalitoria.util.message.MINI
 import com.xalitoria.util.message.send
+import mc.xalitoria.chat.paper.util.linkified
 import mc.xalitoria.chat.paper.XaliChat.Companion.INSTANCE
 import net.kyori.adventure.text.Component
 import net.xalitoria.staff.StaffChannel
@@ -26,16 +27,21 @@ object StaffHook {
     private const val COMMAND_SPY_PERM = "xalistaff.channel.command-spy"
     private const val SOCIAL_SPY_PERM = "xalistaff.channel.social-spy"
 
-    /** [message] to [target], in the channel [channel] if [target] has the mod and as a chat message if not. [message] is a language-file text, with its colors. */
-    fun send(target: CommandSender, channel: String, message: String?) {
+    /**
+     * [message] to [target], in the channel [channel] if [target] has the mod and as a chat message if not. [message] is a
+     * language-file text, with its colors. With [links] the web addresses in it are made clickable, either way.
+     */
+    fun send(target: CommandSender, channel: String, message: String?, links: Boolean = false) {
         if (message == null) return
         val player = target as? Player
         val channels = if (player != null) channels() else null
-        if (channels == null || !channels.hasMod(player!!)) {
+        val hasMod = channels != null && channels.hasMod(player!!)
+        if (!hasMod && !links) {
             target send message
             return
         }
-        channels.send(player, channel, message.render())
+        val component = message.render().let { if (links) it.linkified() else it }
+        if (hasMod) channels!!.send(player!!, channel, component) else target.sendMessage(component)
     }
 
     /** [send] with the color of a note, as `info` has. */

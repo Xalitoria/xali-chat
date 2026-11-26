@@ -177,7 +177,7 @@ over at startup and logs which labels it took. `/xsilence` has no `/mute` alias,
 | `/xsocialspy` | `socialspy` | Toggle seeing private messages, those between players of your social [spy priority](#spy-priority) or lower. | `xalichat.admin.spy.social` |
 | `/xnickname <nickname\|reset>` | `nickname`, `nick` | Set or clear the sender's nickname. | `xalichat.command.nickname` |
 | `/xnickname <player\|uuid> <nickname\|reset>` | `nickname`, `nick` | Set or clear another player's nickname, offline players included. | `xalichat.command.nickname.others` |
-| `/xbroadcast <message>` | `broadcast`, `bcast`, `bc` | Announce to every online player on this server. The console gets a line saying who sent it and to how many, not the message. | `xalichat.admin.broadcast` |
+| `/xbroadcast <message>` | `broadcast`, `bcast`, `bc` | Announce to every online player on this server. The console gets `Broadcast by <sender>`, not the message. | `xalichat.admin.broadcast` |
 | `/xgbroadcast <message>` | `gbroadcast`, `gbcast`, `gbc` | The same on every server behind the proxy. | `xalichat.admin.broadcast.global` |
 | `/xannounce <announcement> [player]` | `announce`, `ann` | Play an [announcement](#announcements) on this server, for that player if one is given. | `xalichat.admin.announce` |
 | `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play it on every server its `servers` list names. | `xalichat.admin.announce.global` |
@@ -306,7 +306,7 @@ particular, like a timer does.
 
 | Key | Value | Does |
 |---|---|---|
-| `message` | A line, or a list of lines | Sends chat lines to every online player who has not muted broadcasts, and to the console (unlike broadcasts, whose text the console does not repeat). `""` is a blank line. They accept `&` codes, `&#RRGGBB` and MiniMessage tags (`<gradient:red:blue>`, `<click:open_url:...>`). |
+| `message` | A line, or a list of lines | Sends chat lines to every online player who has not muted broadcasts. The console does not repeat the text: it gets one line when the announcement fires, `Announcement <key>`, with ` for <player>` when it is about one. `""` is a blank line. They accept `&` codes, `&#RRGGBB` and MiniMessage tags (`<gradient:red:blue>`, `<click:open_url:...>`). |
 | `command` | A command | Runs it as the console, a leading `/` is optional. |
 | `delay` | A time | Pauses the rest of the list. Tokens are a number and a unit, added together: `t` ticks, `ms`, `s`, `m`, `h`, `d`. A bare number is seconds, so `1` is a second and `2s 10t` is 2.5 seconds. |
 | `condition` | A test | Runs the actions under `'true'` if it holds and those under `'false'` if it does not. Either can be left out or empty; both can hold more conditions. |
@@ -455,7 +455,7 @@ file named by `forwarding-secret-file` in `velocity.toml`), registers the channe
 - keeps the master `plugins/xalichat/announcements.yml` (with its `announcements.state.json`) and shares it through
   [Redis](#redis) when `redis.enable` is on. A master edited by hand is shared the same way;
 - relays a global broadcast or announcement to every server, the sender included, and logs it to its own console
-  (`[Broadcast from <server>] relayed to <n> of <m> servers`, without the text);
+  (`Broadcast from <server>` or `Announcement <key>`, with ` for <player>` when it is about one, without the text);
 - sends every server the names of everyone on the proxy, for tab completion of `/msg`, whenever someone joins, leaves
   or vanishes (a burst of those sends one list, after `tab-completion.debounce`). With PremiumVanish on the proxy, a
   vanished player is left out for each player who cannot see them, as PremiumVanish decides;
@@ -696,6 +696,12 @@ text. Only `http`, `https` and a bare `www.` are linked, never another scheme, a
 by `.tag.click` and has nothing to do with this node. A part of the message that already has a click event is not linked
 again, so a format that makes the whole line clickable shows no links in it. Granted to nobody by default.
 
+Private messages (`/msg`, `/reply`) use the same node, `xalichat.format.global.link`, **of the sender**: when they hold it the
+addresses in their message are links for the sender's echo and for the receiver, on this server or another (the sender's
+server tells the proxy, which tells the receiving server, since only the sender's server can check their permissions). The
+console's lines and the social spy's copies are plain text. The `WHISPER` message has a new field for this, so update the
+servers and the proxy together.
+
 | Prefix | Applies to |
 |---|---|
 | `xalichat.format.global` | Public chat (default prefix). |
@@ -866,7 +872,7 @@ server thread, so the page reads the database directly.
 
 `/msg` first applies [`characters`](#limiting-characters) to a player's text, then resolves the receiver here (players the sender can see, then the console). Someone on this server is
 messaged at once, the ignore list and any `PrivateMessageGate` are checked, spies are told, and the sender's server logs
-it (when `logging.messages.enable` is on). Someone elsewhere goes as a signed `WHISPER` to the proxy, which finds the
+it (when `logging.messages.enable` is on). Someone elsewhere goes as a signed `WHISPER` (which carries whether the sender may [link](#formatting) addresses) to the proxy, which finds the
 player by name or prefix and hands it to their server; that server checks ignore, gates and vanish, delivers it, and
 answers with a `WHISPER_ACK` the proxy passes back. The sender waits at most five seconds for it. Each server tells its own spies.
 
