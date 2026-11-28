@@ -11,7 +11,7 @@ dependencies {
 
     // Libraries the server downloads when the plugin loads (see loader.json); nothing declared here is shaded.
     api(libs.xalicraft.util)
-    api(libs.bundles.database)
+    api(libs.xalicraft.database)
     api(libs.bundles.exposed)
     api(libs.jedis)
 

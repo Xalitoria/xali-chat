@@ -1,14 +1,11 @@
 import com.xalitoria.chat.logs.LogFilter
 import com.xalitoria.chat.logs.LogKind
 import com.xalitoria.chat.logs.LogRepository
+import com.xalitoria.database.Databases
 import com.xalitoria.util.config.DatabaseConfig
-import com.xalitoria.util.config.DatabaseType
-import com.zaxxer.hikari.HikariConfig
-import com.zaxxer.hikari.HikariDataSource
 import kotlinx.coroutines.runBlocking
 import mc.xalitoria.chat.paper.data.config.MainConfig
 import mc.xalitoria.chat.paper.data.db.DatabaseManager
-import mc.xalitoria.chat.paper.data.db.DatabaseManager.remote
 import mc.xalitoria.chat.paper.data.db.repository.ChatLogRepository
 import mc.xalitoria.chat.paper.data.log.ChatLogEntry
 import java.util.UUID
@@ -25,7 +22,8 @@ class RemoteDatabase {
     private fun check(mariadb: Boolean, variable: String) {
         val [host, port] = System.getenv(variable)?.split(":") ?: return
         val mysql = DatabaseConfig.Mysql(database = "xalichat", host = host, port = port.toInt(), password = System.getenv("XALI_DB_PASSWORD") ?: "", useSsl = true, poolSize = 2)
-        val source = HikariDataSource(HikariConfig().apply { remote(if (mariadb) DatabaseType.MARIADB else DatabaseType.MYSQL, mysql) })
+        val settings = DatabaseConfig(type = if (mariadb) "mariadb" else "mysql", mysql = mysql)
+        val source = Databases.openPool("test-remote", java.io.File(System.getProperty("java.io.tmpdir")), settings)
         try {
             DatabaseManager.attach(source, MainConfig.Database(serverName = "survival"))
             assertTrue(DatabaseManager.serverId > 0)
