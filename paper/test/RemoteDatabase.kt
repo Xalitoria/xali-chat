@@ -1,7 +1,7 @@
 import com.xalitoria.chat.logs.LogFilter
 import com.xalitoria.chat.logs.LogKind
 import com.xalitoria.chat.logs.LogRepository
-import com.xalitoria.database.Databases
+import com.xalitoria.util.database.Databases
 import com.xalitoria.util.config.DatabaseConfig
 import kotlinx.coroutines.runBlocking
 import mc.xalitoria.chat.paper.data.config.MainConfig

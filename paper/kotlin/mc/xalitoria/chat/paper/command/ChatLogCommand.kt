@@ -3,8 +3,8 @@ package mc.xalitoria.chat.paper.command
 import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
-import com.xalitoria.color.applyColors
-import com.xalitoria.color.componentColors
+import com.xalitoria.util.color.applyColors
+import com.xalitoria.util.color.componentColors
 import com.xalitoria.util.bukkit.findKnownPlayer
 import com.xalitoria.util.bukkit.runOwned
 import com.xalitoria.util.message.*

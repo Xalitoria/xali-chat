@@ -1,6 +1,6 @@
 package mc.xalitoria.chat.paper.data.constants
 
-import com.xalitoria.color.*
+import com.xalitoria.util.color.*
 import com.xalitoria.util.bukkit.hasAnyPermission
 import com.xalitoria.util.bukkit.hasPermission
 import net.kyori.adventure.text.format.TextDecoration

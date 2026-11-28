@@ -68,5 +68,5 @@ fun Component.linkified(): Component {
     val own = (this as? TextComponent)?.let { split(it.content()) }
     val rest = children().map { it.linkified() }
     // The parts become children, so the text node keeps its style and hover and they inherit it.
-    return if (own == null) children(rest) else (this as TextComponent).content("").children(own + rest)
+    return if (own == null) children(rest) else this.content("").children(own + rest)
 }

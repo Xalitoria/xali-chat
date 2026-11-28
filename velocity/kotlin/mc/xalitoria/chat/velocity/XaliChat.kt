@@ -375,7 +375,7 @@ class XaliChat(
         val pv = vanish
         val pvInvisible = pv != null && target != null && target.uniqueId in pv.invisible()
         val judged = pvInvisible && viewer != null
-        val hidden = if (judged) !pv!!.canSee(viewer!!, target!!)
+        val hidden = if (judged) !pv.canSee(viewer, target)
         else target != null && target.uniqueId in serverVanished && !message.seesVanished
         if (target == null || server == null || hidden || !participates(origin) || !participates(server)) {
             deliver(origin, WhisperAck(message.id, WhisperAck.Status.NOT_FOUND, null))

@@ -5,8 +5,8 @@ import com.xalitoria.chat.logs.CommandLogTable
 import com.xalitoria.chat.logs.LogStorage
 import com.xalitoria.chat.logs.MessageLogTable
 import com.xalitoria.chat.logs.ServerTable
-import com.xalitoria.database.Databases
-import com.xalitoria.database.inTransaction
+import com.xalitoria.util.database.Databases
+import com.xalitoria.util.database.inTransaction
 import com.xalitoria.util.config.DatabaseConfig
 import com.xalitoria.util.config.databaseType
 import com.zaxxer.hikari.HikariDataSource

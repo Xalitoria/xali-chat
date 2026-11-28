@@ -1,6 +1,6 @@
 package mc.xalitoria.chat.paper.util
 
-import com.xalitoria.color.componentColors
+import com.xalitoria.util.color.componentColors
 import com.xalitoria.util.message.MINI
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import net.kyori.adventure.text.Component

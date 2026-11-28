@@ -15,7 +15,7 @@ import com.discordsrv.api.events.discord.interaction.component.DiscordSelectMenu
 import com.discordsrv.api.events.message.postprocess.discord.DiscordChatMessagePostProcessEvent
 import com.discordsrv.api.events.message.postprocess.game.GameChatMessagePostProcessEvent
 import com.discordsrv.api.events.message.preprocess.game.GameChatMessagePreProcessEvent
-import com.xalitoria.color.stripColors
+import com.xalitoria.util.color.stripColors
 import com.xalitoria.util.message.*
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug

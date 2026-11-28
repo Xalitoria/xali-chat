@@ -1,7 +1,7 @@
 package mc.xalitoria.chat.paper.external
 
-import com.xalitoria.color.applyColors
-import com.xalitoria.color.componentColors
+import com.xalitoria.util.color.applyColors
+import com.xalitoria.util.color.componentColors
 import com.xalitoria.util.message.INFO_COLOR
 import com.xalitoria.util.message.MINI
 import com.xalitoria.util.message.send
@@ -45,7 +45,7 @@ object StaffHook {
         val component = message.render().let { if (links) it.linkified() else it }
         if (hasMod) {
             try {
-                channels!!.send(player!!, channel, component)
+                channels.send(player!!, channel, component)
                 return
             } catch (e: LinkageError) {
                 warnIncompatible(e)
