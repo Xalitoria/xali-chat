@@ -1,17 +1,15 @@
 package mc.xalitoria.chat.paper.concurrent
 
-import com.charleskorn.kaml.Yaml
-import com.charleskorn.kaml.YamlConfiguration
 import com.xalitoria.chat.protocol.Message
 import com.xalitoria.chat.protocol.Protocol
 import com.xalitoria.chat.protocol.Reassembler
 import com.xalitoria.chat.spy.SpyPriority
+import com.xalitoria.util.bukkit.forwardingSecret
 import com.xalitoria.util.bukkit.runTask
 import com.xalitoria.util.message.GCOMP
 import com.xalitoria.util.message.send
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.Serializable
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
@@ -22,19 +20,18 @@ import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.util.PrivateMessageGates
-import net.xalitoria.staff.StaffChannel
 import mc.xalitoria.chat.paper.util.ProxyPlayers
 import mc.xalitoria.chat.paper.util.ReplyTracker
 import mc.xalitoria.chat.paper.util.SpyNotifier
 import mc.xalitoria.chat.paper.util.SpyPriorities
 import mc.xalitoria.chat.paper.util.resolvePlaceholders
+import net.xalitoria.staff.StaffChannel
 import org.bukkit.Bukkit
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.plugin.messaging.PluginMessageListener
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
-import kotlin.io.path.readText
 import kotlin.time.Duration.Companion.milliseconds
 
 class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
@@ -45,23 +42,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
      * reads from its `forwarding-secret-file` in velocity.toml: the one secret the two already share. Empty, so the
      * signed messages stay off, unless Velocity forwarding is enabled. Paper only reads it at startup, so this does too.
      */
-    val secret: String = try {
-        Yaml(configuration = YamlConfiguration(strictMode = false))
-            .decodeFromString(PaperGlobal.serializer(), plugin.server.pluginsFolder.toPath().resolveSibling("config/paper-global.yml").readText())
-            .proxies.velocity.takeIf { it.enabled }?.secret.orEmpty()
-    } catch (e: Exception) {
-        debug("Could not read the Velocity secret from paper-global.yml: {0}", e)
-        ""
-    }
-
-    @Serializable
-    private class PaperGlobal(val proxies: Proxies = Proxies()) {
-        @Serializable
-        class Proxies(val velocity: Velocity = Velocity())
-
-        @Serializable
-        class Velocity(val enabled: Boolean = false, val secret: String = "")
-    }
+    val secret: String = plugin.forwardingSecret { debug("Could not read the Velocity secret from paper-global.yml: {0}", it) }
 
     private val reassembler = Reassembler()
 
