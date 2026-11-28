@@ -29,7 +29,7 @@ paper {
     main = "mc.xalitoria.chat.paper.XaliChat"
     prefix = "XaliChat"
     author = "audizian"
-    website = "https://xalitoria.com"
+    website = "https://github.com/Xalitoria/xali-chat"
     apiVersion = "26.1"
     load = Load.POSTWORLD
     foliaSupported = true
@@ -69,7 +69,7 @@ velocity {
     id = "xalichat"
     main = "mc.xalitoria.chat.velocity.XaliChat"
     author = "audizian"
-    url = "https://xalitoria.com"
+    url = "https://github.com/Xalitoria/xali-chat"
     description = "Relays XaliChat's announcements, global broadcasts and global announcements between servers."
     relocateSources = true
     dependencies {
