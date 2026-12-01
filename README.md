@@ -1026,6 +1026,68 @@ wire format in `protocol`, and in `logs` the log tables, `LogRepository`, the Pl
 (`chat/common/resources/plan`). The proxy's own pieces are in `chat/velocity`. See [Architecture](#architecture) for how
 they interact.
 
+### Live test: private messages across servers
+
+`chat/live` sets up a scratch network (a proxy and two servers, `lobby` and `survival`, Folia with the stand-in below and Paper with the real PremiumVanish, with MariaDB and Redis behind them) and plays nine bots on it to
+check `/msg`, `/reply` and the social spy across servers, with vanished players, PremiumVanish's layered see levels and LuckPerms on every part. Nothing is installed:
+MariaDB and Redis come from the Nix store (`nix build`, using the nixpkgs revision of `~/.config/home-manager`), and everything lives in `$XC_DIR` (`/tmp/xc-live`).
+
+```console
+user $ export JAVA_HOME=<a JDK 25> XC_DIR=/tmp/xc-live
+user $ chat/live/setup.sh                 # builds the jars, nix builds MariaDB and Redis, downloads LuckPerms, writes every config
+user $ chat/live/setup.sh start           # MariaDB 33061, Redis 63791, lobby 25611, survival 25612, proxy 25610
+user $ chat/live/perms.sh                 # the LuckPerms groups, through the proxy's console
+user $ NODE_PATH=<menu/live/bot/node_modules> node chat/live/msg.js       # /msg, /reply, social spy
+user $ NODE_PATH=<menu/live/bot/node_modules> node chat/live/friends.js   # XaliFriends with vanished friends
+user $ NODE_PATH=<menu/live/bot/node_modules> node chat/live/friendmsg.js # XaliFriends' gate on /msg and /reply, cross-server messaging on and off
+user $ NODE_PATH=<menu/live/bot/node_modules> node chat/live/staff.js     # XaliStaff's player picker, focus and tab completion
+user $ chat/live/setup.sh stop
+```
+
+`setup.sh cmd <lobby|survival|proxy|redis|db> ...` sends a console command or runs `redis-cli` and `mariadb`. A bot joins the server a forced host of the proxy names
+(`lobby.test`, `survival.test`). Both servers share the `xalichat` database (their `database.server-name` differs) and LuckPerms' `luckperms` database, and LuckPerms
+tells the others of a change through Redis, which `msg.js` uses to change a see level while everyone is online.
+
+PremiumVanish is a paid plugin, so `pv-stub/` stands in for it: the same `de.myzelyam.api.vanish` API on the servers and the proxy, `pv.use.level<n>` for a vanished player
+and `pv.see.level<n>` for a viewer (`pv.use` and `pv.see` count as level 1), a viewer seeing the player when their level is not lower, the `vanished` metadata,
+`hidePlayer`, and the servers telling the proxy on `premiumvanish:sync`. It is not the real plugin's code, so what it checks is how XaliChat uses the API.
+With the real jar (2.10.3) in `$XC_DIR/real-pv/` before `setup.sh`, that is installed instead: it does not run on Folia (no `folia-supported`), so the two servers are then Paper 26.2
+(downloaded once), PremiumVanish keeps its state in its own `premiumvanish` database in the same MariaDB, which is how the proxy learns who is vanished, and `LayeredSeeAndUsePermissions` is on in the
+servers' and the proxy's configuration. The real plugin reads a player's levels when they join (its configuration: "you have to rejoin for changes to take effect"), so `msg.js` has a player rejoin
+after LuckPerms changes a level; the stand-in follows at once. Both pass all 53 checks. The check covers:
+
+| Case | Expected |
+|---|---|
+| Nobody vanished: same server, across servers, `/reply`, a name given in part | Delivered, with the echo to the sender. |
+| A vanished player of use level 3, written to from the same server and the other | Found only by a see level of 3 or more; levels 0, 1 and 2 get "offline", also with the name given in part. |
+| A vanished player of use level 2 | Found from level 2 (equal) and 3, not from 0 or 1, on the same server and across. |
+| A vanished player writing, and the player who got it replying | The message is delivered; the reply is "offline" for a player who cannot see them. |
+| A see level granted or taken away by LuckPerms | Follows within seconds with the stand-in (the player online), after the player rejoins with the real PremiumVanish; on the proxy (across servers) and on the server (same server). |
+| Social spy, priority 100 on the lobby and 50 on survival | A spy reads a message when its priority is at least the higher of the two players', on the server of each player; nobody reads a message that was not delivered. |
+| The log | Each server logs its own messages in the shared database, with the priority of both players. |
+
+The same network has XaliFriends and XaliStaff on it (the proxy parts too), so the plugins that read the vanish state are tested against the same levels, and against each other:
+
+| Script | Case | Expected |
+|---|---|---|
+| `friends.js` | A vanished friend, in `/friend list` | Offline for a friend of a lower see level (on either server), online for one of an equal or higher level. |
+| `friends.js` | `/friend jump` to a vanished friend | "not online" below the level, sent to the server at or above it. |
+| `friends.js` | A vanished friend leaving, and joining vanished (`pv.joinvanished`) | Only friends who can see them are told; a shown friend is announced to all. |
+| `staff.js` | The player picker, `/xalistaff focus` and its tab completion, for a viewer of each level | A player hidden from the viewer is listed offline (never online, never vanished), cannot be looked at and is not completed; a viewer of a high enough level gets them online and marked vanished. |
+
+`friendmsg.js` checks the gate XaliFriends registers (`PrivateMessageGate`, see [Working with other plugins](#working-with-other-plugins)) with the real `/friend` commands, under every setting of the
+cross-server switch: on; off in survival's `config.yml`, in the lobby's, in both; off in the proxy's; and the proxy listing only the lobby (`cross-server-messages.servers`). Each runs the same senders and receivers (friends only, no one, everyone; a sender
+with `xalichat.bypass.message.ignore`):
+
+| Setting | Same server | Across servers |
+|---|---|---|
+| On | The gate decides: a friend is delivered, a stranger is told "isn't accepting messages from you", bypass skips it, `/reply` goes through it. | The receiver's server asks its own gate, so the same answers (a refusal comes back as the sender's "isn't accepting"); a friendship, an unfriending or a changed setting counts at once, also on the other server. |
+| Off, in any of the ways | The same: the gate still decides. | Nothing crosses, not even a friend's message or one that bypasses the gate; the sender is told the player is offline and never that they are declining (nobody learns who takes messages from whom). |
+
+XaliFriends makes private messages friends-only for a new player, which refuses what `msg.js` sends, so `setup.sh` sets `defaults.private-messages: ENABLED` for it. XaliStaff runs with no password
+(`security.password.required: false`) and every test player is a `helper` (`perms.sh`). XaliCrates (`hide-radius`, which hides players with its own `hidePlayer(plugin, ...)` and so leaves PremiumVanish's alone) and the
+XaliMenu essentials extension (EssentialsX's own vanish) are not part of this network.
+
 ## See also
 
 - [XaliFriends](../friends/README.md) — friend system that limits private messages to friends through the gate API
