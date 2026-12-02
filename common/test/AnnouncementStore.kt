@@ -374,6 +374,43 @@ class AnnouncementStore {
     }
 
     @Test
+    fun writingKeepsWhatTheFileSetAndAddsNoDefaults() {
+        val store = store()
+        save(
+            """
+            "kept":
+              enable: true
+              delay: 0
+              servers: []
+              actions: [{message: "kept"}]
+            "plain":
+              repeat: 60
+              actions: [{message: "plain"}]
+            """.trimIndent(),
+            1_000,
+        )
+        store.scan()
+        // What comes from elsewhere is written with what differs from the defaults, and what an update leaves alone stays as set.
+        store.apply(Entry("new", 2_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["new"])]))))
+        store.apply(Entry("kept", 3_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["edited"])]))))
+        assertTrue(store.write())
+
+        val text = file.readText()
+        fun settings(key: String) = Regex("""(?m)^"$key":\n((?:  .*\n?)*)""").find(text)!!.groupValues[1].lines()
+            .filter { it.startsWith("  ") && !it.startsWith("   ") && !it.startsWith("  -") }.map { it.trim().substringBefore(":") }
+        assertEquals(listOf("enable", "delay", "servers", "actions"), settings("kept"), "what an admin set stays, even at its default")
+        assertEquals(listOf("repeat", "actions"), settings("plain"), "nothing is added to it")
+        assertEquals(listOf("actions"), settings("new"), "a key from elsewhere has no defaults written")
+
+        // Written is read back the same, and written again it stays as it is.
+        val again = store()
+        assertTrue(again.scan().isEmpty())
+        assertEquals(setOf("kept", "plain", "new"), again.announcements.keys)
+        again.write()
+        assertEquals(text, file.readText())
+    }
+
+    @Test
     fun emptyStoreWritesAFileThatScansAsNothing() {
         val store = store()
         assertFalse(store.exists())

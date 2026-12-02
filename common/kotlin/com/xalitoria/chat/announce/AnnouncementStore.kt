@@ -2,7 +2,11 @@ package com.xalitoria.chat.announce
 
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
+import com.charleskorn.kaml.YamlMap
 import com.xalitoria.chat.protocol.Entry
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.EncodeDefault.Mode.NEVER
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
@@ -39,6 +43,20 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
     @Serializable
     private class Stamp(val hash: String? = null, val modified: Long = 0, val pending: Boolean = false, val dropped: Boolean = false)
 
+    /**
+     * What is written for an announcement, with a setting left out (null) unless it differs from its default or was in
+     * the file when it was last read: nothing an admin has set is taken away, and nothing they haven't is added.
+     */
+    @OptIn(ExperimentalSerializationApi::class)
+    @Serializable
+    private class Written(
+        @EncodeDefault(NEVER) val enable: Boolean? = null,
+        @EncodeDefault(NEVER) val delay: Long? = null,
+        @EncodeDefault(NEVER) val repeat: Long? = null,
+        @EncodeDefault(NEVER) val servers: List<String>? = null,
+        @EncodeDefault(NEVER) val actions: List<Action>? = null,
+    )
+
     /** A save or removal made here that is waiting to be sent: [saved] is when, by this machine's clock; [json] is null for a removal. */
     class Pending internal constructor(val key: String, val saved: Long, val json: String?, internal val hash: String?)
 
@@ -48,8 +66,12 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
     /** What travels: no fields left at their defaults, which the receiver fills in again. [json] is the form that is hashed. */
     private val wire = Json { ignoreUnknownKeys = true }
     private val fileSerializer = MapSerializer(String.serializer(), Announcement.serializer())
+    private val writtenSerializer = MapSerializer(String.serializer(), Written.serializer())
     private val stateSerializer = MapSerializer(String.serializer(), Stamp.serializer())
     private val stamps = HashMap<String, Stamp>()
+
+    /** For each key, the settings that were written in the file when it was last read, which [write] keeps even at their defaults. */
+    private val explicit = HashMap<String, Set<String>>()
 
     /** The file's text as of the last time it parsed or was written here; what [backup] keeps. */
     private var lastGood: String? = null
@@ -79,6 +101,8 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
             throw e
         }
         lastGood = text
+        explicit.clear()
+        explicit.putAll(written(text))
         val saved = if (file.exists()) file.getLastModifiedTime().toMillis() else System.currentTimeMillis()
 
         val changes = ArrayList<Entry>()
@@ -113,6 +137,7 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
 
         if (entry.json == null) {
             announcements = announcements - entry.key
+            explicit.remove(entry.key)
             stamps[entry.key] = Stamp(null, entry.modified, dropped = entry.dropped)
         } else {
             val announcement = try {
@@ -145,7 +170,7 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
         file.parent?.createDirectories()
         val seen = lastGood
         if (seen != null && file.exists() && file.readText() != seen) return false
-        val body = if (announcements.isEmpty()) "" else yaml.encodeToString(fileSerializer, announcements)
+        val body = render(announcements)
         val text = HEADER + body
         // Beside the file and then renamed over it, so that nothing reading it ever sees half of it.
         val temporary = file.resolveSibling(file.fileName.toString() + ".tmp")
@@ -162,8 +187,33 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
 
     /** Keeps the last working text as `<file>.bak`, from what is loaded if the file never parsed. */
     private fun backup() {
-        val good = lastGood?.takeIf { it.isNotBlank() && announcements.isNotEmpty() } ?: announcements.takeIf { it.isNotEmpty() }?.let { yaml.encodeToString(fileSerializer, it) } ?: return
+        val good = lastGood?.takeIf { it.isNotBlank() && announcements.isNotEmpty() } ?: announcements.takeIf { it.isNotEmpty() }?.let { render(it) } ?: return
         file.resolveSibling(file.fileName.toString() + ".bak").writeText(good)
+    }
+
+    /** [announcements] as the file holds them: each with the settings that differ from their defaults or that the file already had. */
+    private fun render(announcements: Map<String, Announcement>): String {
+        if (announcements.isEmpty()) return ""
+        val default = Announcement()
+        return yaml.encodeToString(writtenSerializer, announcements.mapValues { entry ->
+            val set = explicit[entry.key].orEmpty()
+            val announcement = entry.value
+            Written(
+                enable = announcement.enable.takeIf { it != default.enable || "enable" in set },
+                delay = announcement.delay.takeIf { it != default.delay || "delay" in set },
+                repeat = announcement.repeat.takeIf { it != default.repeat || "repeat" in set },
+                servers = announcement.servers.takeIf { it.isNotEmpty() || "servers" in set },
+                actions = announcement.actions.takeIf { it.isNotEmpty() || "actions" in set },
+            )
+        })
+    }
+
+    /** The settings each announcement of [text] has written, by key; none for a text that isn't a mapping of mappings. */
+    private fun written(text: String): Map<String, Set<String>> {
+        val root = (if (text.lines().all { it.isBlank() || it.trimStart().startsWith('#') }) null else yaml.parseToYamlNode(text)) as? YamlMap ?: return emptyMap()
+        return root.entries.entries.associate { entry ->
+            entry.key.content to ((entry.value as? YamlMap)?.entries?.keys?.map { it.content }?.toSet() ?: emptySet())
+        }
     }
 
     /** [key] as it is held now, or as the removal that replaced it; null for a key never seen, or dropped because it stopped naming this holder (that is not a removal of the announcement). */

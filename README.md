@@ -292,7 +292,9 @@ empty file at once.
 | `actions` | none | What it does, in order, see [Actions](#actions). |
 
 A file the plugin writes (a Redis update, or a first start) explains these settings once in a comment at its head, not
-above every announcement.
+above every announcement. It writes only the settings that differ from the table's defaults, plus any that were already
+in the file when it was last read: one you wrote, even at its default (`enable: true`, `servers: []`), stays, and
+none is added. A file written by an earlier version has all of them set, so delete the ones you don't want once.
 
 An announcement with a `delay` or `repeat` runs by itself on every server that matches `servers`. One with neither runs
 only from `/xannounce` or `/xgannounce`.
