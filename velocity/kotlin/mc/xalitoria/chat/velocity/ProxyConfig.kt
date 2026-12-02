@@ -105,7 +105,7 @@ data class ProxyConfig(
         private val yaml = Yaml(configuration = YamlConfiguration(strictMode = false, encodeDefaults = true))
 
         /**
-         * Reads [file], then writes it back so a first start has the defaults in it and an older file gains new keys.
+         * Reads [file]; one that is not there is written with the defaults, and one that is there is never written, so what the admin put in it stays.
          * A file that doesn't parse is left as it is, and the defaults are used.
          */
         fun load(file: Path): ProxyConfig {
@@ -114,7 +114,7 @@ data class ProxyConfig(
             } catch (e: Exception) {
                 throw IllegalStateException("config.yml doesn't parse, so the defaults are used", e)
             }
-            file.writeText(yaml.encodeToString(serializer(), config))
+            if (!file.exists()) file.writeText(yaml.encodeToString(serializer(), config))
             return config
         }
     }

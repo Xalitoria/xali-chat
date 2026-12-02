@@ -94,6 +94,10 @@ treat it as optional, see [Working with other plugins](#working-with-other-plugi
 | `plugins/xalichat/config.yml` (proxy) | Settings of the [Velocity relay](#velocity-relay), and of the [log page](#on-a-network-plan-on-the-proxy) there. |
 | `plugins/xalichat/announcements.yml`, `announcements.state.json`, `libraries/` (proxy) | The master announcements with their save times, and the libraries the proxy plugin downloaded. |
 
+A YAML file the plugin writes (the configuration, the language; on the proxy too) is written with its defaults when it is missing and
+**never rewritten after**, so your comments and layout stay. A setting or message that a later version adds takes its default
+until you add it yourself; to get a fresh file with everything in it, rename yours and reload.
+
 `/xalichat reload` reads the configuration, the messages and `announcements.yml` again. On the proxy, `/xalichatv reload`
 reloads the proxy's own plugin and `/xalichatv greload` the proxy and every server, see [Velocity relay](#velocity-relay).
 
@@ -988,6 +992,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `RemoteDatabase` | The schema setup and the log page's queries (newest-first search, an escaped `LIKE`, the timeline's grouping) on a real MariaDB and MySQL server, each with its own driver. Needs both: skipped unless `XALI_MARIADB_TEST` and `XALI_MYSQL_TEST` (`host:port`, root, empty `xalichat` database, over TLS) and `XALI_DB_PASSWORD` are set. |
 | `chat/paper` `LogSearch` | The merged log search, the spy priority limit on commands and private messages and its focus window, the timeline's histogram, the page's search syntax and framed scope, the pings' short answer, and who the log page lets in. It tests code that lives in `chat/common` (`logs`) and runs here because it needs the Paper side's database setup. Uses a temporary SQLite database. |
 | `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the channel and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `social-spy` with `xalichat.messages`), private messages left out by the config, a channel filter asking only the kinds of that channel, what goes to the database against what is checked afterwards, a page asking for the rows before a time, batches read until there are enough matches, and the priority of the staff member asking limiting commands and private messages, each by its own spy (a staff member the servers never vouched for reads priority 0). The database is a stand-in, except in the test that runs on a SQLite database. |
+| `chat/velocity` `ProxyConfigFile` | The proxy's `config.yml` is written when it is missing, and one that is there is never written. |
 | `chat/common` `SpyPriorities` | Spy priority: what the nodes give for each spy (the highest, bad numbers ignored, the wildcards and operators above any number, one spy's nodes not counting for the other) and who may read whom. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): the value of a click event stays as written. |

@@ -238,7 +238,6 @@ class XaliChat : JavaPlugin() {
 
     fun reload() {
         config.load()
-        config.save()
         debugger =
             if (config.data.debug) { message: String, args: Array<out Any?> -> logger.info(message.formatArgs(*args)) }
             else { message: String, args: Array<out Any?> -> }
@@ -247,7 +246,6 @@ class XaliChat : JavaPlugin() {
         // The database is only connected after the first load, so a reload before that is a no-op here.
         if (::logs.isInitialized) applyPacketListeners()
         messageConfig.load()
-        messageConfig.save()
         with(messageConfig.data.staff) { StaffHook.declare(commandSpy, socialSpy) }
         characterRule = CharacterRule(config.data.characters.allow)
         if (!config.data.characters.known) logger.warning("characters.mode '${config.data.characters.mode}' is not one of allow, alert, strip or block; characters are not limited.")
