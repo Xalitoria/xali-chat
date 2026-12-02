@@ -109,6 +109,7 @@ reloads the proxy's own plugin and `/xalichatv greload` the proxy and every serv
 | `cross-server-messages` | `true` | Private messages to and from other servers behind the proxy, see [Velocity relay](#velocity-relay). |
 | `database` | SQLite | `type` (`sqlite`, `mysql` or `mariadb`), `table-prefix` (`xalichat_`; a new prefix means new, empty tables), `server-name`, and the `sqlite` and `mysql` connection settings. Servers that share a database need different `server-name` values. |
 | `redis` | off | Announcement sharing, see [Redis](#redis). |
+| `log-pings` | on | Tells the other servers and the proxy when logs were written, see [Redis](#redis). Needs `redis.enable`. |
 | `nickname` | on | `enable`, `remote` (keep nicknames in the shared database when using XaliChat's own table), `max-length` (16, at most 64), `unique`. When EssentialsX or CMI is enabled, `/nickname` reads and changes that plugin's nickname data instead. |
 | `characters` | `allow` | Limits chat to [basic characters](#limiting-characters): `allow`, `alert`, `strip` or `block`. |
 | `plan` | on | See [Plan](#plan). |
@@ -380,8 +381,11 @@ redis:
   password: ""
   ssl: false
   prefix: xalichat # starts every key and channel; change it to keep two networks apart
-  log-pings: true # tell the others when logs were written, see below
+log-pings: true # tell the others when logs were written, see below
 ```
+
+The `redis` section is the one every Xali plugin that uses Redis has (`RedisConfig` in the `redis` library of [util](../util/README.md#redis-a-connection-that-is-kept-and-values-where-the-newest-save-wins)); `log-pings` is chat's own and sits beside it.
+It used to be inside `redis`: a `redis.log-pings: false` from an older config is no longer read, so move it out.
 
 `/xalichat reload` closes the connection and opens a new one from these settings, so a changed host or password needs no
 restart on a server, and `/xalichatv reload` does the same on the proxy.
@@ -494,7 +498,7 @@ in that server's `config.yml`. A server that is out gets "not found" for players
 vanished player (SuperVanish or PremiumVanish) that the sender cannot see counts as not found, on this server and
 through the proxy.
 
-The first start writes `plugins/xalichat/config.yml` (`debug`, `tab-completion`, `cross-server-messages`, `redis`) and a
+The first start writes `plugins/xalichat/config.yml` (`debug`, `tab-completion`, `cross-server-messages`, `redis`, `log-pings`) and a
 master `announcements.yml` with two switched-off examples, so there is something to edit.
 
 `servers` patterns are matched against the server names in `velocity.toml`, and each server checks them against its own
@@ -684,7 +688,7 @@ database:
 The proxy only reads: it never creates or alters a table (the servers do), so a database user that may `SELECT` on the
 `xalichat_` tables is enough. A server that has written nothing yet is simply missing from the list. Everything else on the
 page, including the right-click jump and the timeline, works as it does on a server. The `redis` section is the servers',
-and with it on and `redis.log-pings` the page stays quiet until a server wrote something.
+and with it on and `log-pings` the page stays quiet until a server wrote something.
 
 The page is registered when Plan's web server is up, and the log shows in XaliChat's card on `/server/<id>/plugins/XaliChat`
 once the servers have registered their XaliChat extension in Plan (they do that themselves).

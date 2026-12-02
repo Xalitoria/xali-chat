@@ -1,17 +1,12 @@
 package com.xalitoria.chat.logs
 
-import com.xalitoria.chat.announce.AnnouncementSync
-import com.xalitoria.chat.announce.RedisSettings
-import redis.clients.jedis.DefaultJedisClientConfig
-import redis.clients.jedis.HostAndPort
-import redis.clients.jedis.Jedis
-import redis.clients.jedis.JedisPubSub
-import redis.clients.jedis.RedisClient
+import com.xalitoria.util.redis.RedisConfig
+import com.xalitoria.util.redis.RedisLink
+import com.xalitoria.util.redis.RedisLog
 import java.util.UUID
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import kotlin.concurrent.thread
 
 /**
  * Tells the other servers and the proxy, through Redis, that logs were written to the shared database, and hears the
@@ -24,32 +19,42 @@ import kotlin.concurrent.thread
  *
  * Connected, [LogChanges.trusted] is true and [changes] is also bumped every [HEARTBEAT_SECONDS], so a ping that got
  * lost makes viewers read the database again soon after instead of never. A Redis that can't be reached is retried until
- * [close], and counts as unconnected meanwhile. Nothing is started when `redis.enable` or `redis.log-pings` is off, and
+ * [close] ([RedisLink]), and counts as unconnected meanwhile. Nothing is started when `redis.enable` or `log-pings` is off, and
  * [written] still counts for this process alone.
  */
 class LogPings(
-    private val settings: RedisSettings,
+    private val settings: RedisConfig,
+    /** Whether the pings are wanted at all: the `log-pings` setting. */
+    private val pings: Boolean,
     /** Names this process in debug output; pings from this process are never taken as news. */
     private val origin: String,
     private val changes: LogChanges,
-    private val log: AnnouncementSync.Log,
+    private val log: RedisLog,
     private val window: Long = 1_000,
 ) : AutoCloseable {
     private val channel = "${settings.prefix}:logs:changed"
-    private val address = HostAndPort(settings.host, settings.port)
     private val id = UUID.randomUUID().toString()
+
+    private val link = RedisLink(settings, listOf(channel), log, "xalichat-log-pings-redis", "log changes are read from the database until it is back", object : RedisLink.Listener {
+        override fun connected() {
+            // Pings from before now were missed, so whatever is shown is worth checking.
+            changes.trusted = true
+            changes.bump()
+        }
+
+        override fun message(channel: String, message: String) {
+            if (message.substringBefore('|') == id) return
+            log.debug("Log ping from ${message.substringAfter('|')}")
+            changes.bump()
+        }
+
+        override fun disconnected() {
+            changes.trusted = false
+        }
+    })
 
     @Volatile
     private var running = true
-
-    @Volatile
-    private var client: RedisClient? = null
-
-    @Volatile
-    private var subscription: JedisPubSub? = null
-
-    @Volatile
-    private var connection: Thread? = null
 
     private val scheduled = AtomicBoolean()
 
@@ -57,12 +62,12 @@ class LogPings(
         Thread(runnable, "xalichat-log-pings").apply { isDaemon = true }
     }
 
-    val active: Boolean get() = settings.enable && settings.logPings
+    val active: Boolean get() = settings.enable && pings
 
     fun start() {
         if (!active) return
-        log.info("Sharing log changes through Redis at ${settings.host}:${settings.port} (channel $channel)")
-        connection = thread(isDaemon = true, name = "xalichat-log-pings-redis") { connectLoop() }
+        log.info("Sharing log changes through Redis at ${settings.address} (channel $channel)")
+        link.start()
         timer.scheduleWithFixedDelay({ if (changes.trusted) changes.bump() }, HEARTBEAT_SECONDS, HEARTBEAT_SECONDS, TimeUnit.SECONDS)
     }
 
@@ -78,7 +83,7 @@ class LogPings(
     }
 
     private fun publish() {
-        val client = client ?: return log.debug("Not connected to Redis, so the log ping is not sent")
+        val client = link.commands ?: return log.debug("Not connected to Redis, so the log ping is not sent")
         try {
             client.publish(channel, "$id|$origin")
         } catch (e: Exception) {
@@ -86,75 +91,11 @@ class LogPings(
         }
     }
 
-    private fun connectLoop() {
-        var wait = 1L
-        var down = false
-        var connected = false
-        while (running) {
-            val config = DefaultJedisClientConfig.builder()
-                .user(settings.username.ifEmpty { null })
-                .password(settings.password.ifEmpty { null })
-                .ssl(settings.ssl)
-                .connectionTimeoutMillis(5_000)
-            val commands = RedisClient.builder().hostAndPort(address).clientConfig(config.socketTimeoutMillis(5_000).build()).build()
-            try {
-                // Subscribing holds its connection, which waits on the channel for as long as it likes.
-                Jedis(address, config.socketTimeoutMillis(0).autoNegotiateProtocol(false).build()).use { subscriber ->
-                    val pubsub = object : JedisPubSub() {
-                        override fun onSubscribe(channel: String, subscribedChannels: Int) {
-                            if (!running) return unsubscribe()
-                            client = commands
-                            wait = 1
-                            down = false
-                            connected = true
-                            // Pings from before now were missed, so whatever is shown is worth checking.
-                            changes.trusted = true
-                            changes.bump()
-                            log.debug("Listening for log pings on $channel")
-                        }
-
-                        override fun onMessage(channel: String, message: String) {
-                            if (!running || message.substringBefore('|') == id) return
-                            log.debug("Log ping from ${message.substringAfter('|')}")
-                            changes.bump()
-                        }
-                    }
-                    if (!running) return
-                    subscription = pubsub
-                    subscriber.subscribe(pubsub, channel)
-                }
-            } catch (e: Exception) {
-                if (running) {
-                    val where = "${settings.host}:${settings.port}"
-                    val why = generateSequence<Throwable>(e) { it.cause }.last().message ?: e.javaClass.simpleName
-                    if (connected) log.warn("Lost the connection to Redis at $where ($why); log changes are read from the database until it is back")
-                    else if (down) log.debug("Redis at $where is still not reachable for log pings ($why); trying again in ${wait}s")
-                    else log.warn("Redis at $where is not reachable for log pings ($why); log changes are read from the database until it is, trying again in ${wait}s")
-                    down = true
-                    connected = false
-                }
-            } finally {
-                changes.trusted = false
-                client = null
-                subscription = null
-                runCatching { commands.close() }
-            }
-            if (!running) return
-            try {
-                Thread.sleep(wait * 1000)
-            } catch (e: InterruptedException) {
-                return
-            }
-            wait = minOf(wait * 2, 30)
-        }
-    }
-
     override fun close() {
         running = false
         changes.trusted = false
         timer.shutdownNow()
-        runCatching { subscription?.unsubscribe() }
-        connection?.interrupt()
+        link.close()
     }
 
     private companion object {

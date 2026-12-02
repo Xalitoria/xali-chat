@@ -3,7 +3,7 @@ package mc.xalitoria.chat.velocity
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlComment
 import com.charleskorn.kaml.YamlConfiguration
-import com.xalitoria.chat.announce.RedisSettings
+import com.xalitoria.util.redis.RedisConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.nio.file.Path
@@ -23,7 +23,10 @@ data class ProxyConfig(
     @YamlComment("/msg and /reply between players on different servers.")
     val crossServerMessages: CrossServerMessages = CrossServerMessages(),
     @YamlComment("Where announcements are shared with the servers. The same host and prefix as theirs. Needs a restart.")
-    val redis: RedisSettings = RedisSettings(),
+    val redis: RedisConfig = RedisConfig(prefix = "xalichat"),
+    @YamlComment("Tells the servers when this proxy's log page has something new to read, and hears the same from them. Needs redis.enable.")
+    @SerialName("log-pings")
+    val logPings: Boolean = true,
     @YamlComment("The chat log page in Plan, when Plan's web server runs on this proxy.")
     val plan: Plan = Plan(),
     @YamlComment("What XaliChat tells XaliStaff's search about the past, when XaliStaff is on this proxy.")

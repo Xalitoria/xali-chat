@@ -10,7 +10,7 @@ plugins {
 dependencies {
     implementation(sibling("common"))
     api(libs.kaml)
-    api(libs.jedis)
+    api(libs.xalicraft.redis)
     api(libs.kotlinx.serialization)
     // For the log page, which reads the servers' logs from their database (see LogDatabase).
     api(libs.kotlinx.coroutines)

@@ -104,7 +104,7 @@ class XaliChat : JavaPlugin() {
             }
         }
         logChanges = LogChanges()
-        val pings = LogPings(config.data.redis, config.data.database.serverName, logChanges, PingLog()).also { it.start(); logPings = it }
+        val pings = LogPings(config.data.redis, config.data.logPings, config.data.database.serverName, logChanges, PingLog()).also { it.start(); logPings = it }
         logs = LogService(this, pings::written)
 
         applyPacketListeners()

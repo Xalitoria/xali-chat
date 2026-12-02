@@ -1,9 +1,9 @@
 package mc.xalitoria.chat.paper.data.config
 
 import com.charleskorn.kaml.YamlComment
-import com.xalitoria.chat.announce.RedisSettings
 import com.xalitoria.util.config.DatabaseConfig
 import com.xalitoria.util.config.DatabaseSettings
+import com.xalitoria.util.redis.RedisConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
@@ -34,7 +34,13 @@ data class MainConfig(
     val crossServerMessages: Boolean = true,
     val database: Database = Database(),
     @YamlComment("Where announcements are shared with the other servers and the proxy. Needs a restart.")
-    val redis: RedisSettings = RedisSettings(),
+    val redis: RedisConfig = RedisConfig(prefix = "xalichat"),
+    @YamlComment(
+        "Tells the other servers and the proxy when chat, commands or messages were written to the database (at most once",
+        "a second), so Plan's log page only reads the database when there is something new. Needs redis.enable.",
+    )
+    @SerialName("log-pings")
+    val logPings: Boolean = true,
     val nickname: Nickname = Nickname(),
     @YamlComment("Limits what players may type in chat to basic characters. Applies on reload.")
     val characters: Characters = Characters(),

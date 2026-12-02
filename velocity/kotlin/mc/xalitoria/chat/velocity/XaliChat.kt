@@ -160,7 +160,7 @@ class XaliChat(
         }
         if (history) registerHistory()
         if (!page) return
-        pings = LogPings(config.redis, "proxy", logChanges, SyncLog()).also { it.start() }
+        pings = LogPings(config.redis, config.logPings, "proxy", logChanges, SyncLog()).also { it.start() }
         if (planHooked) return
         try {
             val version = proxy.pluginManager.fromInstance(plugin).flatMap { it.description.version }.orElse("")

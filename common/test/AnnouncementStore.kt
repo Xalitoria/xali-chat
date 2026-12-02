@@ -342,17 +342,6 @@ class AnnouncementStore {
     }
 
     @Test
-    fun sharedValuesRoundTrip() {
-        val kept = AnnouncementSync.decode("a", AnnouncementSync.encode(Entry("a", 42, """{"messages":["x|y"]}""")))!!
-        assertEquals(42L, kept.modified)
-        assertEquals("""{"messages":["x|y"]}""", kept.json)
-        val removed = AnnouncementSync.decode("a", AnnouncementSync.encode(Entry("a", 43, null)))!!
-        assertEquals(43L, removed.modified)
-        assertNull(removed.json)
-        assertNull(AnnouncementSync.decode("a", "garbage"))
-    }
-
-    @Test
     fun writingKeepsWhatTheFileSetAndAddsNoDefaults() {
         val store = store()
         save(

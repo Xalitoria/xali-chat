@@ -13,7 +13,7 @@ dependencies {
     api(libs.xalicraft.util)
     api(libs.xalicraft.database)
     api(libs.bundles.exposed)
-    api(libs.jedis)
+    api(libs.xalicraft.redis)
 
     compileOnly(libs.paper.api)
     compileOnly(libs.cmi.api)

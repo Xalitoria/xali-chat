@@ -4,7 +4,7 @@ import com.xalitoria.chat.announce.Action
 import com.xalitoria.chat.announce.Announcement
 import com.xalitoria.chat.announce.AnnouncementStore
 import com.xalitoria.chat.announce.AnnouncementSync
-import com.xalitoria.chat.announce.RedisSettings
+import com.xalitoria.util.redis.RedisConfig
 import kotlinx.serialization.builtins.MapSerializer
 import kotlinx.serialization.builtins.serializer
 import redis.clients.jedis.Jedis
@@ -47,7 +47,7 @@ class AnnouncementSync {
         private fun now() = System.currentTimeMillis() + skew
 
         private fun create() = AnnouncementSync(
-            RedisSettings(enable = true, host = address!![0], port = address[1].toInt(), password = password, prefix = prefix),
+            RedisConfig(enable = true, host = address!![0], port = address[1].toInt(), password = password, prefix = prefix),
             store, { server },
             { entries -> synchronized(store) { store.scan(); entries.count { store.apply(it) }; store.write() } },
             quiet, ::now,

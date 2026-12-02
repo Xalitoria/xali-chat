@@ -1,5 +1,5 @@
 import com.xalitoria.chat.announce.AnnouncementSync
-import com.xalitoria.chat.announce.RedisSettings
+import com.xalitoria.util.redis.RedisConfig
 import com.xalitoria.chat.logs.LogChanges
 import com.xalitoria.chat.logs.LogPings
 import java.util.UUID
@@ -20,8 +20,8 @@ class LogPings {
         override fun debug(message: String) {}
     }
 
-    private fun settings(enable: Boolean = true, pings: Boolean = true) =
-        RedisSettings(enable = enable, host = address!![0], port = address[1].toInt(), password = password, prefix = prefix, logPings = pings)
+    private fun settings() =
+        RedisConfig(enable = true, host = address!![0], port = address[1].toInt(), password = password, prefix = prefix)
 
     private fun waitUntil(what: String, condition: () -> Boolean) {
         val end = System.currentTimeMillis() + 5_000
@@ -36,8 +36,8 @@ class LogPings {
         assumeTrue("XALI_REDIS_TEST is not set", address != null)
         val a = LogChanges()
         val b = LogChanges()
-        LogPings(settings(), "a", a, quiet).use { first ->
-            LogPings(settings(), "b", b, quiet).use { second ->
+        LogPings(settings(), true, "a", a, quiet).use { first ->
+            LogPings(settings(), true, "b", b, quiet).use { second ->
                 first.start()
                 second.start()
                 waitUntil("both to connect") { a.trusted && b.trusted }
@@ -63,7 +63,7 @@ class LogPings {
     @Test
     fun withoutRedisAWriteIsOnlyCountedHere() {
         val changes = LogChanges()
-        LogPings(RedisSettings(enable = false), "a", changes, quiet).use { pings ->
+        LogPings(RedisConfig(enable = false), true, "a", changes, quiet).use { pings ->
             pings.start()
             pings.written()
             assertEquals(1, changes.version)
@@ -71,7 +71,7 @@ class LogPings {
             assertFalse(pings.active)
         }
         // Switched off on its own, with Redis on.
-        LogPings(RedisSettings(enable = true, logPings = false), "a", changes, quiet).use { assertFalse(it.active) }
-        assertTrue(LogPings(RedisSettings(enable = true), "a", changes, quiet).use { it.active })
+        LogPings(RedisConfig(enable = true), false, "a", changes, quiet).use { assertFalse(it.active) }
+        assertTrue(LogPings(RedisConfig(enable = true), true, "a", changes, quiet).use { it.active })
     }
 }
