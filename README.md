@@ -145,8 +145,7 @@ A mode that is none of the four is reported on reload and treated as `allow`. Th
 
 An alert names the player and the characters but not the message, as it may be private. What was typed is still written
 to the chat log when a message is refused or stripped. The messages are `commands.characters.blocked`, `stripped`,
-`alert-chat` and `alert-message` in the language file. The older phrase filter (`filter.yml`) is switched off: it is not
-loaded, and no file is created.
+`alert-chat` and `alert-message` in the language file. There is no phrase filter.
 
 ### Formatting syntax
 
@@ -987,9 +986,8 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the channel and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `social-spy` with `xalichat.messages`), private messages left out by the config, a channel filter asking only the kinds of that channel, what goes to the database against what is checked afterwards, a page asking for the rows before a time, batches read until there are enough matches, and the priority of the staff member asking limiting commands and private messages, each by its own spy (a staff member the servers never vouched for reads priority 0). The database is a stand-in, except in the test that runs on a SQLite database. |
 | `chat/common` `SpyPriorities` | Spy priority: what the nodes give for each spy (the highest, bad numbers ignored, the wildcards and operators above any number, one spy's nodes not counting for the other) and who may read whom. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
-| `chat/paper` `Filter`, `FilterPermutations` | Tools for the unfinished phrase filter, which the plugin does not load. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): the value of a click event stays as written. |
-| `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders) and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages. |
+| `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders) and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
 | `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
 

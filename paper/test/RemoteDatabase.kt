@@ -12,6 +12,7 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
 
 /**
  * Sets the schema up on a real MariaDB and a real MySQL server, and runs the log page's queries on it, which a plain SQLite run can't show. Set
@@ -20,7 +21,9 @@ import kotlin.test.assertTrue
  */
 class RemoteDatabase {
     private fun check(mariadb: Boolean, variable: String) {
-        val [host, port] = System.getenv(variable)?.split(":") ?: return
+        val address = System.getenv(variable)
+        assumeTrue("$variable is not set", address != null)
+        val [host, port] = address.split(":")
         val mysql = DatabaseConfig.Mysql(database = "xalichat", host = host, port = port.toInt(), password = System.getenv("XALI_DB_PASSWORD") ?: "", useSsl = true, poolSize = 2)
         val settings = DatabaseConfig(type = if (mariadb) "mariadb" else "mysql", mysql = mysql)
         val source = Databases.openPool("test-remote", java.io.File(System.getProperty("java.io.tmpdir")), settings)

@@ -21,6 +21,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
 
 class InteractiveRenderTest {
     @Test
@@ -147,8 +148,10 @@ class InteractiveRenderTest {
 
     @Test
     fun rendersWithRealClientJarWhenAvailable() {
-        val localJar = Path.of("/home/audi/.gradle/caches/fabric-loom/26.3/minecraft-client.jar")
-        if (!localJar.isRegularFile()) return
+        val path = System.getenv("XALI_CLIENT_JAR")
+        assumeTrue("XALI_CLIENT_JAR is not set", path != null)
+        val localJar = Path.of(path)
+        assumeTrue("$localJar is not a file", localJar.isRegularFile())
 
         MinecraftAssets().use { assets ->
             assets.loadArchives([localJar])

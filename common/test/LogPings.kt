@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
 
 /** Runs against a real Redis named by `XALI_REDIS_TEST` (`host:port`, password in `XALI_REDIS_PASSWORD`); skipped without one. */
 class LogPings {
@@ -32,7 +33,7 @@ class LogPings {
 
     @Test
     fun aBusyServerSendsOnePingAWindowAndNeverHearsItself() {
-        if (address == null) return
+        assumeTrue("XALI_REDIS_TEST is not set", address != null)
         val a = LogChanges()
         val b = LogChanges()
         LogPings(settings(), "a", a, quiet).use { first ->

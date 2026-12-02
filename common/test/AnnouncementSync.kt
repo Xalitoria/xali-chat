@@ -17,6 +17,7 @@ import kotlin.io.path.writeText
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.Assume.assumeTrue
 
 /** Runs against a real Redis named by `XALI_REDIS_TEST` (`host:port`, password in `XALI_REDIS_PASSWORD`); skipped without one. */
 class AnnouncementSync {
@@ -79,7 +80,7 @@ class AnnouncementSync {
 
     @Test
     fun serversAndProxyShareTheNewestSave() {
-        if (address == null) return
+        assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             Holder(null).use { proxy ->
                 proxy.sync.start()
@@ -122,7 +123,7 @@ class AnnouncementSync {
 
     @Test
     fun aWrongClockDoesNotDecideWhoseSaveIsNewest() {
-        if (address == null) return
+        assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             // The second server's clock is an hour behind, so by the time on its file its save is older than the first's.
             Holder("survival-1").use { first ->
@@ -154,7 +155,7 @@ class AnnouncementSync {
 
     @Test
     fun aSaveMadeWhileDisconnectedIsSentOnConnecting() {
-        if (address == null) return
+        assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             Holder("survival-1").use { waiting ->
                 // Saved with no connection, a while ago: nothing to send it to yet.
@@ -182,7 +183,7 @@ class AnnouncementSync {
 
     @Test
     fun anEmptiedRedisIsRefilled() {
-        if (address == null) return
+        assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             Holder("survival-1").use { holder ->
                 holder.sync.start()
@@ -201,7 +202,7 @@ class AnnouncementSync {
 
     @Test
     fun aKeyMadeSpecificToOtherServersReachesTheProxyAndStaysThere() {
-        if (address == null) return
+        assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             Holder(null).use { proxy ->
                 proxy.sync.start()

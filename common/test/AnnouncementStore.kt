@@ -305,7 +305,9 @@ class AnnouncementStore {
 
     @Test
     fun aKeyThatStoppedNamingAServerIsNotARemovalToTheSharedSet() {
-        val skyblock = holder()
+        val directory = createTempDirectory("holder")
+        fun open() = AnnouncementStore(directory.resolve("announcements.yml"), directory.resolve("state.json"))
+        val skyblock = open()
         val everywhere = Entry("a", 1_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["hi"])])))
         skyblock.take(skyblock.relevant("skyblock-2", listOf(everywhere)))
         assertEquals(listOf("a"), skyblock.settledEntries().map { it.key })
@@ -316,6 +318,8 @@ class AnnouncementStore {
         assertTrue(skyblock.announcements.isEmpty())
         assertEquals(emptyList(), skyblock.settledEntries(), "nothing is offered back to the shared set for a key that only left this server")
         assertNull(skyblock.entry("a"))
+        skyblock.write()
+        assertEquals(emptyList(), open().settledEntries(), "a restart does not turn the dropped key into a removal either")
 
         // It is still held back from an older copy, and comes back when a newer one names the server again.
         assertEquals(0, skyblock.relevant("skyblock-2", listOf(everywhere)).count { skyblock.apply(it) })
@@ -326,18 +330,6 @@ class AnnouncementStore {
         // A real deletion is still offered, so that an old copy somewhere can't bring the key back.
         skyblock.take(listOf(Entry("a", 4_000, null)))
         assertEquals(listOf("a"), skyblock.settledEntries().map { it.key })
-    }
-
-    @Test
-    fun droppedKeysSurviveARestart() {
-        val directory = createTempDirectory("holder")
-        fun open() = AnnouncementStore(directory.resolve("announcements.yml"), directory.resolve("state.json"))
-        val skyblock = open()
-        val named = Announcement(actions = [Action.Message(["hi"])])
-        skyblock.take(listOf(Entry("a", 1_000, json.encodeToString(Announcement.serializer(), named))))
-        skyblock.take(skyblock.relevant("skyblock-2", listOf(Entry("a", 2_000, json.encodeToString(Announcement.serializer(), named.copy(servers = ["survival-1"]))))))
-        skyblock.write()
-        assertEquals(emptyList(), open().settledEntries())
     }
 
     @Test
@@ -358,19 +350,6 @@ class AnnouncementStore {
         assertEquals(43L, removed.modified)
         assertNull(removed.json)
         assertNull(AnnouncementSync.decode("a", "garbage"))
-    }
-
-    @Test
-    fun writtenFileExplainsTheSettingsOnceAndNotAboveEveryKey() {
-        val store = store()
-        for (key in listOf("a", "b", "c")) {
-            store.apply(Entry(key, 5_000, json.encodeToString(Announcement.serializer(), Announcement(repeat = 60, actions = [Action.Message(["hi $key"])]))))
-        }
-        store.write()
-        val text = file.readText()
-        assertEquals(emptyList(), text.lines().filter { it.startsWith(" ") && it.trimStart().startsWith("#") }, "no comment is repeated inside an announcement")
-        assertEquals(1, text.lines().count { it.startsWith("# Settings of an announcement") })
-        assertEquals(listOf("a", "b", "c"), store().also { it.scan() }.announcements.keys.toList())
     }
 
     @Test
@@ -408,6 +387,19 @@ class AnnouncementStore {
         assertEquals(setOf("kept", "plain", "new"), again.announcements.keys)
         again.write()
         assertEquals(text, file.readText())
+    }
+
+    @Test
+    fun aFileWrittenFromNothingExplainsTheSettingsOnceAndNotAboveEveryKey() {
+        val store = store()
+        for (key in listOf("a", "b", "c")) {
+            store.apply(Entry(key, 5_000, json.encodeToString(Announcement.serializer(), Announcement(repeat = 60, actions = [Action.Message(["hi $key"])]))))
+        }
+        store.write()
+        val text = file.readText()
+        assertEquals(emptyList(), text.lines().filter { it.startsWith(" ") && it.trimStart().startsWith("#") }, "no comment is repeated inside an announcement")
+        assertEquals(1, text.lines().count { it.startsWith("# Settings of an announcement") })
+        assertEquals(listOf("a", "b", "c"), store().also { it.scan() }.announcements.keys.toList())
     }
 
     @Test
