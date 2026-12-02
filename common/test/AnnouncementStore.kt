@@ -467,6 +467,36 @@ class AnnouncementStore {
     }
 
     @Test
+    fun theBlankLineAboveARemovedAnnouncementStaysBetweenItsNeighbors() {
+        val store = store()
+        save("a:\n  repeat: 1\n\nb:\n  repeat: 2\n# about c\nc:\n  repeat: 3\n", 1_000)
+        store.scan()
+        store.pending().forEach { store.settle(it, 1_000) }
+        assertTrue(store.apply(Entry("b", 2_000, null)))
+        assertTrue(store.write())
+        assertEquals("a:\n  repeat: 1\n\n# about c\nc:\n  repeat: 3\n", file.readText())
+    }
+
+    @Test
+    fun theStateOfAnEarlierVersionKeepsItsTimes() {
+        // 1.4 hashed what an announcement says, not its lines.
+        val said = json.encodeToString(Announcement.serializer(), Announcement(repeat = 60))
+        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(said.toByteArray()).joinToString("") { "%02x".format(it) }
+        state.writeText("""{"same":{"hash":"$hash","modified":500},"edited":{"hash":"$hash","modified":500}}""")
+        save("# a comment\nsame:\n  repeat: 60\nedited:\n  repeat: 90\n", 9_000)
+
+        val store = store()
+        assertEquals(listOf("edited" to 9_000L), store.scan().map { it.key to it.modified })
+        assertEquals(500L, store.entry("same")!!.modified)
+        assertEquals(listOf("edited"), store.pending().map { it.key })
+        assertTrue(store().scan().isEmpty())
+
+        // From here on its lines count.
+        save("# another comment\nsame:\n  repeat: 60\nedited:\n  repeat: 90\n", 10_000)
+        assertEquals(listOf("same" to 10_000L), store().scan().map { it.key to it.modified })
+    }
+
+    @Test
     fun aFileThatNeverParsedIsNotWrittenOver() {
         save("rank-titan: [unclosed\n", 1_000)
         val store = store()

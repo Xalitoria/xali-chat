@@ -102,7 +102,11 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
         loaded.forEach { (key = key, announcement = value) ->
             val source = sources.getValue(key)
             val hash = hash(announcement, source)
-            if (stamps[key]?.hash != hash) {
+            val known = stamps[key]
+            // A stamp of 1.4 told announcements apart by what they say alone. One that still says the same is the same
+            // save: it keeps its time, and its lines are shared from its next save on.
+            if (known != null && known.hash == hash(announcement)) stamps[key] = Stamp(hash, known.modified, known.pending, known.dropped)
+            else if (known?.hash != hash) {
                 stamps[key] = Stamp(hash, saved, pending = true)
                 changes += Entry(key, saved, shared(announcement, source))
             }
@@ -199,14 +203,18 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
         // A text that can't be cut by lines keeps only the comments at its head.
         val layout = Layout.of(before, yaml) ?: Layout([], before.lineSequence().takeWhile { Layout.isEmpty(it) }.joinToString("") { it + "\n" })
         val text = StringBuilder()
-        // Comments set apart from an announcement that is gone stay where it was.
+        // Comments set apart from an announcement that is gone stay where it was; the blank lines above it do when the next
+        // one has nothing of its own to set it apart.
         var left = ""
+        var space = ""
         for (part in layout.parts) {
             val source = sources[part.key]
             if (source != null) {
-                text.append(left).append(part.gap).append(source)
+                text.append((left + part.gap).ifEmpty { space }).append(source)
                 left = ""
+                space = ""
             } else if (part.gap.isNotBlank()) left += part.gap
+            else if (part.gap.isNotEmpty()) space = part.gap
         }
         var tail = layout.tail
         text.append(left)
@@ -313,8 +321,8 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
         }
     }
 
-    private fun hash(announcement: Announcement, source: String): String = MessageDigest.getInstance("SHA-256")
-        .digest((json.encodeToString(Announcement.serializer(), announcement) + "\n" + source).toByteArray())
+    private fun hash(announcement: Announcement, source: String? = null): String = MessageDigest.getInstance("SHA-256")
+        .digest((json.encodeToString(Announcement.serializer(), announcement) + source?.let { "\n$it" }.orEmpty()).toByteArray())
         .joinToString("") { "%02x".format(it) }
 
     private fun saveState() {

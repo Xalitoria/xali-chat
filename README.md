@@ -399,6 +399,9 @@ make sense inside their own file, such as a YAML alias (`*name`) pointing at ano
 one `{...}` mapping, can't be shared as written: the announcement is written out from its settings instead, without
 comments.
 
+Upgrading from 1.4 changes no save times: the comments already in a file are shared from the next save of their
+announcement on.
+
 ### Redis
 
 Add the same section to the `config.yml` of every server and of the proxy plugin (`plugins/xalichat/config.yml`).
