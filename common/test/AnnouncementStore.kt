@@ -361,6 +361,19 @@ class AnnouncementStore {
     }
 
     @Test
+    fun writtenFileExplainsTheSettingsOnceAndNotAboveEveryKey() {
+        val store = store()
+        for (key in listOf("a", "b", "c")) {
+            store.apply(Entry(key, 5_000, json.encodeToString(Announcement.serializer(), Announcement(repeat = 60, actions = [Action.Message(["hi $key"])]))))
+        }
+        store.write()
+        val text = file.readText()
+        assertEquals(emptyList(), text.lines().filter { it.startsWith(" ") && it.trimStart().startsWith("#") }, "no comment is repeated inside an announcement")
+        assertEquals(1, text.lines().count { it.startsWith("# Settings of an announcement") })
+        assertEquals(listOf("a", "b", "c"), store().also { it.scan() }.announcements.keys.toList())
+    }
+
+    @Test
     fun emptyStoreWritesAFileThatScansAsNothing() {
         val store = store()
         assertFalse(store.exists())

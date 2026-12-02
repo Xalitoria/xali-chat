@@ -291,6 +291,9 @@ empty file at once.
 | `servers` | all | The servers that hold and run it, matched against their names in `velocity.toml` with `*` and `?` wildcards (`skyblock-*`). A server's `database.server-name` in `config.yml` must be the same name. Empty means every server. `/xannounce` ignores the list. |
 | `actions` | none | What it does, in order, see [Actions](#actions). |
 
+A file the plugin writes (a Redis update, or a first start) explains these settings once in a comment at its head, not
+above every announcement.
+
 An announcement with a `delay` or `repeat` runs by itself on every server that matches `servers`. One with neither runs
 only from `/xannounce` or `/xgannounce`.
 

@@ -1,38 +1,22 @@
 package com.xalitoria.chat.announce
 
-import com.charleskorn.kaml.YamlComment
 import kotlinx.serialization.EncodeDefault
 import kotlinx.serialization.EncodeDefault.Mode.NEVER
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
-/** One entry of `announcements.yml`; the file maps each announcement's key to this. */
+/**
+ * One entry of `announcements.yml`; the file maps each announcement's key to this. The fields carry no `@YamlComment`:
+ * a comment on a field is written again above every key, so what they mean is said once, in the head of the file
+ * ([AnnouncementStore]'s `HEADER`) and in the README.
+ */
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 data class Announcement(
-    @YamlComment("Set to false to switch it off without deleting it.")
     val enable: Boolean = true,
-    @YamlComment(
-        "Seconds before the first automatic run. With delay and repeat both 0 it only runs from",
-        "/xannounce and /xgannounce.",
-    )
     val delay: Long = 0,
-    @YamlComment("Seconds between automatic runs; 0 runs it once.")
     val repeat: Long = 0,
-    @YamlComment(
-        "Servers that hold and run it: names as the proxy knows them, with * and ? wildcards (skyblock-*).",
-        "Empty means every server. Only the servers listed keep it in their file.",
-    )
     val servers: List<String> = [],
-    @YamlComment(
-        "Run in order. Each action is one of:",
-        "  delay: 2s 10t           pause: seconds, or a number and unit (t ticks, ms, s, m, h, d)",
-        "  command: \"say hi\"       console command",
-        "  message: \"text\"         chat line, or a list of lines; &-codes, &#RRGGBB and MiniMessage work",
-        "  condition: \"%a% == b\"   runs the actions under 'true': or else those under 'false':",
-        "{name}, {uuid}, %player_name% and other PlaceholderAPI placeholders resolve for the player it was run for",
-        "(each viewer for a message when there is none).",
-    )
     val actions: List<Action> = [],
     /** The format before [actions]: still read, as the messages and then the commands; never written. */
     @EncodeDefault(NEVER) val messages: List<String> = [],

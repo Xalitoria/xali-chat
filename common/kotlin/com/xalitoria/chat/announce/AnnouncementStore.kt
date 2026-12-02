@@ -235,6 +235,21 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
         const val HEADER = """# Announcements: each key below is one announcement. With redis on, saved changes are shared with the other servers and
 # the proxy, and each server keeps the keys that name it in `servers`. An empty file has none yet.
 #
+# Settings of an announcement (all optional):
+#   enable: true      false switches it off without deleting it
+#   delay: 300        seconds before the first automatic run; with delay and repeat both 0 it only runs from
+#                     /xannounce and /xgannounce
+#   repeat: 1800      seconds between automatic runs; 0 runs it once
+#   servers: []       the servers that hold and run it: names as the proxy knows them, with * and ? wildcards
+#                     (skyblock-*); empty means every server, and only the servers listed keep it in their file
+#   actions: []       run in order, each one of:
+#     delay: 2s 10t           pause: seconds, or a number and unit (t ticks, ms, s, m, h, d)
+#     command: "say hi"       console command
+#     message: "text"         chat line, or a list of lines; &-codes, &#RRGGBB and MiniMessage work
+#     condition: "%a% == b"   runs the actions under 'true': or else those under 'false':
+#   {name}, {uuid}, %player_name% and other PlaceholderAPI placeholders resolve for the player it was run for
+#   (each viewer for a message when there is none).
+#
 # "example":
 #   enable: true
 #   delay: 300
