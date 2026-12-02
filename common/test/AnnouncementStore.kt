@@ -304,6 +304,43 @@ class AnnouncementStore {
     }
 
     @Test
+    fun aKeyThatStoppedNamingAServerIsNotARemovalToTheSharedSet() {
+        val skyblock = holder()
+        val everywhere = Entry("a", 1_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["hi"])])))
+        skyblock.take(skyblock.relevant("skyblock-2", listOf(everywhere)))
+        assertEquals(listOf("a"), skyblock.settledEntries().map { it.key })
+
+        // Saved on another server for survival-1 only: here it is dropped, but the announcement lives on.
+        val moved = Entry("a", 2_000, json.encodeToString(Announcement.serializer(), Announcement(servers = ["survival-1"], actions = [Action.Message(["hi"])])))
+        skyblock.take(skyblock.relevant("skyblock-2", listOf(moved)))
+        assertTrue(skyblock.announcements.isEmpty())
+        assertEquals(emptyList(), skyblock.settledEntries(), "nothing is offered back to the shared set for a key that only left this server")
+        assertNull(skyblock.entry("a"))
+
+        // It is still held back from an older copy, and comes back when a newer one names the server again.
+        assertEquals(0, skyblock.relevant("skyblock-2", listOf(everywhere)).count { skyblock.apply(it) })
+        val back = Entry("a", 3_000, json.encodeToString(Announcement.serializer(), Announcement(servers = ["skyblock-*"], actions = [Action.Message(["hi"])])))
+        assertEquals(1, skyblock.relevant("skyblock-2", listOf(back)).count { skyblock.apply(it) })
+        assertEquals(listOf("a"), skyblock.settledEntries().map { it.key })
+
+        // A real deletion is still offered, so that an old copy somewhere can't bring the key back.
+        skyblock.take(listOf(Entry("a", 4_000, null)))
+        assertEquals(listOf("a"), skyblock.settledEntries().map { it.key })
+    }
+
+    @Test
+    fun droppedKeysSurviveARestart() {
+        val directory = createTempDirectory("holder")
+        fun open() = AnnouncementStore(directory.resolve("announcements.yml"), directory.resolve("state.json"))
+        val skyblock = open()
+        val named = Announcement(actions = [Action.Message(["hi"])])
+        skyblock.take(listOf(Entry("a", 1_000, json.encodeToString(Announcement.serializer(), named))))
+        skyblock.take(skyblock.relevant("skyblock-2", listOf(Entry("a", 2_000, json.encodeToString(Announcement.serializer(), named.copy(servers = ["survival-1"]))))))
+        skyblock.write()
+        assertEquals(emptyList(), open().settledEntries())
+    }
+
+    @Test
     fun olderSharedCopyDoesNotReplaceANewerLocalOne() {
         val server = holder()
         server.take(listOf(Entry("a", 5_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["new"])])))))

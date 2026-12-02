@@ -351,7 +351,10 @@ announcement can be edited on any server, or in the master on the proxy, and end
 - **Connecting** (startup, `/xalichat reload` and a reconnect after the connection was lost) reads everything Redis holds and writes what is
   newer into the file; after a startup or a reload that is also what runs, after a reconnect it waits for the next
   reload. It then offers everything in the file, so a Redis that was wiped or down during an edit catches up. A key that
-  was deleted elsewhere, or no longer names this server, is dropped from the file then.
+  was deleted elsewhere, or no longer names this server, is dropped from the file then. Dropping a key that only
+  stopped naming this server is not a deletion: it stays in Redis and in the proxy's master, and is never offered back
+  as a removal. Making an announcement specific to other servers therefore moves it off this server's file and nothing
+  else.
 - A file that fails to parse is logged, the announcements already loaded stay, and nothing is sent. The last working
   version is written beside it as `announcements.yml.bak`.
 
@@ -959,7 +962,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | Test | Covers |
 |---|---|
 | `chat/common` `Protocol` | Frames, signing, chunking and the message encodings (private messages carry the sender's social spy priority, and servers report a player's two). |
-| `chat/common` `AnnouncementStore` | Reading, writing and merging `announcements.yml`. |
+| `chat/common` `AnnouncementStore` | Reading, writing and merging `announcements.yml`, including that a key which stopped naming a server is not offered to Redis as a removal. |
 | `chat/common` `Actions` | The `actions` tree: reading and writing it through the file and the wire, the old `messages` and `commands` format, the errors for a bad action, delays and conditions. |
 | `chat/common` `AnnouncementSync` | The sync between several participants, including skewed clocks. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `Colorizer` | Formatting permissions: what is stripped and what stays. |

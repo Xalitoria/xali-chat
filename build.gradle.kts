@@ -17,7 +17,7 @@ subprojects {
         "velocity" -> "mc.xalitoria.chat.velocity"
         else -> error("No group for $path")
     }
-    version = "1.3.0"
+    version = "1.3.1"
 }
 
 tasks.named("build") {

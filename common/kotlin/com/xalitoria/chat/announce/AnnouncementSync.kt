@@ -268,17 +268,17 @@ class AnnouncementSync(
             return modified
         """
 
-        /** Takes an entry with the time it already has, if that is newer than the copy held. Returns 1 when it was taken. */
+        /**
+         * Takes an entry with the time it already has, if that is newer than the copy held, a removal too: unlike a
+         * save ([ASSIGN]), this is the offer of something already known, so a removal just as old as a copy held
+         * doesn't replace it. Returns 1 when it was taken.
+         */
         private const val RESTORE = """
             local current = redis.call('HGET', KEYS[1], ARGV[1])
             local held = 0
             if current then held = tonumber(string.match(current, '^(%d+)|')) or 0 end
             local modified = tonumber(ARGV[2])
-            if ARGV[3] == '' then
-                if modified < held then return 0 end
-            elseif modified <= held then
-                return 0
-            end
+            if modified <= held then return 0 end
             redis.call('HSET', KEYS[1], ARGV[1], ARGV[2] .. '|' .. ARGV[3])
             redis.call('PUBLISH', KEYS[2], ARGV[1])
             return 1

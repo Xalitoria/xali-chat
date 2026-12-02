@@ -6,8 +6,12 @@ import java.io.DataInputStream
 import java.io.DataOutputStream
 import java.util.UUID
 
-/** One announcement as it is shared: [key], when it was last saved, and its content as JSON, or null for a removal. */
-class Entry(val key: String, val modified: Long, val json: String?)
+/**
+ * One announcement as it is shared: [key], when it was last saved, and its content as JSON, or null for a removal.
+ * [dropped] marks a removal that only one holder makes, for a key that no longer names it: the announcement still
+ * exists in the shared set, so such an entry is never offered back to it. It is not part of what is shared.
+ */
+class Entry(val key: String, val modified: Long, val json: String?, val dropped: Boolean = false)
 
 /**
  * What the servers and the proxy tell each other. [encode] writes the subchannel as a `writeUTF` string followed by

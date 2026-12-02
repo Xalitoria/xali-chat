@@ -198,4 +198,41 @@ class AnnouncementSync {
             redis().use { redis -> redis.keys("$prefix*").forEach { redis.del(it) } }
         }
     }
+
+    @Test
+    fun aKeyMadeSpecificToOtherServersReachesTheProxyAndStaysThere() {
+        if (address == null) return
+        try {
+            Holder(null).use { proxy ->
+                proxy.sync.start()
+                eventually("proxy connects") { proxy.file.exists() }
+                Holder("survival-1").use { survival ->
+                    survival.sync.start()
+                    eventually("survival connects") { survival.file.exists() }
+                    survival.edit("a", Announcement(actions = [Action.Message(["hi"])]))
+                    eventually("proxy holds it") { proxy.messages("a") == listOf("hi") }
+
+                    // Made specific to other servers, it leaves this one's file but the proxy keeps the data.
+                    survival.edit("a", Announcement(servers = ["skyblock-*"], actions = [Action.Message(["hi"])]))
+                    eventually("proxy holds the servers list") { proxy.store.announcements["a"]?.servers == listOf("skyblock-*") }
+                    eventually("survival lets go of it") { survival.store.announcements.isEmpty() }
+
+                    // A sync, a reload and a reconnect of that server do not turn it into a removal.
+                    survival.sync.sync()
+                    survival.reconnect()
+                    Thread.sleep(500)
+                    redis().use { assertTrue(it.hget("$prefix:announcements", "a")!!.contains("skyblock-*"), "Redis still holds the announcement") }
+                    assertEquals(listOf("skyblock-*"), proxy.store.announcements["a"]?.servers)
+
+                    // And a server it names gets it.
+                    Holder("skyblock-2").use { skyblock ->
+                        skyblock.sync.start()
+                        eventually("skyblock gets it") { skyblock.messages("a") == listOf("hi") }
+                    }
+                }
+            }
+        } finally {
+            redis().use { redis -> redis.keys("$prefix*").forEach { redis.del(it) } }
+        }
+    }
 }

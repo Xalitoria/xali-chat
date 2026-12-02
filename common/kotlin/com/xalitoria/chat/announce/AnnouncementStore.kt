@@ -33,9 +33,11 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
      * [hash] is the content as of [modified]; null marks a removal. A [pending] stamp is a save made here that the
      * shared set hasn't been told about: [modified] is then when the file was saved by this machine's clock, and
      * [settle] replaces it with the time the shared set gave it, so that stamps are only ever compared on one clock.
+     * A [dropped] stamp is a removal this holder made on its own, because the key stopped naming it: the key lives on in
+     * the shared set, so the stamp only keeps an older copy out and is never offered back to it.
      */
     @Serializable
-    private class Stamp(val hash: String? = null, val modified: Long = 0, val pending: Boolean = false)
+    private class Stamp(val hash: String? = null, val modified: Long = 0, val pending: Boolean = false, val dropped: Boolean = false)
 
     /** A save or removal made here that is waiting to be sent: [saved] is when, by this machine's clock; [json] is null for a removal. */
     class Pending internal constructor(val key: String, val saved: Long, val json: String?, internal val hash: String?)
@@ -111,7 +113,7 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
 
         if (entry.json == null) {
             announcements = announcements - entry.key
-            stamps[entry.key] = Stamp(null, entry.modified)
+            stamps[entry.key] = Stamp(null, entry.modified, dropped = entry.dropped)
         } else {
             val announcement = try {
                 wire.decodeFromString(Announcement.serializer(), entry.json).normalized()
@@ -164,10 +166,10 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
         file.resolveSibling(file.fileName.toString() + ".bak").writeText(good)
     }
 
-    /** [key] as it is held now, or as the removal that replaced it; null for a key never seen. */
+    /** [key] as it is held now, or as the removal that replaced it; null for a key never seen, or dropped because it stopped naming this holder (that is not a removal of the announcement). */
     @Synchronized
     fun entry(key: String): Entry? {
-        val stamp = stamps[key] ?: return null
+        val stamp = stamps[key]?.takeUnless { it.dropped } ?: return null
         val announcement = announcements[key] ?: return Entry(key, stamp.modified, null)
         return Entry(key, stamp.modified, wire.encodeToString(Announcement.serializer(), announcement))
     }
@@ -215,7 +217,7 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
         }
         when {
             named -> entry
-            entry.key in announcements && entry.modified >= (held?.modified ?: 0) -> Entry(entry.key, entry.modified, null)
+            entry.key in announcements && entry.modified >= (held?.modified ?: 0) -> Entry(entry.key, entry.modified, null, dropped = true)
             else -> null
         }
     }
