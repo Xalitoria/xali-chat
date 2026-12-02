@@ -12,6 +12,10 @@
 #               condition: a test, with 'true' and 'false' lists of actions run for each outcome (see rank-example)
 #             {name}, {uuid}, %player_name% and other placeholders resolve for the player it is run for:
 #             /xannounce <key> [player]. Without a player, each viewer gets their own in a message.
+#
+# Your comments are kept. Those inside an announcement, or directly above its key, are shared along with it; those set
+# apart from a key by a blank line, like these, stay in this file.
+
 "discord":
   enable: false
   delay: 300

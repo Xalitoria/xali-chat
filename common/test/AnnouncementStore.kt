@@ -65,9 +65,13 @@ class AnnouncementStore {
         assertEquals(listOf("rank-titan" to 1_000L), first.map { it.key to it.modified })
         assertTrue(store.scan().isEmpty(), "nothing changed")
 
-        // Comments and layout are not changes.
-        save("# a comment\n$titan\n", 2_000)
+        // What is set apart from the announcements is the file's own, not a change to one of them.
+        save("# a comment\n\n$titan\n\n# another\n", 2_000)
         assertTrue(store.scan().isEmpty())
+
+        // A comment written on one is.
+        save("# about titan\n$titan\n", 2_500)
+        assertEquals(listOf("rank-titan" to 2_500L), store.scan().map { it.key to it.modified })
 
         save(titan.replace("Titan", "Titan+"), 3_000)
         assertEquals(listOf("rank-titan" to 3_000L), store.scan().map { it.key to it.modified })
@@ -220,7 +224,7 @@ class AnnouncementStore {
         val sender = store()
         save("\"hi\":\n  actions:\n  - message: hello\n", 1_000)
         val entry = sender.scan().single()
-        assertEquals("""{"actions":[{"message":"hello"}]}""", entry.json)
+        assertEquals("""{"actions":[{"message":"hello"}],"yaml":"\"hi\":\n  actions:\n  - message: hello\n"}""", entry.json)
 
         // The receiver fills the defaults back in and sees nothing to report once it has written the file.
         val receiverDir = createTempDirectory("receiver")
@@ -341,41 +345,135 @@ class AnnouncementStore {
         assertEquals(listOf("new"), server.announcements.getValue("a").lines())
     }
 
+    /** The [key] entry a store of its own would send after [text] was saved to it, as of [time]. */
+    private fun sentFrom(text: String, key: String, time: Long): Entry {
+        val directory = createTempDirectory("sender")
+        val file = directory.resolve("announcements.yml")
+        file.writeText(text)
+        val sent = AnnouncementStore(file, directory.resolve("state.json")).scan().single { it.key == key }
+        return Entry(sent.key, time, sent.json)
+    }
+
+    private val commented = """
+        # Our announcements.
+
+        # Shown to everyone.
+        "kept":
+          enable: true # even though that is the default
+          actions:
+          # - message: "last week's"
+          - message: "kept # not a comment"
+
+
+        # Ideas for later.
+
+        "plain":
+          repeat: 60
+          actions: [{message: "plain"}]
+
+        # The end.
+
+    """.trimIndent()
+
     @Test
-    fun writingKeepsWhatTheFileSetAndAddsNoDefaults() {
+    fun writingKeepsTheFileAsItWasButForWhatChanged() {
         val store = store()
-        save(
-            """
-            "kept":
-              enable: true
-              delay: 0
-              servers: []
-              actions: [{message: "kept"}]
-            "plain":
-              repeat: 60
-              actions: [{message: "plain"}]
-            """.trimIndent(),
-            1_000,
-        )
+        save(commented, 1_000)
         store.scan()
-        // What comes from elsewhere is written with what differs from the defaults, and what an update leaves alone stays as set.
-        store.apply(Entry("new", 2_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["new"])]))))
-        store.apply(Entry("kept", 3_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["edited"])]))))
+        store.pending().forEach { store.settle(it, 1_000) }
+
         assertTrue(store.write())
+        assertEquals(commented, file.readText(), "with nothing changed, nothing is touched")
 
+        assertTrue(store.apply(sentFrom("# From the lobby.\n\"plain\":\n  repeat: 90 # slower\n  actions:\n  - message: plain\n", "plain", 2_000)))
+        assertTrue(store.apply(sentFrom("# Brand new.\n\"new\":\n  actions:\n  - message: new # hello\n", "new", 2_000)))
+        assertTrue(store.write())
+        assertEquals(
+            commented.replace("\"plain\":\n  repeat: 60\n  actions: [{message: \"plain\"}]\n", "# From the lobby.\n\"plain\":\n  repeat: 90 # slower\n  actions:\n  - message: plain\n")
+                .replace("  - message: plain\n", "  - message: plain\n\n# Brand new.\n\"new\":\n  actions:\n  - message: new # hello\n"),
+            file.readText(),
+        )
+        assertTrue(store().scan().isEmpty(), "what was written is what the state holds")
+
+        // One that goes takes its own comments with it and leaves the ones set apart from it.
+        assertTrue(store.apply(Entry("plain", 3_000, null)))
+        assertTrue(store.write())
         val text = file.readText()
-        fun settings(key: String) = Regex("""(?m)^"$key":\n((?:  .*\n?)*)""").find(text)!!.groupValues[1].lines()
-            .filter { it.startsWith("  ") && !it.startsWith("   ") && !it.startsWith("  -") }.map { it.trim().substringBefore(":") }
-        assertEquals(listOf("enable", "delay", "servers", "actions"), settings("kept"), "what an admin set stays, even at its default")
-        assertEquals(listOf("repeat", "actions"), settings("plain"), "nothing is added to it")
-        assertEquals(listOf("actions"), settings("new"), "a key from elsewhere has no defaults written")
+        assertFalse("From the lobby" in text)
+        for (comment in listOf("# Our announcements.", "# Shown to everyone.", "# Ideas for later.", "# Brand new.", "# The end.")) assertTrue(comment in text, comment)
+        assertTrue(store().scan().isEmpty())
 
-        // Written is read back the same, and written again it stays as it is.
-        val again = store()
-        assertTrue(again.scan().isEmpty())
-        assertEquals(setOf("kept", "plain", "new"), again.announcements.keys)
-        again.write()
-        assertEquals(text, file.readText())
+        assertTrue(store.apply(Entry("kept", 4_000, null)))
+        assertTrue(store.apply(Entry("new", 4_000, null)))
+        assertTrue(store.write())
+        assertTrue("# Our announcements." in file.readText() && "# Ideas for later." in file.readText())
+        assertTrue(store.apply(sentFrom("\"back\":\n  repeat: 5\n", "back", 5_000)))
+        assertTrue(store.write())
+        assertTrue(file.readText().trimEnd().endsWith("\"back\":\n  repeat: 5"), "a new one goes below what is left")
+        assertTrue(store().scan().isEmpty())
+    }
+
+    @Test
+    fun commentsTravelWithTheirAnnouncement() {
+        val master = store()
+        save(commented, 1_000)
+        val sent = master.scan()
+        val server = holder()
+        sent.forEach { assertTrue(server.apply(it)) }
+        assertTrue(server.write())
+        assertEquals(listOf("kept", "plain"), server.announcements.keys.toList())
+        assertEquals(emptyList(), server.scan(), "nothing is sent back")
+        val kept = master.entry("kept")!!.json
+        assertEquals(kept, server.entry("kept")!!.json, "and it is passed on as it came")
+        assertTrue("# Shown to everyone." in kept!! && "even though that is the default" in kept && "last week's" in kept)
+        assertFalse("Ideas for later" in sent.joinToString { it.json!! }, "what is set apart stays where it was written")
+    }
+
+    @Test
+    fun anAnnouncementThatLeansOnItsFileOrCannotBeCutOutIsWrittenFromWhatItSays() {
+        for (text in listOf(
+            "# head\n\n{a: {repeat: 5}, b: {repeat: 6}}\n",
+            "  # indented\n  a:\n    repeat: 5 # five\n  b:\n    repeat: 6\n",
+            "a:\r\n  repeat: 5 # five\r\nb:\r\n  repeat: 6\r\n",
+            "---\na:\n  actions:\n  - message: |\n      # part of the text\n      ...\nb:\n  repeat: 6\n",
+            "a:\n  actions:\n  - message: |+\n      kept break\n\nb:\n  repeat: 6\n",
+        )) {
+            val master = holder()
+            val directory = createTempDirectory("odd")
+            val odd = directory.resolve("announcements.yml")
+            odd.writeText(text)
+            val sender = AnnouncementStore(odd, directory.resolve("state.json"))
+            sender.scan().forEach { assertTrue(master.apply(it), text) }
+            assertEquals(sender.announcements, master.announcements, text)
+            assertTrue(master.write())
+            assertEquals(emptyList(), master.scan(), text)
+            sender.pending().forEach { sender.settle(it, 1_000) }
+            assertTrue(sender.apply(sentFrom("c:\n  repeat: 7\n", "c", 2_000)), text)
+            assertTrue(sender.write(), text)
+            assertEquals(emptyList(), sender.scan(), text)
+            assertEquals(setOf("a", "b", "c"), sender.announcements.keys, text)
+        }
+    }
+
+    @Test
+    fun anEntryWithoutItsLinesIsWrittenWithNoDefaults() {
+        val store = store()
+        for (yaml in listOf("", ""","yaml":"\"a\":\n  repeat: 999\n"""", ""","yaml":"[broken"""")) {
+            val time = store.entry("a")?.modified?.plus(1) ?: 1
+            assertTrue(store.apply(Entry("a", time, """{"repeat":60$yaml}""")), "lines that say something else are not taken")
+            assertTrue(store.write())
+            assertTrue(file.readText().endsWith("\n\n\"a\":\n  repeat: 60\n"), file.readText())
+        }
+    }
+
+    @Test
+    fun aFileThatNeverParsedIsNotWrittenOver() {
+        save("rank-titan: [unclosed\n", 1_000)
+        val store = store()
+        assertFailsWith<Exception> { store.scan() }
+        assertTrue(store.apply(sentFrom("a:\n  repeat: 5\n", "a", 2_000)))
+        assertFalse(store.write())
+        assertEquals("rank-titan: [unclosed\n", file.readText())
     }
 
     @Test
@@ -386,7 +484,7 @@ class AnnouncementStore {
         }
         store.write()
         val text = file.readText()
-        assertEquals(emptyList(), text.lines().filter { it.startsWith(" ") && it.trimStart().startsWith("#") }, "no comment is repeated inside an announcement")
+        assertEquals(emptyList(), text.substringAfter("\"a\":").lines().filter { it.trimStart().startsWith("#") }, "no comment is repeated for an announcement")
         assertEquals(1, text.lines().count { it.startsWith("# Settings of an announcement") })
         assertEquals(listOf("a", "b", "c"), store().also { it.scan() }.announcements.keys.toList())
     }

@@ -387,28 +387,30 @@ class XaliChat(
         deliver(server, Whisper(message.id, message.from, message.fromUuid, message.bypassIgnore, message.seesVanished || judged, message.priority, target.username, message.text, message.links))
     }
 
-    /** Takes what Redis holds that is newer than the master file and writes the file; hand-written comments are lost. */
+    /** Takes what Redis holds that is newer than the master file and writes it into the file; see [AnnouncementStore.write]. */
     private fun applyShared(entries: List<Entry>) {
         synchronized(store) {
-            // The file first, so that an edit not picked up yet isn't written over (it goes to Redis as usual).
-            rescan()
+            // The file first, so that an edit not picked up yet isn't written over (it goes to Redis as usual). One that
+            // doesn't parse is left alone and the update dropped, to be read again with the next sync.
+            if (!rescan()) return logger.warn("Dropped an update from Redis: announcements.yml doesn't parse")
             // Anything saved here goes first, so that it isn't compared with what Redis sent on another clock.
             sync?.flush()
             val taken = entries.filter { store.apply(it) }
             if (taken.isEmpty()) return debug("Redis sent {} announcements, none newer than the master file", entries.size)
-            store.write()
             // Always, whatever debug says: this changes the master file.
-            logger.info("Synced announcements.yml from Redis: {}", AnnouncementSync.summarize(taken))
+            if (store.write()) logger.info("Synced announcements.yml from Redis: {}", AnnouncementSync.summarize(taken))
+            else debug("announcements.yml can't be written as it is, so the update from Redis waits")
             refreshPlayers()
         }
     }
 
-    /** Re-reads the master file, returning what changed in it. */
-    private fun rescan(): List<Entry> = try {
+    /** Re-reads the master file; false, with the reason logged, when it doesn't parse. */
+    private fun rescan(): Boolean = try {
         synchronized(store) { store.scan() }
+        true
     } catch (e: Exception) {
         logger.error("The master announcements.yml is not valid YAML, so nothing is synced and it is left as it was; the last working version is in announcements.yml.bak", e)
-        emptyList()
+        false
     }
 
     /** Sends [message] to [target]; false when it can't be signed or nobody is on [target] to carry it. */

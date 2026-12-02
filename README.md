@@ -295,10 +295,10 @@ empty file at once.
 | `servers` | all | The servers that hold and run it, matched against their names in `velocity.toml` with `*` and `?` wildcards (`skyblock-*`). A server's `database.server-name` in `config.yml` must be the same name. Empty means every server. `/xannounce` ignores the list. |
 | `actions` | none | What it does, in order, see [Actions](#actions). |
 
-A file the plugin writes (a Redis update, or a first start) explains these settings once in a comment at its head, not
-above every announcement. It writes only the settings that differ from the table's defaults, plus any that were already
-in the file when it was last read: one you wrote, even at its default (`enable: true`, `servers: []`), stays, and
-none is added. A file written by an earlier version has all of them set, so delete the ones you don't want once.
+A file the plugin creates explains these settings once in a comment at its head. After that the file is yours: an update
+from Redis [changes only the announcements it is about](#comments-and-layout), each written as whoever saved it wrote it,
+so nothing adds settings you left out or takes out ones you set. A file written by an earlier version has every setting
+and a comment above each, which stay until you delete them.
 
 An announcement with a `delay` or `repeat` runs by itself on every server that matches `servers`. One with neither runs
 only from `/xannounce` or `/xgannounce`.
@@ -338,8 +338,8 @@ other invalid YAML.
 
 > [!NOTE]
 > The older format with `messages:` and `commands:` lists is still read: the messages become one `message` action and the
-> commands follow it as `command` actions, a `delay 2s` command becoming a `delay` action. A file is rewritten with
-> `actions` the next time the plugin writes it (a Redis update); until then it is read as written.
+> commands follow it as `command` actions, a `delay 2s` command becoming a `delay` action. The file stays as you wrote
+> it.
 
 ### How announcements are shared
 
@@ -349,8 +349,8 @@ announcement can be edited on any server, or in the master on the proxy, and end
 
 - **Saving the file** offers each key that changed (new, edited or deleted) to Redis, which tells everyone else. Each
   server the key names writes it into its own file. Nothing is reloaded by it: the new announcements run after a
-  `/xalichat reload` there, or a `/xalichatv greload` for every server. Only keys whose content changed count; comments
-  and layout do not. Every update that changes something is logged, with or without `debug`:
+  `/xalichat reload` there, or a `/xalichatv greload` for every server. Only keys whose own lines changed count,
+  [comments and layout](#comments-and-layout) included. Every update that changes something is logged, with or without `debug`:
   `Synced announcements.yml from Redis: updated a, b; removed c; it runs after /xalichat reload here, or /xalichatv greload on every server`,
   and `Sent 1 changed announcement (a) to Redis` for a save made there.
 - **The newest save wins.** Every key carries the time its file was saved, and an older copy never replaces a newer
@@ -364,11 +364,40 @@ announcement can be edited on any server, or in the master on the proxy, and end
   stopped naming this server is not a deletion: it stays in Redis and in the proxy's master, and is never offered back
   as a removal. Making an announcement specific to other servers therefore moves it off this server's file and nothing
   else.
-- A file that fails to parse is logged, the announcements already loaded stay, and nothing is sent. The last working
-  version is written beside it as `announcements.yml.bak`.
+- A file that fails to parse is logged, the announcements already loaded stay, nothing is sent and it is not written:
+  an update from Redis that arrives meanwhile is dropped and read again with the next sync. The last working version is
+  written beside it as `announcements.yml.bak`.
 
-Updates from Redis are written into the file, which drops its comments; a file saved by hand is read as it is. The
-times are kept in `announcements.state.json` beside it (on the proxy too), so a file should not be copied without it.
+The times are kept in `announcements.state.json` beside the file (on the proxy too), so a file should not be copied
+without it.
+
+#### Comments and layout
+
+An announcement is shared the way you wrote it. Which lines are its own decides what travels:
+
+```yaml
+# Lobby announcements.        <- set apart by a blank line: stays in this file
+
+# Remind players to vote.     <- directly above the key: shared with "vote"
+"vote":
+  repeat: 1800                # half an hour: shared
+  actions:
+  # - message: "Old text"     <- inside the announcement: shared
+  - message: "&6Vote for us!"
+```
+
+| In the file | When another holder's save is written into it |
+|---|---|
+| An announcement's own lines: the comments directly above its key, the key and everything under it | Replaced by the lines of the newer save, comments, quoting and order of settings as its writer had them. |
+| Blank lines, and comments set apart from the next key by a blank line, the head of the file and its end included | Kept where they are. They are never shared. |
+| Announcements the update isn't about | Untouched. |
+| A new announcement | Added after the others. |
+| A removed announcement | Its own lines are taken out; the comments set apart from it stay. |
+
+Changing only a comment of an announcement is a save of it like any other, and the newest one wins. Lines that only
+make sense inside their own file, such as a YAML alias (`*name`) pointing at another announcement, or a file written as
+one `{...}` mapping, can't be shared as written: the announcement is written out from its settings instead, without
+comments.
 
 ### Redis
 
@@ -400,7 +429,8 @@ it has saved that Redis has not taken, then reads the whole set and applies the 
 anything it lacks (which refills a Redis that lost its data). With Redis down, announcements keep running from the
 files, saves are kept and go up when it is back, and the connection is retried (1 second, doubling up to 30).
 
-Redis holds the hash `<prefix>:announcements` (a key to `<modified>|<json>`, nothing after the bar for a removal) and
+Redis holds the hash `<prefix>:announcements` (a key to `<modified>|<json>`, nothing after the bar for a removal; the
+json has the settings that differ from their defaults and, under `yaml`, the announcement's own lines) and
 publishes the key to the channel `<prefix>:announcements:changed` whenever a save is taken. Redis decides in a script
 which save of a key is newest, so two saves at once cannot both win.
 
@@ -934,7 +964,8 @@ answers with a `WHISPER_ACK` the proxy passes back. The sender waits at most fiv
 
 ### Following an announcement
 
-`announcements.yml` is the file; `AnnouncementStore` knows when each key last changed (by content, not layout) and keeps
+`announcements.yml` is the file; `Layout` cuts it into each announcement's own lines and what lies between them, and
+`AnnouncementStore` knows when each key last changed (by its content and those lines) and keeps
 removals as stamps so an old copy cannot bring a key back. `AnnouncementSync` offers saved keys to Redis, where a script
 decides which save of a key is newest, and receives the others' changes. What actually runs is a separate in-memory map
 (`running`) that only a start or `/xalichat reload` replaces, so saving and syncing can never change what a timer does
@@ -981,7 +1012,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | Test | Covers |
 |---|---|
 | `chat/common` `Protocol` | Frames, signing, chunking and the message encodings (private messages carry the sender's social spy priority, and servers report a player's two). |
-| `chat/common` `AnnouncementStore` | Reading, writing and merging `announcements.yml`, including that a key which stopped naming a server is not offered to Redis as a removal. |
+| `chat/common` `AnnouncementStore` | Reading, writing and merging `announcements.yml`: comments travel with their announcement and the rest of a file stays, files that can't be cut up or don't parse, and that a key which stopped naming a server is not offered to Redis as a removal. |
 | `chat/common` `Actions` | The `actions` tree: reading and writing it through the file and the wire, the old `messages` and `commands` format, the errors for a bad action, delays and conditions. |
 | `chat/common` `AnnouncementSync` | The sync between several participants, including skewed clocks. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `Colorizer` | Formatting permissions: what is stripped and what stays. |

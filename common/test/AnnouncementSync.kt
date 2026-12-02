@@ -12,6 +12,7 @@ import java.nio.file.attribute.FileTime
 import java.util.UUID
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.exists
+import kotlin.io.path.readText
 import kotlin.io.path.setLastModifiedTime
 import kotlin.io.path.writeText
 import kotlin.test.Test
@@ -55,10 +56,13 @@ class AnnouncementSync {
 
         /** Saves [announcement] under [key] the way an editor would, [ago] milliseconds ago by this clock, and sends it. */
         fun edit(key: String, announcement: Announcement, ago: Long = 0) {
-            val all = store.announcements + (key to announcement)
-            file.writeText(yaml.encodeToString(serializer, all))
-            file.setLastModifiedTime(FileTime.fromMillis(now() - ago))
-            synchronized(store) { store.scan() }
+            // Under the lock the sync writes under, so that the save can't land in the middle of an update.
+            synchronized(store) {
+                val all = store.announcements + (key to announcement)
+                file.writeText(yaml.encodeToString(serializer, all))
+                file.setLastModifiedTime(FileTime.fromMillis(now() - ago))
+                store.scan()
+            }
             sync.flush()
         }
 
@@ -174,6 +178,37 @@ class AnnouncementSync {
                     val stamp = redis().use { it.hget("$prefix:announcements", "offline") }.substringBefore('|').toLong()
                     val ago = System.currentTimeMillis() - stamp
                     assertTrue(ago in 115_000..125_000, "stamped about two minutes ago, was $ago ms")
+                }
+            }
+        } finally {
+            redis().use { redis -> redis.keys("$prefix*").forEach { redis.del(it) } }
+        }
+    }
+
+    @Test
+    fun commentsReachTheOthersAndTheirOwnStay() {
+        assumeTrue("XALI_REDIS_TEST is not set", address != null)
+        try {
+            Holder("survival-1").use { first ->
+                Holder("survival-2").use { second ->
+                    first.sync.start()
+                    second.sync.start()
+                    eventually("both connect") { first.file.exists() && second.file.exists() }
+                    second.file.writeText("# survival-2's own notes\n\n")
+                    synchronized(second.store) { second.store.scan() }
+
+                    fun save(text: String) {
+                        synchronized(first.store) {
+                            first.file.writeText(text)
+                            first.store.scan()
+                        }
+                        first.sync.flush()
+                    }
+                    save("# the daily news\n\"news\":\n  repeat: 60 # a minute\n")
+                    eventually("the comments arrive") { second.file.readText() == "# survival-2's own notes\n\n# the daily news\n\"news\":\n  repeat: 60 # a minute\n" }
+
+                    save("# the hourly news\n\"news\":\n  repeat: 60 # a minute\n")
+                    eventually("a changed comment does too") { second.file.readText() == "# survival-2's own notes\n\n# the hourly news\n\"news\":\n  repeat: 60 # a minute\n" }
                 }
             }
         } finally {
