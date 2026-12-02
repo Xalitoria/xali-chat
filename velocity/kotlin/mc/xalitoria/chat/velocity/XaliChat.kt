@@ -333,15 +333,13 @@ class XaliChat(
         val origin = source.server
         val frame = reassemblers.getOrPut(origin.serverInfo.name) { Reassembler() }.accept(event.data) ?: return
         when (val message = Protocol.open(secret, frame)) {
-            is Broadcast, is Announce -> {
+            is Broadcast -> {
                 val reached = proxy.allServers.count { deliver(it, message) }
-                when (message) {
-                    // Who it came from and how far it went, not the text.
-                    is Broadcast -> logger.info("Broadcast from {}", origin.serverInfo.name)
-                    is Announce -> logger.info("Announcement {}{}", message.key, (message.name ?: message.uuid)?.let { " for $it" }.orEmpty())
-                }
-                debug("Relayed {} from {} to {} of {} servers", message::class.simpleName, origin.serverInfo.name, reached, proxy.allServers.size)
+                // Who it came from and how far it went, not the text.
+                logger.info("Broadcast from {}", origin.serverInfo.name)
+                debug("Relayed Broadcast from {} to {} of {} servers", origin.serverInfo.name, reached, proxy.allServers.size)
             }
+            is Announce -> announce(origin, message)
             is Whisper -> whisper(origin, message)
             is WhisperAck -> whispers.remove(message.id)?.let { deliver(it, message) }
             is PriorityReport -> {
@@ -353,6 +351,8 @@ class XaliChat(
                     if (changed) refreshPlayers()
                 } else logger.warn("Dropped a priority report from {}: the player is not on that server", origin.serverInfo.name)
             }
+            is AnnounceAck -> logger.warn("Dropped an AnnounceAck from {}: only the proxy sends those", origin.serverInfo.name)
+            is AnnouncementKeys -> logger.warn("Dropped an AnnouncementKeys from {}: only the proxy sends those", origin.serverInfo.name)
             is Players -> logger.warn("Dropped a Players from {}: only the proxy sends those", origin.serverInfo.name)
             is ProxyCommand -> logger.warn("Dropped a ProxyCommand from {}: only the proxy sends those", origin.serverInfo.name)
             is Reload -> logger.warn("Dropped a Reload from {}: only the proxy sends those", origin.serverInfo.name)
@@ -399,6 +399,7 @@ class XaliChat(
             store.write()
             // Always, whatever debug says: this changes the master file.
             logger.info("Synced announcements.yml from Redis: {}", AnnouncementSync.summarize(taken))
+            refreshPlayers()
         }
     }
 
@@ -416,6 +417,28 @@ class XaliChat(
         return Protocol.seal(secret, message).map { target.sendPluginMessage(channel, it) }.all { it }
     }
 
+    /**
+     * `/xgannounce`: the master decides, since a server holds only the keys that name it and can't know the rest. A
+     * known, enabled key goes to the servers its `servers` list names (by their names in velocity.toml); a key the
+     * master lacks goes to all of them only if the sender's own file holds it (Redis off, or not shared yet), and
+     * the servers choose then. The sender is told how it went when it asked.
+     */
+    private fun announce(origin: RegisteredServer, message: Announce) {
+        val held = store.announcements[message.key]
+        val status = when {
+            held != null && !held.enable -> AnnounceAck.Status.DISABLED
+            held != null || message.known || message.id == null -> AnnounceAck.Status.PLAYED
+            else -> AnnounceAck.Status.UNKNOWN
+        }
+        if (status == AnnounceAck.Status.PLAYED) {
+            val relay = Announce(message.key, message.uuid, message.name)
+            val reached = proxy.allServers.count { (held == null || serverMatches(held.servers, it.serverInfo.name)) && deliver(it, relay) }
+            logger.info("Announcement {}{}", message.key, (message.name ?: message.uuid)?.let { " for $it" }.orEmpty())
+            debug("Relayed Announce {} from {} to {} of {} servers", message.key, origin.serverInfo.name, reached, proxy.allServers.size)
+        } else debug("Announce {} from {} turned down: {}", message.key, origin.serverInfo.name, status)
+        message.id?.let { deliver(origin, AnnounceAck(it, status)) }
+    }
+
     /** Whether private messages between servers include [server]: switched on, and named by `servers` if that has any. */
     private fun participates(server: RegisteredServer): Boolean =
         config.crossServerMessages.enable && serverMatches(config.crossServerMessages.servers, server.serverInfo.name)
@@ -426,8 +449,7 @@ class XaliChat(
 
     /** Sends every server the player list once nothing has changed for the configured debounce. */
     private fun refreshPlayers() {
-        if (!config.tabCompletion.enable) return
-        val next = proxy.scheduler.buildTask(plugin, Runnable { sendPlayers() })
+        val next = proxy.scheduler.buildTask(plugin, Runnable { if (config.tabCompletion.enable) sendPlayers(); sendKeys() })
             .delay(config.tabCompletion.debounce, TimeUnit.MILLISECONDS).schedule()
         listTask.getAndSet(next)?.cancel()
     }
@@ -463,6 +485,15 @@ class XaliChat(
         debug("Sent {} players ({} vanished) to {} servers", names.size, vanished.size, reached)
     }
 
+    /**
+     * Each server with someone on it gets the keys of the master announcements, for `/xgannounce` to complete: a
+     * server holds only the keys that name it. None while the master isn't shared, since a key only it holds can't be played then.
+     */
+    private fun sendKeys() {
+        val keys = if (sync == null) [] else store.announcements.filterValues { it.enable }.keys.sorted()
+        proxy.allServers.filter { it.playersConnected.isNotEmpty() }.forEach { deliver(it, AnnouncementKeys(keys)) }
+    }
+
     /** Applies edits made to the master file by hand, the same way a server's save is. */
     private fun watch(file: Path) {
         thread(isDaemon = true, name = "xalichat-announcements-watch") {
@@ -475,6 +506,7 @@ class XaliChat(
                     if (!touched) continue
                     Thread.sleep(300) // editors save in several steps
                     synchronized(store) { rescan(); sync?.flush() }
+                    refreshPlayers()
                 }
             }
         }

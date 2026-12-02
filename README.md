@@ -181,7 +181,7 @@ over at startup and logs which labels it took. `/xsilence` has no `/mute` alias,
 | `/xbroadcast <message>` | `broadcast`, `bcast`, `bc` | Announce to every online player on this server. The console gets `Broadcast by <sender>`, not the message. | `xalichat.admin.broadcast` |
 | `/xgbroadcast <message>` | `gbroadcast`, `gbcast`, `gbc` | The same on every server behind the proxy. | `xalichat.admin.broadcast.global` |
 | `/xannounce <announcement> [player]` | `announce`, `ann` | Play an [announcement](#announcements) on this server, for that player if one is given. | `xalichat.admin.announce` |
-| `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play it on every server its `servers` list names. | `xalichat.admin.announce.global` |
+| `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play it on every server its `servers` list names, from any server: a server holds only the announcements that name it, so the proxy's master decides what exists, and the command tells you if it has no such announcement or it is disabled. Tab completion offers the master's keys too. | `xalichat.admin.announce.global` |
 | `/xview <id>` | | Open an item, inventory or ender chest snapshot from chat. Used by the clickable tokens. | none |
 
 The `g` commands (global) travel through the proxy, so they need [Velocity forwarding](#proxy-sync) and a player online
@@ -446,7 +446,9 @@ proxy and the servers speak (the code is in `chat/common`). All integers are big
 | `SIGNED` | `UTF "SIGNED"`, 32-byte HMAC-SHA256 of the rest, then the message | Wraps every message below. The HMAC is computed with the forwarding secret, as UTF-8 bytes. |
 | `CHUNK` | `UTF "CHUNK"`, `UTF id`, `int index`, `int total`, bytes | One slice (at most 30 000 bytes) of a message too big for one plugin message (Bukkit's limit is 32 766). The slices, in index order, are the whole `SIGNED` frame. At most 64 slices; an unfinished transfer is dropped after 30 seconds. |
 | `BROADCAST` | `UTF "BROADCAST"`, `boolean bypassMute`, Adventure JSON of the message | Server to proxy from `/xgbroadcast`; proxy to every server, including the sender. |
-| `ANNOUNCE` | `UTF "ANNOUNCE"`, `UTF key`, `UTF uuid` (empty for no player), `UTF name` (may be empty) | Server to proxy from `/xgannounce`; proxy to every server, including the sender. Servers not in the announcement's `servers` list skip it. |
+| `ANNOUNCE` | `UTF "ANNOUNCE"`, `UTF key`, `UTF uuid` (empty for no player), `UTF name` (may be empty), then `UTF id` (empty if none) and `boolean known` | Server to proxy from `/xgannounce`: `id` ties the answer to the command, and `known` says the sender's own file holds the key (for a proxy without a copy, Redis off). Proxy to the servers the master's `servers` list names, without `id` and `known`. A sender that stops after `name` is an older one that never asks for an answer. |
+| `ANNOUNCE_ACK` | `UTF "ANNOUNCE_ACK"`, `UTF id`, `byte status` (0 played, 1 unknown, 2 disabled) | Proxy to the server that asked. Unknown: the master has no such key and the sender did not hold it. |
+| `ANNOUNCEMENT_KEYS` | `UTF "ANNOUNCEMENT_KEYS"`, `int count`, `UTF key` for each | Proxy to every server with a player, for tab completion of `/xgannounce`. Empty while Redis is off. |
 
 Unsigned or wrongly signed frames are ignored.
 
@@ -458,8 +460,13 @@ file named by `forwarding-secret-file` in `velocity.toml`), registers the channe
 
 - keeps the master `plugins/xalichat/announcements.yml` (with its `announcements.state.json`) and shares it through
   [Redis](#redis) when `redis.enable` is on. A master edited by hand is shared the same way;
-- relays a global broadcast or announcement to every server, the sender included, and logs it to its own console
-  (`Broadcast from <server>` or `Announcement <key>`, with ` for <player>` when it is about one, without the text);
+- relays a global broadcast to every server, the sender included, and logs it to its own console
+  (`Broadcast from <server>`, without the text);
+- plays a global announcement on the servers its `servers` list in the master names, the sender included, and answers
+  the sender: played, no such announcement, or disabled. An announcement the master lacks is relayed to every server
+  only if the sender holds it itself (Redis off); the servers then decide. It logs `Announcement <key>`, with
+  ` for <player>` when it is about one. The master's keys go to the servers for tab completion, after changes and
+  whenever someone joins or leaves;
 - sends every server the names of everyone on the proxy, for tab completion of `/msg`, whenever someone joins, leaves
   or vanishes (a burst of those sends one list, after `tab-completion.debounce`). With PremiumVanish on the proxy, a
   vanished player is left out for each player who cannot see them, as PremiumVanish decides;

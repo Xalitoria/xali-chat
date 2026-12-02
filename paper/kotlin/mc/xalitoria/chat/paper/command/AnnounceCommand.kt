@@ -6,6 +6,7 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.mojang.brigadier.context.CommandContext
 import com.xalitoria.chat.protocol.Message
 import com.xalitoria.util.bukkit.nameOrId
+import com.xalitoria.util.bukkit.runOwned
 import com.xalitoria.util.bukkit.suggestMatching
 import com.xalitoria.util.message.*
 import io.papermc.paper.command.brigadier.CommandSourceStack
@@ -15,12 +16,16 @@ import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.command.argument.KnownPlayerArgument
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.modal.command.XCommand
+import mc.xalitoria.chat.paper.util.ProxyAnnouncements
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import org.bukkit.OfflinePlayer
 
 /**
  * `/xannounce <announcement> [player]` plays an announcement from `announcements.yml` on this server. With a player it
  * is about them (their name and UUID fill `{name}` and `{uuid}`); without, it is about nobody and each viewer of a
- * message gets their own. [GlobalAnnounceCommand] plays it on every server its `servers` list names instead.
+ * message gets their own. [GlobalAnnounceCommand] plays it on every server its `servers` list names instead, from any
+ * server: the proxy's master decides what exists, since this server holds only the announcements that name it.
  */
 object AnnounceCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Plays an announcement from announcements.yml"
@@ -35,7 +40,8 @@ object AnnounceCommand : XCommand(XaliChat.INSTANCE) {
         .executes { ctx -> ctx.source.sender fail msg.usage(label); Command.SINGLE_SUCCESS }
         .then(Commands
             .argument("announcement", StringArgumentType.word())
-            .suggests { _, builder -> builder.suggestMatching(plugin.announcements.announcements.keys) }
+            // A server holds only the announcements that name it; the proxy's master has the rest, which a global one can play.
+            .suggests { _, builder -> builder.suggestMatching(if (global) plugin.announcements.announcements.keys + ProxyAnnouncements.keys else plugin.announcements.announcements.keys) }
             .executes { ctx -> play(ctx, label, global, null) }
             .then(Commands
                 .argument("player", KnownPlayerArgument(plugin.server) { msg.targetInvalid(it) })
@@ -54,22 +60,41 @@ object AnnounceCommand : XCommand(XaliChat.INSTANCE) {
 
         val key = StringArgumentType.getString(ctx, "announcement")
         val announcement = plugin.announcements.announcements[key]
-        if (announcement == null) {
+        if (announcement == null && !global) {
             sender fail msg.unknown(key)
             return Command.SINGLE_SUCCESS
         }
-        if (!announcement.enable) {
+        if (announcement != null && !announcement.enable) {
             sender fail msg.disabled(key)
             return Command.SINGLE_SUCCESS
         }
 
         debug("/{0} by {1}: {2} for {3}", label, sender.name, key, target?.nameOrId ?: "everyone")
-        val relayed = global && plugin.messenger.send(Message.Announce(key, target?.uniqueId, target?.name))
-        if (!relayed) {
-            if (global) sender warn msg.localOnly
+        if (!global) {
             plugin.announcements.announce(key, target?.uniqueId, target?.name, respectServers = false)
+            sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
+            return Command.SINGLE_SUCCESS
         }
-        sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
+
+        // The proxy's master knows every announcement, which this server may not hold (it keeps the ones that name it), so it answers.
+        plugin.scope.launch(Dispatchers.Default) {
+            val outcome = plugin.messenger.announce(key, target?.uniqueId, target?.name, known = announcement != null)
+            sender.runOwned(plugin) {
+                debug("Proxy announce {0}: sent={1} {2}", key, outcome.sent, outcome.ack?.status)
+                when (outcome.ack?.status) {
+                    Message.AnnounceAck.Status.PLAYED -> sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
+                    Message.AnnounceAck.Status.DISABLED -> sender fail msg.disabled(key)
+                    Message.AnnounceAck.Status.UNKNOWN -> sender fail msg.unknown(key)
+                    // Nothing could be sent: this server is all there is, if it holds the announcement.
+                    null -> if (!outcome.sent && announcement != null) {
+                        sender warn msg.localOnly
+                        plugin.announcements.announce(key, target?.uniqueId, target?.name, respectServers = false)
+                        sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
+                    } else if (!outcome.sent) sender fail msg.unknown(key)
+                    else sender warn msg.proxySilent
+                }
+            }
+        }
         return Command.SINGLE_SUCCESS
     }
 

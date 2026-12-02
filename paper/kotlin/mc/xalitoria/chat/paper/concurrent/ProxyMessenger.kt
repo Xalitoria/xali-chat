@@ -20,6 +20,7 @@ import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.util.PrivateMessageGates
+import mc.xalitoria.chat.paper.util.ProxyAnnouncements
 import mc.xalitoria.chat.paper.util.ProxyPlayers
 import mc.xalitoria.chat.paper.util.ReplyTracker
 import mc.xalitoria.chat.paper.util.SpyNotifier
@@ -36,6 +37,10 @@ import kotlin.time.Duration.Companion.milliseconds
 
 class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
     private val pending = ConcurrentHashMap<UUID, CompletableDeferred<Message.WhisperAck>>()
+    private val announcing = ConcurrentHashMap<UUID, CompletableDeferred<Message.AnnounceAck>>()
+
+    /** How a `/xgannounce` went: [sent] says whether it left this server at all, [ack] is the proxy's answer, null when it gave none in time. */
+    class AnnounceOutcome(val sent: Boolean, val ack: Message.AnnounceAck?)
 
     /**
      * Velocity's forwarding secret from Paper's own `config/paper-global.yml` (`proxies.velocity`), which the proxy
@@ -70,6 +75,8 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
                     plugin.logger.info("Broadcast from the proxy")
                 }
                 is Message.Announce -> plugin.announcements.announce(opened.key, opened.uuid, opened.name, respectServers = true)
+                is Message.AnnounceAck -> announcing.remove(opened.id)?.complete(opened)
+                is Message.AnnouncementKeys -> ProxyAnnouncements.update(opened.keys)
                 is Message.Players -> {
                     ProxyPlayers.update(opened)
                     debug("Proxy player list: {0} names, {1} hidden from someone here", opened.names.size, opened.hidden.size)
@@ -118,6 +125,27 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
             pending.remove(whisper.id)
         }
         return ack
+    }
+
+    /**
+     * Asks the proxy to play [key] on every server its `servers` list names, and waits for its answer: played, no such
+     * announcement in its master, or disabled. [known] is whether this server's own file holds the key, which is all the
+     * proxy has to go on when it has no copy of it (Redis off).
+     */
+    suspend fun announce(key: String, uuid: UUID?, name: String?, known: Boolean, timeoutMs: Long = 5000): AnnounceOutcome {
+        val message = Message.Announce(key, uuid, name, UUID.randomUUID(), known)
+        val deferred = CompletableDeferred<Message.AnnounceAck>()
+        announcing[message.id!!] = deferred
+        if (!send(message)) {
+            announcing.remove(message.id)
+            return AnnounceOutcome(false, null)
+        }
+        val ack = withTimeoutOrNull(timeoutMs.milliseconds) { deferred.await() }
+        if (ack == null) {
+            debug("Announce {0} timed out after {1}ms", message.id, timeoutMs)
+            announcing.remove(message.id)
+        }
+        return AnnounceOutcome(true, ack)
     }
 
     /** A private message the proxy found one of this server's players for; says how it went, to be passed back. */

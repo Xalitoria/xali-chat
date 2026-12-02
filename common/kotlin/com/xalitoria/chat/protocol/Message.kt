@@ -25,9 +25,33 @@ sealed interface Message {
         override fun encode() = write("BROADCAST") { writeBoolean(bypassMute); write(json.toByteArray()) }
     }
 
-    /** `ANNOUNCE`: play the announcement [key], for the player [uuid] ([name] when known) or for nobody in particular when null. */
-    class Announce(val key: String, val uuid: UUID?, val name: String?) : Message {
-        override fun encode() = write("ANNOUNCE") { writeUTF(key); writeUTF(uuid?.toString().orEmpty()); writeUTF(name.orEmpty()) }
+    /**
+     * `ANNOUNCE`: play the announcement [key], for the player [uuid] ([name] when known) or for nobody in particular when null.
+     * From a server, [id] ties the proxy's [AnnounceAck] to the command, and [known] says the sender's own file holds
+     * the key, for a proxy that has no copy of it (Redis off): then it relays the message as it always did. A sender
+     * without an [id] is the older kind that never asks for an answer, and counts as knowing the key.
+     */
+    class Announce(val key: String, val uuid: UUID?, val name: String?, val id: UUID? = null, val known: Boolean = false) : Message {
+        override fun encode() = write("ANNOUNCE") {
+            writeUTF(key); writeUTF(uuid?.toString().orEmpty()); writeUTF(name.orEmpty())
+            writeUTF(id?.toString().orEmpty()); writeBoolean(known)
+        }
+    }
+
+    /** `ANNOUNCE_ACK`: how the [Announce] [id] ended, as the proxy's master saw it. */
+    class AnnounceAck(val id: UUID, val status: Status) : Message {
+        /** [PLAYED]: relayed to the servers the announcement names. Last entries are only ever added, as the wire carries the ordinal. */
+        enum class Status { PLAYED, UNKNOWN, DISABLED }
+
+        override fun encode() = write("ANNOUNCE_ACK") { writeUTF(id.toString()); writeByte(status.ordinal) }
+    }
+
+    /**
+     * `ANNOUNCEMENT_KEYS`: the keys of the proxy's master announcements, so a server can tab-complete `/xgannounce` for
+     * ones it doesn't hold itself (a server holds only the keys that name it). Empty while the master isn't shared.
+     */
+    class AnnouncementKeys(val keys: List<String>) : Message {
+        override fun encode() = write("ANNOUNCEMENT_KEYS") { writeInt(keys.size); keys.forEach { writeUTF(it) } }
     }
 
     /**
@@ -118,7 +142,16 @@ sealed interface Message {
         fun decode(bytes: ByteArray): Message? = DataInputStream(ByteArrayInputStream(bytes)).run {
             when (readUTF()) {
                 "BROADCAST" -> Broadcast(readBoolean(), String(readAllBytes()))
-                "ANNOUNCE" -> Announce(readUTF(), readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString), readUTF().takeIf { it.isNotEmpty() })
+                "ANNOUNCE" -> {
+                    val key = readUTF()
+                    val uuid = readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString)
+                    val name = readUTF().takeIf { it.isNotEmpty() }
+                    // The id and what the sender knows came later: without them it is the older sender, which never asks.
+                    if (available() > 0) Announce(key, uuid, name, readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString), readBoolean())
+                    else Announce(key, uuid, name)
+                }
+                "ANNOUNCE_ACK" -> AnnounceAck(UUID.fromString(readUTF()), AnnounceAck.Status.entries[readByte().toInt()])
+                "ANNOUNCEMENT_KEYS" -> AnnouncementKeys(List(readInt()) { readUTF() })
                 "WHISPER" -> {
                     val id = UUID.fromString(readUTF())
                     val from = readUTF()

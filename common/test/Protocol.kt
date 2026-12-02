@@ -20,6 +20,16 @@ class Protocol {
     }
 
     @Test
+    fun anAnnounceFromAnOlderSenderIsStillRead() {
+        val bytes = java.io.ByteArrayOutputStream().also {
+            java.io.DataOutputStream(it).apply { writeUTF("ANNOUNCE"); writeUTF("rank"); writeUTF(""); writeUTF("") }
+        }.toByteArray()
+        val announce = assertIs<Message.Announce>(Message.decode(bytes))
+        assertEquals("rank", announce.key)
+        assertNull(announce.id, "it never asks for an answer")
+    }
+
+    @Test
     fun messagesRoundTrip() {
         val uuid = UUID.randomUUID()
         val broadcast = assertIs<Message.Broadcast>(receive(Protocol.seal(secret, Message.Broadcast(true, """{"text":"hi é"}"""))))
@@ -31,6 +41,17 @@ class Protocol {
         assertNull(assertIs<Message.Announce>(receive(Protocol.seal(secret, Message.Announce("rank", uuid, null)))).name)
         val everyone = assertIs<Message.Announce>(receive(Protocol.seal(secret, Message.Announce("rank", null, null))))
         assertEquals(Triple("rank", null, null), Triple(everyone.key, everyone.uuid, everyone.name), "an announcement needs no player")
+
+        val asked = assertIs<Message.Announce>(receive(Protocol.seal(secret, Message.Announce("rank", uuid, "Notch", id = uuid, known = true))))
+        assertEquals(listOf<Any?>(uuid, true), listOf(asked.id, asked.known), "a server asking for an answer says who it is and what it knows")
+        assertNull(everyone.id)
+        assertEquals(false, everyone.known)
+        for (status in Message.AnnounceAck.Status.entries) {
+            val ack = assertIs<Message.AnnounceAck>(receive(Protocol.seal(secret, Message.AnnounceAck(uuid, status))))
+            assertEquals(uuid to status, ack.id to ack.status)
+        }
+        assertEquals(listOf("a", "b-é"), assertIs<Message.AnnouncementKeys>(receive(Protocol.seal(secret, Message.AnnouncementKeys(["a", "b-é"])))).keys)
+        assertEquals(emptyList(), assertIs<Message.AnnouncementKeys>(receive(Protocol.seal(secret, Message.AnnouncementKeys([])))).keys)
 
         val whisper = assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"))))
         assertEquals(listOf(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"), listOf(whisper.id, whisper.from, whisper.fromUuid, whisper.bypassIgnore, whisper.seesVanished, whisper.priority, whisper.to, whisper.text))

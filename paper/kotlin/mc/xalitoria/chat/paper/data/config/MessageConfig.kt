@@ -217,6 +217,8 @@ data class MessageConfig(
             private val targetInvalid: String = "No player called {0} has joined.",
             @SerialName("local-only")
             val localOnly: String = "Global messages need Velocity forwarding enabled and a player online to carry them; only this server ran it.",
+            @SerialName("proxy-silent")
+            val proxySilent: String = "The proxy did not answer, so it is not known whether the announcement ran on the other servers.",
         ) {
             fun usage(label: String): String = usage.formatArgs(label)
             fun unknown(key: String): String = unknown.formatArgs(key)
