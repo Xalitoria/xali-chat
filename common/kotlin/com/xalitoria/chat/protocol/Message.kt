@@ -40,8 +40,11 @@ sealed interface Message {
 
     /** `ANNOUNCE_ACK`: how the [Announce] [id] ended, as the proxy's master saw it. */
     class AnnounceAck(val id: UUID, val status: Status) : Message {
-        /** [PLAYED]: relayed to the servers the announcement names. Last entries are only ever added, as the wire carries the ordinal. */
-        enum class Status { PLAYED, UNKNOWN, DISABLED }
+        /**
+         * [PLAYED]: relayed to at least one server the announcement names. [NOBODY_ONLINE]: no server it names had a
+         * player online to receive it. New entries are only ever added at the end, as the wire carries the ordinal.
+         */
+        enum class Status { PLAYED, UNKNOWN, DISABLED, NOBODY_ONLINE }
 
         override fun encode() = write("ANNOUNCE_ACK") { writeUTF(id.toString()); writeByte(status.ordinal) }
     }
@@ -150,7 +153,10 @@ sealed interface Message {
                     if (available() > 0) Announce(key, uuid, name, readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString), readBoolean())
                     else Announce(key, uuid, name)
                 }
-                "ANNOUNCE_ACK" -> AnnounceAck(UUID.fromString(readUTF()), AnnounceAck.Status.entries[readByte().toInt()])
+                "ANNOUNCE_ACK" -> {
+                    val id = UUID.fromString(readUTF())
+                    AnnounceAck.Status.entries.getOrNull(readByte().toInt())?.let { AnnounceAck(id, it) }
+                }
                 "ANNOUNCEMENT_KEYS" -> AnnouncementKeys(List(readInt()) { readUTF() })
                 "WHISPER" -> {
                     val id = UUID.fromString(readUTF())

@@ -148,4 +148,12 @@ class Protocol {
     fun unknownSubchannelIsNull() {
         assertNull(Message.decode(java.io.ByteArrayOutputStream().also { java.io.DataOutputStream(it).writeUTF("NOPE") }.toByteArray()))
     }
+
+    @Test
+    fun unknownAnnounceAckStatusIsNull() {
+        val bytes = java.io.ByteArrayOutputStream().also {
+            java.io.DataOutputStream(it).apply { writeUTF("ANNOUNCE_ACK"); writeUTF(UUID.randomUUID().toString()); writeByte(99) }
+        }.toByteArray()
+        assertNull(Message.decode(bytes))
+    }
 }

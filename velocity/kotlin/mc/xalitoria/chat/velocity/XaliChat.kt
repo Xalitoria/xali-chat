@@ -13,6 +13,7 @@ import com.velocitypowered.api.proxy.ServerConnection
 import com.velocitypowered.api.proxy.messages.MinecraftChannelIdentifier
 import com.velocitypowered.api.proxy.server.RegisteredServer
 import com.velocitypowered.api.scheduler.ScheduledTask
+import com.xalitoria.chat.announce.Announcement
 import com.xalitoria.chat.announce.AnnouncementStore
 import com.xalitoria.chat.announce.AnnouncementSync
 import com.xalitoria.chat.announce.serverMatches
@@ -427,17 +428,16 @@ class XaliChat(
      */
     private fun announce(origin: RegisteredServer, message: Announce) {
         val held = store.announcements[message.key]
-        val status = when {
-            held != null && !held.enable -> AnnounceAck.Status.DISABLED
-            held != null || message.known || message.id == null -> AnnounceAck.Status.PLAYED
-            else -> AnnounceAck.Status.UNKNOWN
+        val relay = Announce(message.key, message.uuid, message.name)
+        val [status, reached] = decideAnnounce(held, message.known, message.id != null, proxy.allServers, { it.serverInfo.name }) { deliver(it, relay) }
+        when (status) {
+            AnnounceAck.Status.PLAYED -> {
+                logger.info("Announcement {}{}", message.key, (message.name ?: message.uuid)?.let { " for $it" }.orEmpty())
+                debug("Relayed Announce {} from {} to {} of {} servers", message.key, origin.serverInfo.name, reached, proxy.allServers.size)
+            }
+            AnnounceAck.Status.NOBODY_ONLINE -> debug("Announce {} from {} reached no servers (none matching had a player online)", message.key, origin.serverInfo.name)
+            else -> debug("Announce {} from {} turned down: {}", message.key, origin.serverInfo.name, status)
         }
-        if (status == AnnounceAck.Status.PLAYED) {
-            val relay = Announce(message.key, message.uuid, message.name)
-            val reached = proxy.allServers.count { (held == null || serverMatches(held.servers, it.serverInfo.name)) && deliver(it, relay) }
-            logger.info("Announcement {}{}", message.key, (message.name ?: message.uuid)?.let { " for $it" }.orEmpty())
-            debug("Relayed Announce {} from {} to {} of {} servers", message.key, origin.serverInfo.name, reached, proxy.allServers.size)
-        } else debug("Announce {} from {} turned down: {}", message.key, origin.serverInfo.name, status)
         message.id?.let { deliver(origin, AnnounceAck(it, status)) }
     }
 
@@ -522,5 +522,22 @@ class XaliChat(
 
     companion object {
         private val secretFileRegex = Regex("""(?m)^\s*forwarding-secret-file\s*=\s*"([^"]*)"""")
+
+        /** Decides how the proxy answers an [Announce], calling [relay] for each matching server; pure so it can be tested without Velocity. */
+        internal fun <S> decideAnnounce(
+            held: Announcement?,
+            known: Boolean,
+            asksForAck: Boolean,
+            servers: Iterable<S>,
+            nameOf: (S) -> String,
+            relay: (S) -> Boolean,
+        ): Pair<AnnounceAck.Status, Int> = when {
+            held != null && !held.enable -> AnnounceAck.Status.DISABLED to 0
+            held != null || known || !asksForAck -> {
+                val reached = servers.count { (held == null || serverMatches(held.servers, nameOf(it))) && relay(it) }
+                (if (reached > 0) AnnounceAck.Status.PLAYED else AnnounceAck.Status.NOBODY_ONLINE) to reached
+            }
+            else -> AnnounceAck.Status.UNKNOWN to 0
+        }
     }
 }
