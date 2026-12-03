@@ -39,8 +39,13 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
     private val pending = ConcurrentHashMap<UUID, CompletableDeferred<Message.WhisperAck>>()
     private val announcing = ConcurrentHashMap<UUID, CompletableDeferred<Message.AnnounceAck>>()
 
-    /** How a `/xgannounce` went: [sent] says whether it left this server at all, [ack] is the proxy's answer, null when it gave none in time. */
-    class AnnounceOutcome(val sent: Boolean, val ack: Message.AnnounceAck?)
+    /** Whether a message left this server for the proxy, and why not when it did not. */
+    enum class SendStatus { SENT, NO_SECRET, NO_CARRIER }
+
+    /** How a `/xgannounce` went: [status] says whether it left this server (and why not), [ack] is the proxy's answer, null when it gave none in time. */
+    class AnnounceOutcome(val status: SendStatus, val ack: Message.AnnounceAck?) {
+        val sent: Boolean get() = status == SendStatus.SENT
+    }
 
     /**
      * Velocity's forwarding secret from Paper's own `config/paper-global.yml` (`proxies.velocity`), which the proxy
@@ -136,16 +141,17 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
         val message = Message.Announce(key, uuid, name, UUID.randomUUID(), known)
         val deferred = CompletableDeferred<Message.AnnounceAck>()
         announcing[message.id!!] = deferred
-        if (!send(message)) {
+        val status = sendWithStatus(message)
+        if (status != SendStatus.SENT) {
             announcing.remove(message.id)
-            return AnnounceOutcome(false, null)
+            return AnnounceOutcome(status, null)
         }
         val ack = withTimeoutOrNull(timeoutMs.milliseconds) { deferred.await() }
         if (ack == null) {
             debug("Announce {0} timed out after {1}ms", message.id, timeoutMs)
             announcing.remove(message.id)
         }
-        return AnnounceOutcome(true, ack)
+        return AnnounceOutcome(SendStatus.SENT, ack)
     }
 
     /** A private message the proxy found one of this server's players for; says how it went, to be passed back. */
@@ -180,22 +186,28 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
 
     /**
      * Signs [message] with the Velocity [secret] and sends it to the proxy, as several frames when it is too big for
-     * one plugin message. Returns false, sending nothing, when there is no secret or no player online to carry it.
+     * one plugin message. Returns [SendStatus.NO_SECRET] or [SendStatus.NO_CARRIER] without sending when unavailable.
      */
-    fun send(message: Message): Boolean {
+    fun sendWithStatus(message: Message): SendStatus {
         if (secret.isEmpty()) {
             debug("Proxy message {0} not sent: no Velocity secret in paper-global.yml", message::class.simpleName)
-            return false
+            return SendStatus.NO_SECRET
         }
         val carrier = carrier() ?: run {
             debug("Proxy message {0} not sent: no player to carry it", message::class.simpleName)
-            return false
+            return SendStatus.NO_CARRIER
         }
         val frames = Protocol.seal(secret, message)
         debug("Sending {0} to the proxy in {1} frames", message::class.simpleName, frames.size)
         frames.forEach { carrier.sendPluginMessage(plugin, CHANNEL, it) }
-        return true
+        return SendStatus.SENT
     }
+
+    /**
+     * Signs [message] with the Velocity [secret] and sends it to the proxy, as several frames when it is too big for
+     * one plugin message. Returns false, sending nothing, when there is no secret or no player online to carry it.
+     */
+    fun send(message: Message): Boolean = sendWithStatus(message) == SendStatus.SENT
 
     companion object {
         const val CHANNEL = Protocol.CHANNEL

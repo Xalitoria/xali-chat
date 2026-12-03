@@ -14,12 +14,15 @@ import io.papermc.paper.command.brigadier.Commands
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.command.argument.KnownPlayerArgument
+import mc.xalitoria.chat.paper.concurrent.ProxyMessenger
 import mc.xalitoria.chat.paper.data.constants.Permissions
+import mc.xalitoria.chat.paper.modal.announce.Announcements
 import mc.xalitoria.chat.paper.modal.command.XCommand
 import mc.xalitoria.chat.paper.util.ProxyAnnouncements
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bukkit.OfflinePlayer
+import org.bukkit.command.CommandSender
 
 /**
  * `/xannounce <announcement> [player]` plays an announcement from `announcements.yml` on this server. With a player it
@@ -71,8 +74,7 @@ object AnnounceCommand : XCommand(XaliChat.INSTANCE) {
 
         debug("/{0} by {1}: {2} for {3}", label, sender.name, key, target?.nameOrId ?: "everyone")
         if (!global) {
-            plugin.announcements.announce(key, target?.uniqueId, target?.name, respectServers = false)
-            sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
+            playHere(sender, key, target)
             return Command.SINGLE_SUCCESS
         }
 
@@ -80,22 +82,36 @@ object AnnounceCommand : XCommand(XaliChat.INSTANCE) {
         plugin.scope.launch(Dispatchers.Default) {
             val outcome = plugin.messenger.announce(key, target?.uniqueId, target?.name, known = announcement != null)
             sender.runOwned(plugin) {
-                debug("Proxy announce {0}: sent={1} {2}", key, outcome.sent, outcome.ack?.status)
+                debug("Proxy announce {0}: status={1} {2}", key, outcome.status, outcome.ack?.status)
                 when (outcome.ack?.status) {
                     Message.AnnounceAck.Status.PLAYED -> sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
                     Message.AnnounceAck.Status.DISABLED -> sender fail msg.disabled(key)
                     Message.AnnounceAck.Status.UNKNOWN -> sender fail msg.unknown(key)
-                    // Nothing could be sent: this server is all there is, if it holds the announcement.
-                    null -> if (!outcome.sent && announcement != null) {
-                        sender warn msg.localOnly
-                        plugin.announcements.announce(key, target?.uniqueId, target?.name, respectServers = false)
-                        sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
-                    } else if (!outcome.sent) sender fail msg.unknown(key)
-                    else sender warn msg.proxySilent
+                    Message.AnnounceAck.Status.NOBODY_ONLINE -> sender fail msg.nobodyOnTargets(key)
+                    null -> when (outcome.status) {
+                        ProxyMessenger.SendStatus.SENT -> sender warn msg.proxySilent
+                        // Velocity forwarding is on, so a player here is needed to reach the proxy; without one nothing runs anywhere.
+                        ProxyMessenger.SendStatus.NO_CARRIER -> sender fail msg.nobodyToCarry(key)
+                        // Velocity forwarding is off, so this server is all there is.
+                        ProxyMessenger.SendStatus.NO_SECRET -> playHere(sender, key, target, warnLocalOnly = true)
+                    }
                 }
             }
         }
         return Command.SINGLE_SUCCESS
+    }
+
+    /** Plays [key] on this server and tells [sender] how it went; warns [msg.localOnly] only when it actually starts. */
+    private fun playHere(sender: CommandSender, key: String, target: OfflinePlayer?, warnLocalOnly: Boolean = false) {
+        when (plugin.announcements.announce(key, target?.uniqueId, target?.name, respectServers = false)) {
+            Announcements.Result.STARTED -> {
+                if (warnLocalOnly) sender warn msg.localOnly
+                sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
+            }
+            Announcements.Result.NOBODY_ONLINE -> sender fail msg.nobodyOnline(key)
+            Announcements.Result.DISABLED -> sender fail msg.disabled(key)
+            Announcements.Result.UNKNOWN, Announcements.Result.SKIPPED_SERVER -> sender fail msg.unknown(key)
+        }
     }
 
     private val cmdMsg get() = XaliChat.INSTANCE.messageConfig.data.commands

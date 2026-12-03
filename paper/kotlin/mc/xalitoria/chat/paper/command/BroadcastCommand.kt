@@ -9,6 +9,7 @@ import io.papermc.paper.command.brigadier.CommandSourceStack
 import io.papermc.paper.command.brigadier.Commands
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
+import mc.xalitoria.chat.paper.concurrent.ProxyMessenger
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.modal.command.XCommand
 import mc.xalitoria.chat.paper.util.Colorizer
@@ -45,13 +46,25 @@ object BroadcastCommand : XCommand(XaliChat.INSTANCE) {
                 val bypassesMute = sender.hasPermission(Permissions.BYP_MUTE_BROADCASTS)
                 debug("/{0} by {1}: bypassesMute={2}, message={3}", label, sender.name, bypassesMute, text)
 
-                val relayed = global && plugin.messenger.send(Message.Broadcast(bypassesMute, GCOMP.serialize(announcement)))
                 // The console gets a line about it, not the message; the text is only in the debug log.
-                if (!relayed) {
-                    if (global) sender warn msg.localOnly
+                if (global) {
+                    when (plugin.messenger.sendWithStatus(Message.Broadcast(bypassesMute, GCOMP.serialize(announcement)))) {
+                        ProxyMessenger.SendStatus.SENT -> plugin.logger.info("Broadcast by ${sender.name}")
+                        ProxyMessenger.SendStatus.NO_CARRIER -> sender fail msg.nobodyToCarry
+                        ProxyMessenger.SendStatus.NO_SECRET -> if (plugin.server.onlinePlayers.isEmpty()) {
+                            sender fail msg.nobodyOnline
+                        } else {
+                            sender warn msg.localOnly
+                            plugin.announcements.send(bypassesMute, console = false) { listOf(announcement) }
+                            plugin.logger.info("Broadcast by ${sender.name}")
+                        }
+                    }
+                } else if (plugin.server.onlinePlayers.isEmpty()) {
+                    sender fail msg.nobodyOnline
+                } else {
                     plugin.announcements.send(bypassesMute, console = false) { listOf(announcement) }
+                    plugin.logger.info("Broadcast by ${sender.name}")
                 }
-                plugin.logger.info("Broadcast by ${sender.name}")
                 Command.SINGLE_SUCCESS
             }
         )

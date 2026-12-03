@@ -225,21 +225,21 @@ class Announcements(private val plugin: XaliChat) {
         }
     }
 
+    /** Why [announce] did or did not start an announcement on this server. */
+    enum class Result { STARTED, UNKNOWN, DISABLED, SKIPPED_SERVER, NOBODY_ONLINE }
+
     /**
      * Plays [key]: its actions in order. [uuid] and [name] are the player it is about, whom `{uuid}`, `{name}` and
      * `%player_*%` resolve to, in conditions and commands too; without one each viewer of a message gets their own,
      * and a condition or command sees no player. [respectServers] skips it when its `servers` list leaves this server out.
+     * Nothing runs, commands included, while nobody is online. Returns why it did or did not start.
      */
-    fun announce(key: String, uuid: UUID?, name: String?, respectServers: Boolean) {
+    fun announce(key: String, uuid: UUID?, name: String?, respectServers: Boolean): Result {
         val announcement = announcements[key]
-            ?.takeIf { it.enable && (!respectServers || it.appliesTo(plugin.config.data.database.serverName)) }
-        if (announcement == null) {
-            debug("Announcement {0} skipped: unknown, disabled or not for this server", key)
-            return
-        }
-        if (plugin.server.onlinePlayers.isEmpty()) {
-            debug("Announcement {0} skipped: no players are online", key)
-            return
+        val outcome = check(announcement, plugin.config.data.database.serverName, respectServers, plugin.server.onlinePlayers.isNotEmpty())
+        if (outcome != Result.STARTED || announcement == null) {
+            debug("Announcement {0} skipped: {1}", key, outcome)
+            return outcome
         }
         val subject = uuid?.let { plugin.server.getOfflinePlayer(it) }
 
@@ -273,6 +273,7 @@ class Announcements(private val plugin: XaliChat) {
 
         plugin.logger.info("Announcement $key" + (name ?: uuid)?.let { " for $it" }.orEmpty())
         plugin.scope.launch { play(announcement.actions) }
+        return Result.STARTED
     }
 
     /**
@@ -301,5 +302,14 @@ class Announcements(private val plugin: XaliChat) {
     companion object {
         const val FILE = "announcements.yml"
         private val FIRST_START_WAIT = 10.seconds
+
+        /** Decides whether [announcement] may start on [serverName]; pure so it can be tested without a server. */
+        internal fun check(announcement: Announcement?, serverName: String, respectServers: Boolean, hasPlayers: Boolean): Result = when {
+            announcement == null -> Result.UNKNOWN
+            !announcement.enable -> Result.DISABLED
+            respectServers && !announcement.appliesTo(serverName) -> Result.SKIPPED_SERVER
+            !hasPlayers -> Result.NOBODY_ONLINE
+            else -> Result.STARTED
+        }
     }
 }

@@ -185,11 +185,13 @@ over at startup and logs which labels it took. `/xsilence` has no `/mute` alias,
 | `/xbroadcast <message>` | `broadcast`, `bcast`, `bc` | Announce to every online player on this server. The console gets `Broadcast by <sender>`, not the message. | `xalichat.admin.broadcast` |
 | `/xgbroadcast <message>` | `gbroadcast`, `gbcast`, `gbc` | The same on every server behind the proxy. | `xalichat.admin.broadcast.global` |
 | `/xannounce <announcement> [player]` | `announce`, `ann` | Play an [announcement](#announcements) on this server, for that player if one is given. | `xalichat.admin.announce` |
-| `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play it on every server its `servers` list names, from any server: a server holds only the announcements that name it, so the proxy's master decides what exists, and the command tells you if it has no such announcement or it is disabled. Tab completion offers the master's keys too. | `xalichat.admin.announce.global` |
+| `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play it on every server its `servers` list names, from any server: a server holds only the announcements that name it, so the proxy's master decides what exists, and the command tells you if it has no such announcement, it is disabled, or nobody is online on any server it applies to. Tab completion offers the master's keys too. | `xalichat.admin.announce.global` |
 | `/xview <id>` | | Open an item, inventory or ender chest snapshot from chat. Used by the clickable tokens. | none |
 
 The `g` commands (global) travel through the proxy, so they need [Velocity forwarding](#proxy-sync) and a player online
-to carry the message. Without them they run on this server only and say so.
+to carry the message. Without Velocity forwarding they fall back to this server only and say so; when forwarding is on
+but nobody is online here, they say nothing was sent anywhere. On an empty server `/xbroadcast` and `/xannounce` also
+report that nobody is online instead of claiming to have run.
 
 `/xbroadcast` wraps the message in `commands.broadcast.format` of the language file. The sender's formatting is limited
 by `xalichat.format.broadcast.*` (see [Formatting](#formatting)): a tag the sender may not use is removed, and so is a
@@ -309,6 +311,11 @@ start or reload, so an edit is safe to leave half done. `/xalichat reload` runs 
 
 `/xannounce <announcement> [player]` runs it for the player, if one is given. Without one it runs for nobody in
 particular, like a timer does.
+
+A server with nobody online runs nothing, an announcement's commands included. A timer that comes due then is skipped
+(a repeating one tries again at its next turn), `/xannounce` answers that nobody is online, and `/xgannounce` answers
+that it did not run anywhere when nobody is online here to carry it to the proxy or when none of the servers it applies
+to has a player online.
 
 #### Actions
 
@@ -492,7 +499,7 @@ proxy and the servers speak (the code is in `chat/common`). All integers are big
 | `CHUNK` | `UTF "CHUNK"`, `UTF id`, `int index`, `int total`, bytes | One slice (at most 30 000 bytes) of a message too big for one plugin message (Bukkit's limit is 32 766). The slices, in index order, are the whole `SIGNED` frame. At most 64 slices; an unfinished transfer is dropped after 30 seconds. |
 | `BROADCAST` | `UTF "BROADCAST"`, `boolean bypassMute`, Adventure JSON of the message | Server to proxy from `/xgbroadcast`; proxy to every server, including the sender. |
 | `ANNOUNCE` | `UTF "ANNOUNCE"`, `UTF key`, `UTF uuid` (empty for no player), `UTF name` (may be empty), then `UTF id` (empty if none) and `boolean known` | Server to proxy from `/xgannounce`: `id` ties the answer to the command, and `known` says the sender's own file holds the key (for a proxy without a copy, Redis off). Proxy to the servers the master's `servers` list names, without `id` and `known`. A sender that stops after `name` is an older one that never asks for an answer. |
-| `ANNOUNCE_ACK` | `UTF "ANNOUNCE_ACK"`, `UTF id`, `byte status` (0 played, 1 unknown, 2 disabled) | Proxy to the server that asked. Unknown: the master has no such key and the sender did not hold it. |
+| `ANNOUNCE_ACK` | `UTF "ANNOUNCE_ACK"`, `UTF id`, `byte status` (0 played, 1 unknown, 2 disabled, 3 nobody online) | Proxy to the server that asked. Unknown: the master has no such key and the sender did not hold it. Nobody online: no matching server had a player online to receive the relay. |
 | `ANNOUNCEMENT_KEYS` | `UTF "ANNOUNCEMENT_KEYS"`, `int count`, `UTF key` for each | Proxy to every server with a player, for tab completion of `/xgannounce`. Empty while Redis is off. |
 
 Unsigned or wrongly signed frames are ignored.
@@ -508,10 +515,10 @@ file named by `forwarding-secret-file` in `velocity.toml`), registers the channe
 - relays a global broadcast to every server, the sender included, and logs it to its own console
   (`Broadcast from <server>`, without the text);
 - plays a global announcement on the servers its `servers` list in the master names, the sender included, and answers
-  the sender: played, no such announcement, or disabled. An announcement the master lacks is relayed to every server
-  only if the sender holds it itself (Redis off); the servers then decide. It logs `Announcement <key>`, with
-  ` for <player>` when it is about one. The master's keys go to the servers for tab completion, after changes and
-  whenever someone joins or leaves;
+  the sender: played, no such announcement, disabled, or nobody online on any matching server. An announcement the master
+  lacks is relayed to every server only if the sender holds it itself (Redis off); the servers then decide. It logs
+  `Announcement <key>`, with ` for <player>` when it is about one, when at least one server received it. The master's
+  keys go to the servers for tab completion, after changes and whenever someone joins or leaves;
 - sends every server the names of everyone on the proxy, for tab completion of `/msg`, whenever someone joins, leaves
   or vanishes (a burst of those sends one list, after `tab-completion.debounce`). With PremiumVanish on the proxy, a
   vanished player is left out for each player who cannot see them, as PremiumVanish decides;
@@ -1027,11 +1034,13 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `LogSearch` | The merged log search, the spy priority limit on commands and private messages and its focus window, the timeline's histogram, the page's search syntax and framed scope, the pings' short answer, and who the log page lets in. It tests code that lives in `chat/common` (`logs`) and runs here because it needs the Paper side's database setup. Uses a temporary SQLite database. |
 | `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the channel and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `social-spy` with `xalichat.messages`), private messages left out by the config, a channel filter asking only the kinds of that channel, what goes to the database against what is checked afterwards, a page asking for the rows before a time, batches read until there are enough matches, and the priority of the staff member asking limiting commands and private messages, each by its own spy (a staff member the servers never vouched for reads priority 0). The database is a stand-in, except in the test that runs on a SQLite database. |
 | `chat/velocity` `ProxyConfigFile` | The proxy's `config.yml` is written when it is missing, and one that is there is never written. |
+| `chat/velocity` `ProxyAnnounce` | Proxy `/xgannounce` routing: disabled, unknown, relayed to matching servers, and `NOBODY_ONLINE` when no matching server has a player online. |
 | `chat/common` `SpyPriorities` | Spy priority: what the nodes give for each spy (the highest, bad numbers ignored, the wildcards and operators above any number, one spy's nodes not counting for the other) and who may read whom. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): the value of a click event stays as written. |
 | `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders) and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
+| `chat/paper` `Announce` | Whether an announcement starts (unknown, disabled, server filter, nobody online) and default language messages for empty servers. |
 | `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
 
 ```console

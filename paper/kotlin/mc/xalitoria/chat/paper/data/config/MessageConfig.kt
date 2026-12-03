@@ -199,6 +199,10 @@ data class MessageConfig(
             private val usage: String = "Usage: &d/{0} &r<message>",
             @YamlComment("{0} is the message.")
             val format: String = "&8[&6Broadcast&8] &f{0}",
+            @SerialName("nobody-online")
+            val nobodyOnline: String = "Nobody is online here, so the broadcast was not sent.",
+            @SerialName("nobody-to-carry")
+            val nobodyToCarry: String = "A global broadcast needs a player online here to carry it, so it was not sent anywhere.",
             @SerialName("local-only")
             val localOnly: String = "Global messages need Velocity forwarding enabled and a player online to carry them; only this server saw it.",
         ) {
@@ -213,6 +217,12 @@ data class MessageConfig(
             private val played: String = "Played '{0}' for {1}.",
             @SerialName("played-for-all")
             private val playedForAll: String = "Played '{0}'.",
+            @SerialName("nobody-online")
+            private val nobodyOnline: String = "Nobody is online here, so announcement '{0}' did not run.",
+            @SerialName("nobody-to-carry")
+            private val nobodyToCarry: String = "A global announcement needs a player online here to carry it, so '{0}' did not run anywhere.",
+            @SerialName("nobody-on-targets")
+            private val nobodyOnTargets: String = "Nobody is online on any server announcement '{0}' applies to, so it did not run.",
             @SerialName("target-invalid")
             private val targetInvalid: String = "No player called {0} has joined.",
             @SerialName("local-only")
@@ -225,6 +235,9 @@ data class MessageConfig(
             fun disabled(key: String): String = disabled.formatArgs(key)
             fun played(key: String, playerName: String): String = played.formatArgs(key, playerName)
             fun playedForAll(key: String): String = playedForAll.formatArgs(key)
+            fun nobodyOnline(key: String): String = nobodyOnline.formatArgs(key)
+            fun nobodyToCarry(key: String): String = nobodyToCarry.formatArgs(key)
+            fun nobodyOnTargets(key: String): String = nobodyOnTargets.formatArgs(key)
             fun targetInvalid(playerName: String): String = targetInvalid.formatArgs(playerName)
         }
 
