@@ -58,6 +58,18 @@ class Messages {
     }
 
     @Test
+    fun whatACommandRepeatsOfWhatWasTypedCannotAct() {
+        val typed = "<click:run_command:/seed>x"
+        val echoes = listOf(
+            commands.nickname.targetInvalid(typed), commands.message.targetInvalid(typed), commands.message.declined(typed),
+            commands.ignore.targetInvalid(typed), commands.announce.targetInvalid(typed), commands.announce.unknown(typed),
+            commands.chatLog.fileMissing(typed), commands.characters.blocked(typed),
+        )
+        for (shown in echoes) assertTrue(typed.verbatim() in shown, shown)
+        assertTrue("<red>Bob" in commands.nickname.set("<red>Bob"), "a nickname keeps the formatting it was cut to")
+    }
+
+    @Test
     fun theBroadcastFormatTakesTheMessageByNameOrPosition() {
         val named = Colorizer.parse(commands.broadcast.format, "Hello")
         val positional = Colorizer.parse("&8[&6Broadcast&8] &f{0}", "Hello")

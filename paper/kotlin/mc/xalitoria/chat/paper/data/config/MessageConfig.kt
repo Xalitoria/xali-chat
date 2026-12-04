@@ -1,21 +1,29 @@
 package mc.xalitoria.chat.paper.data.config
 
 import com.charleskorn.kaml.YamlComment
-import com.xalitoria.util.message.LocalizedPlaceholders
-import com.xalitoria.util.message.verbatim
+import com.xalitoria.util.message.SafeFiller
 import com.xalitoria.util.serial.message.State
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import java.util.Locale
 
 /** What every heading starts with: the same colors in every Xali plugin. */
 private const val HEAD = "{#a0a>}&lXALI{#fff<}&f&lCHAT &7>"
 
+private val FILLER = SafeFiller(Locale.ROOT)
+
 /**
  * [template] with its `{name}`s filled in. The nth value is also `{n}`, counting from 0, so that a language file written before the values had
- * names keeps working. Values go in as they are, except where an accessor says otherwise: whoever passes what a player typed has made it safe.
+ * names keeps working. Every text is made harmless on its way in: names, and above all what a command repeats of what was typed to it.
  */
-private fun named(template: String, vararg values: Pair<String, Any?>): String =
-    LocalizedPlaceholders().with(*values, *Array(values.size) { "$it" to values[it].second }).fill(template)
+private fun named(template: String, vararg values: Pair<String, Any?>): String = formatted(template, setOf(), *values)
+
+/** As [named], with the values named in [keep] kept as formatted text: a message or a nickname, already cut to what its writer may use. */
+private fun formatted(template: String, keep: Set<String>, vararg values: Pair<String, Any?>): String {
+    val positions = Array(values.size) { "$it" to values[it].second }
+    val raw = keep + values.indices.filter { values[it].first in keep }.map { "$it" }
+    return FILLER.fillExcept(template, raw, *values, *positions)
+}
 
 @Serializable
 data class MessageConfig(
@@ -97,9 +105,9 @@ data class MessageConfig(
             ) {
                 /** [resolve] expands placeholders in the raw template, before [message] is inserted. */
                 fun sender(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
-                    named(resolve(sender), "sender" to senderName, "target" to targetName, "message" to message)
+                    formatted(resolve(sender), setOf("message"), "sender" to senderName, "target" to targetName, "message" to message)
                 fun target(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
-                    named(resolve(target), "sender" to senderName, "target" to targetName, "message" to message)
+                    formatted(resolve(target), setOf("message"), "sender" to senderName, "target" to targetName, "message" to message)
             }
             fun usage(label: String): String = named(usage, "label" to label)
             fun replyUsage(label: String): String = named(replyUsage, "label" to label)
@@ -176,9 +184,9 @@ data class MessageConfig(
             @YamlComment("Placeholders: {player}, {command}")
             private val format: String = "&7[CommandSpy] &f{player}&7: &f/{command}",
         ) {
-            /** The command is what a player typed, so it is shown as it is written: it cannot bring formatting or a click action to a staff member. */
+            /** The command is what a player typed: it cannot bring formatting or a click action to a staff member. */
             fun format(playerName: String, command: String, resolve: (String) -> String = { it }): String =
-                named(resolve(format), "player" to playerName, "command" to command.verbatim())
+                named(resolve(format), "player" to playerName, "command" to command)
         }
 
         @Serializable
@@ -191,7 +199,7 @@ data class MessageConfig(
             private val format: String = "&7[SocialSpy] &f{sender} &7-> &f{target}&7: &f{message}",
         ) {
             fun format(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
-                named(resolve(format), "sender" to senderName, "target" to targetName, "message" to message)
+                formatted(resolve(format), setOf("message"), "sender" to senderName, "target" to targetName, "message" to message)
         }
 
         @Serializable
@@ -219,8 +227,8 @@ data class MessageConfig(
             val disabled: String = "Nicknames are disabled.",
         ) {
             fun usage(label: String): String = named(usage, "label" to label)
-            fun set(nickname: String): String = named(set, "nickname" to nickname)
-            fun setOther(targetName: String, nickname: String): String = named(setOther, "player" to targetName, "nickname" to nickname)
+            fun set(nickname: String): String = formatted(set, setOf("nickname"), "nickname" to nickname)
+            fun setOther(targetName: String, nickname: String): String = formatted(setOther, setOf("nickname"), "player" to targetName, "nickname" to nickname)
             fun resetOther(targetName: String): String = named(resetOther, "player" to targetName)
             fun targetInvalid(playerName: String): String = named(targetInvalid, "player" to playerName)
             fun tooLong(max: Int): String = named(tooLong, "max" to max)
@@ -353,7 +361,7 @@ data class MessageConfig(
             @YamlComment("Placeholders: {count}, {file}")
             private val exported: String = "&7Exported &f{count} &7entries to &f{file}",
             @YamlComment("Placeholders: {current_page}, {last_page}, {elements}")
-            private val header: String = "&7Showing page {current_page}/{last_page} ({elements} results)",
+            private val header: String = "&7Showing page {current_page}/{last_page} ({elements|number} {elements|plural:result,results})",
             @YamlComment("The date and time line above each entry. Placeholders: {time}")
             private val time: String = "&7{time}",
             @YamlComment("Prefix of the username and message line; {player} is the username.")
