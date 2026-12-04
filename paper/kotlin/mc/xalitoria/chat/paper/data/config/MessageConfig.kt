@@ -1,13 +1,21 @@
 package mc.xalitoria.chat.paper.data.config
 
 import com.charleskorn.kaml.YamlComment
-import com.xalitoria.util.message.formatArgs
+import com.xalitoria.util.message.LocalizedPlaceholders
+import com.xalitoria.util.message.verbatim
 import com.xalitoria.util.serial.message.State
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
 /** What every heading starts with: the same colors in every Xali plugin. */
 private const val HEAD = "{#a0a>}&lXALI{#fff<}&f&lCHAT &7>"
+
+/**
+ * [template] with its `{name}`s filled in. The nth value is also `{n}`, counting from 0, so that a language file written before the values had
+ * names keeps working. Values go in as they are, except where an accessor says otherwise: whoever passes what a player typed has made it safe.
+ */
+private fun named(template: String, vararg values: Pair<String, Any?>): String =
+    LocalizedPlaceholders().with(*values, *Array(values.size) { "$it" to values[it].second }).fill(template)
 
 @Serializable
 data class MessageConfig(
@@ -30,10 +38,11 @@ data class MessageConfig(
         val playerCommandOnly: String = "You must be a player to use this command.",
         @SerialName("unexpected-error")
         val unexpectedError: String = "An unexpected error occurred. Please try again.",
+        @YamlComment("Placeholders: {label}")
         private val help: String = """
             $HEAD &dHELP
-            &d/{0} &rreload
-            &d/{0} &r<command> &7- every x-command runs here without the x, e.g. &f/{0} broadcast
+            &d/{label} &rreload
+            &d/{label} &r<command> &7- every x-command runs here without the x, e.g. &f/{label} broadcast
         """.trimIndent(),
         val message: Message = Message(),
         val reload: Reload = Reload(),
@@ -52,42 +61,49 @@ data class MessageConfig(
         val announce: Announce = Announce(),
         val characters: Characters = Characters(),
     ) {
-        fun help(label: String): String = help.formatArgs(label)
+        fun help(label: String): String = named(help, "label" to label)
         @Serializable
         data class Message(
-            private val usage: String = "Usage: &d/{0} &r<target> [message]",
+            @YamlComment("Placeholders: {label}")
+            private val usage: String = "Usage: &d/{label} &r<target> [message]",
+            @YamlComment("Placeholders: {label}")
             @SerialName("reply-usage")
-            private val replyUsage: String = "Usage: &d/{0} &r<message>",
+            private val replyUsage: String = "Usage: &d/{label} &r<message>",
             @SerialName("no-reply")
             val noReply: String = "You have no one to reply to.",
             val player: Recipient = Recipient(),
             val console: Recipient = Recipient(),
             val self: String = "You can't message yourself!",
+            @YamlComment("Placeholders: {player}")
             @SerialName("target-invalid")
-            private val targetInvalid: String = "No player called {0} has joined.",
+            private val targetInvalid: String = "No player called {player} has joined.",
+            @YamlComment("Placeholders: {player}")
             @SerialName("target-offline")
-            private val targetOffline: String = "{0} is offline.",
+            private val targetOffline: String = "{player} is offline.",
             @SerialName("no-players")
             val noPlayers: String = "No other players are online!",
+            @YamlComment("Placeholders: {player}")
             @SerialName("declined")
-            private val declined: String = "{0} isn't accepting messages from you.",
+            private val declined: String = "{player} isn't accepting messages from you.",
         ) {
-            fun targetOffline(playerName: String): String = targetOffline.formatArgs(playerName)
-            fun declined(playerName: String): String = declined.formatArgs(playerName)
+            fun targetOffline(playerName: String): String = named(targetOffline, "player" to playerName)
+            fun declined(playerName: String): String = named(declined, "player" to playerName)
             @Serializable
             data class Recipient(
-                private val sender: String = "&7To {1}: {2}",
-                private val target: String = "&7From {0}: {2}",
+                @YamlComment("Placeholders: {sender}, {target}, {message}")
+                private val sender: String = "&7To {target}: {message}",
+                @YamlComment("Placeholders: {sender}, {target}, {message}")
+                private val target: String = "&7From {sender}: {message}",
             ) {
                 /** [resolve] expands placeholders in the raw template, before [message] is inserted. */
                 fun sender(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
-                    resolve(sender).formatArgs(senderName, targetName, message)
+                    named(resolve(sender), "sender" to senderName, "target" to targetName, "message" to message)
                 fun target(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
-                    resolve(target).formatArgs(senderName, targetName, message)
+                    named(resolve(target), "sender" to senderName, "target" to targetName, "message" to message)
             }
-            fun usage(label: String): String = usage.formatArgs(label)
-            fun replyUsage(label: String): String = replyUsage.formatArgs(label)
-            fun targetInvalid(playerName: String): String = targetInvalid.formatArgs(playerName)
+            fun usage(label: String): String = named(usage, "label" to label)
+            fun replyUsage(label: String): String = named(replyUsage, "label" to label)
+            fun targetInvalid(playerName: String): String = named(targetInvalid, "player" to playerName)
         }
 
         @Serializable
@@ -97,37 +113,44 @@ data class MessageConfig(
 
         @Serializable
         data class Spam(
+            @YamlComment("Placeholders: {label}")
             private val usage: String = """$HEAD &dSPAM HELP
-                &d/{0} &rsay <repeat> <message>
-                &d/{0} &rstop
+                &d/{label} &rsay <repeat> <message>
+                &d/{label} &rstop
             """.trimIndent(),
             val stop: String = "Stopped spamming.",
         ) {
-            fun usage(label: String): String = usage.formatArgs(label)
+            fun usage(label: String): String = named(usage, "label" to label)
         }
 
         @Serializable
         data class Ignore(
-            private val usage: String = "Usage: &d/{0} &r<player>",
+            @YamlComment("Placeholders: {label}")
+            private val usage: String = "Usage: &d/{label} &r<player>",
             val self: String = "You can't ignore yourself!",
-            private val added: String = "You are now ignoring {0}.",
-            private val removed: String = "You are no longer ignoring {0}.",
+            @YamlComment("Placeholders: {player}")
+            private val added: String = "You are now ignoring {player}.",
+            @YamlComment("Placeholders: {player}")
+            private val removed: String = "You are no longer ignoring {player}.",
+            @YamlComment("Placeholders: {player}")
             @SerialName("target-invalid")
-            private val targetInvalid: String = "No player called {0} has joined.",
+            private val targetInvalid: String = "No player called {player} has joined.",
             @SerialName("blocked-by-target")
             val blockedByTarget: String = "You cannot message this player.",
-            private val exempt: String = "{0} can't be ignored.",
+            @YamlComment("Placeholders: {player}")
+            private val exempt: String = "{player} can't be ignored.",
         ) {
-            fun exempt(targetName: String): String = exempt.formatArgs(targetName)
-            fun usage(label: String): String = usage.formatArgs(label)
-            fun added(targetName: String): String = added.formatArgs(targetName)
-            fun removed(targetName: String): String = removed.formatArgs(targetName)
-            fun targetInvalid(playerName: String): String = targetInvalid.formatArgs(playerName)
+            fun exempt(targetName: String): String = named(exempt, "player" to targetName)
+            fun usage(label: String): String = named(usage, "label" to label)
+            fun added(targetName: String): String = named(added, "player" to targetName)
+            fun removed(targetName: String): String = named(removed, "player" to targetName)
+            fun targetInvalid(playerName: String): String = named(targetInvalid, "player" to playerName)
         }
 
         @Serializable
         data class Mute(
-            private val usage: String = "Usage: &d/{0} &r<players|broadcasts|messages>",
+            @YamlComment("Placeholders: {label}")
+            private val usage: String = "Usage: &d/{label} &r<players|broadcasts|messages>",
             val players: State = State(
                 "Global chat muted; you no longer see other players' messages.",
                 "Global chat unmuted."
@@ -141,7 +164,7 @@ data class MessageConfig(
                 "Private messages turned on."
             ),
         ) {
-            fun usage(label: String): String = usage.formatArgs(label)
+            fun usage(label: String): String = named(usage, "label" to label)
         }
 
         @Serializable
@@ -150,10 +173,12 @@ data class MessageConfig(
                 "Command spy enabled.",
                 "Command spy disabled."
             ),
-            private val format: String = "&7[CommandSpy] &f{0}&7: &f/{1}",
+            @YamlComment("Placeholders: {player}, {command}")
+            private val format: String = "&7[CommandSpy] &f{player}&7: &f/{command}",
         ) {
+            /** The command is what a player typed, so it is shown as it is written: it cannot bring formatting or a click action to a staff member. */
             fun format(playerName: String, command: String, resolve: (String) -> String = { it }): String =
-                resolve(format).formatArgs(playerName, command)
+                named(resolve(format), "player" to playerName, "command" to command.verbatim())
         }
 
         @Serializable
@@ -162,43 +187,51 @@ data class MessageConfig(
                 "Social spy enabled.",
                 "Social spy disabled."
             ),
-            private val format: String = "&7[SocialSpy] &f{0} &7-> &f{1}&7: &f{2}",
+            @YamlComment("Placeholders: {sender}, {target}, {message}")
+            private val format: String = "&7[SocialSpy] &f{sender} &7-> &f{target}&7: &f{message}",
         ) {
             fun format(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
-                resolve(format).formatArgs(senderName, targetName, message)
+                named(resolve(format), "sender" to senderName, "target" to targetName, "message" to message)
         }
 
         @Serializable
         data class Nickname(
-            private val usage: String = "Usage: &d/{0} &r[player|uuid] <nickname|reset|off>",
-            private val set: String = "Your nickname is now &r{0}&a.",
+            @YamlComment("Placeholders: {label}")
+            private val usage: String = "Usage: &d/{label} &r[player|uuid] <nickname|reset|off>",
+            @YamlComment("Placeholders: {nickname}")
+            private val set: String = "Your nickname is now &r{nickname}&a.",
+            @YamlComment("Placeholders: {player}, {nickname}")
             @SerialName("set-other")
-            private val setOther: String = "{0}'s nickname is now &r{1}&a.",
+            private val setOther: String = "{player}'s nickname is now &r{nickname}&a.",
             val reset: String = "Your nickname has been reset.",
+            @YamlComment("Placeholders: {player}")
             @SerialName("reset-other")
-            private val resetOther: String = "{0}'s nickname has been reset.",
+            private val resetOther: String = "{player}'s nickname has been reset.",
+            @YamlComment("Placeholders: {player}")
             @SerialName("target-invalid")
-            private val targetInvalid: String = "No player called {0} has joined.",
+            private val targetInvalid: String = "No player called {player} has joined.",
+            @YamlComment("Placeholders: {max}")
             @SerialName("too-long")
-            private val tooLong: String = "Nicknames can be at most {0} characters long.",
+            private val tooLong: String = "Nicknames can be at most {max} characters long.",
             val invalid: String = "A nickname can't be empty or contain spaces.",
             val taken: String = "That nickname is already taken.",
             val canceled: String = "The nickname change was canceled.",
             val disabled: String = "Nicknames are disabled.",
         ) {
-            fun usage(label: String): String = usage.formatArgs(label)
-            fun set(nickname: String): String = set.formatArgs(nickname)
-            fun setOther(targetName: String, nickname: String): String = setOther.formatArgs(targetName, nickname)
-            fun resetOther(targetName: String): String = resetOther.formatArgs(targetName)
-            fun targetInvalid(playerName: String): String = targetInvalid.formatArgs(playerName)
-            fun tooLong(max: Int): String = tooLong.formatArgs(max)
+            fun usage(label: String): String = named(usage, "label" to label)
+            fun set(nickname: String): String = named(set, "nickname" to nickname)
+            fun setOther(targetName: String, nickname: String): String = named(setOther, "player" to targetName, "nickname" to nickname)
+            fun resetOther(targetName: String): String = named(resetOther, "player" to targetName)
+            fun targetInvalid(playerName: String): String = named(targetInvalid, "player" to playerName)
+            fun tooLong(max: Int): String = named(tooLong, "max" to max)
         }
 
         @Serializable
         data class Broadcast(
-            private val usage: String = "Usage: &d/{0} &r<message>",
-            @YamlComment("{0} is the message.")
-            val format: String = "&8[&6Broadcast&8] &f{0}",
+            @YamlComment("Placeholders: {label}")
+            private val usage: String = "Usage: &d/{label} &r<message>",
+            @YamlComment("Placeholders: {message}")
+            val format: String = "&8[&6Broadcast&8] &f{message}",
             @SerialName("nobody-online")
             val nobodyOnline: String = "Nobody is online here, so the broadcast was not sent.",
             @SerialName("nobody-to-carry")
@@ -206,116 +239,139 @@ data class MessageConfig(
             @SerialName("local-only")
             val localOnly: String = "Global messages need Velocity forwarding enabled and a player online to carry them; only this server saw it.",
         ) {
-            fun usage(label: String): String = usage.formatArgs(label)
+            fun usage(label: String): String = named(usage, "label" to label)
         }
 
         @Serializable
         data class Announce(
-            private val usage: String = "Usage: &d/{0} &r<announcement> [player]",
-            private val unknown: String = "No announcement named '{0}'.",
-            private val disabled: String = "Announcement '{0}' is disabled.",
-            private val played: String = "Played '{0}' for {1}.",
+            @YamlComment("Placeholders: {label}")
+            private val usage: String = "Usage: &d/{label} &r<announcement> [player]",
+            @YamlComment("Placeholders: {announcement}")
+            private val unknown: String = "No announcement named '{announcement}'.",
+            @YamlComment("Placeholders: {announcement}")
+            private val disabled: String = "Announcement '{announcement}' is disabled.",
+            @YamlComment("Placeholders: {announcement}, {player}")
+            private val played: String = "Played '{announcement}' for {player}.",
+            @YamlComment("Placeholders: {announcement}")
             @SerialName("played-for-all")
-            private val playedForAll: String = "Played '{0}'.",
+            private val playedForAll: String = "Played '{announcement}'.",
+            @YamlComment("Placeholders: {announcement}")
             @SerialName("nobody-online")
-            private val nobodyOnline: String = "Nobody is online here, so announcement '{0}' did not run.",
+            private val nobodyOnline: String = "Nobody is online here, so announcement '{announcement}' did not run.",
+            @YamlComment("Placeholders: {announcement}")
             @SerialName("nobody-to-carry")
-            private val nobodyToCarry: String = "A global announcement needs a player online here to carry it, so '{0}' did not run anywhere.",
+            private val nobodyToCarry: String = "A global announcement needs a player online here to carry it, so '{announcement}' did not run anywhere.",
+            @YamlComment("Placeholders: {announcement}")
             @SerialName("nobody-on-targets")
-            private val nobodyOnTargets: String = "Nobody is online on any server announcement '{0}' applies to, so it did not run.",
+            private val nobodyOnTargets: String = "Nobody is online on any server announcement '{announcement}' applies to, so it did not run.",
+            @YamlComment("Placeholders: {player}")
             @SerialName("target-invalid")
-            private val targetInvalid: String = "No player called {0} has joined.",
+            private val targetInvalid: String = "No player called {player} has joined.",
             @SerialName("local-only")
             val localOnly: String = "Global messages need Velocity forwarding enabled and a player online to carry them; only this server ran it.",
             @SerialName("proxy-silent")
             val proxySilent: String = "The proxy did not answer, so it is not known whether the announcement ran on the other servers.",
         ) {
-            fun usage(label: String): String = usage.formatArgs(label)
-            fun unknown(key: String): String = unknown.formatArgs(key)
-            fun disabled(key: String): String = disabled.formatArgs(key)
-            fun played(key: String, playerName: String): String = played.formatArgs(key, playerName)
-            fun playedForAll(key: String): String = playedForAll.formatArgs(key)
-            fun nobodyOnline(key: String): String = nobodyOnline.formatArgs(key)
-            fun nobodyToCarry(key: String): String = nobodyToCarry.formatArgs(key)
-            fun nobodyOnTargets(key: String): String = nobodyOnTargets.formatArgs(key)
-            fun targetInvalid(playerName: String): String = targetInvalid.formatArgs(playerName)
+            fun usage(label: String): String = named(usage, "label" to label)
+            fun unknown(key: String): String = named(unknown, "announcement" to key)
+            fun disabled(key: String): String = named(disabled, "announcement" to key)
+            fun played(key: String, playerName: String): String = named(played, "announcement" to key, "player" to playerName)
+            fun playedForAll(key: String): String = named(playedForAll, "announcement" to key)
+            fun nobodyOnline(key: String): String = named(nobodyOnline, "announcement" to key)
+            fun nobodyToCarry(key: String): String = named(nobodyToCarry, "announcement" to key)
+            fun nobodyOnTargets(key: String): String = named(nobodyOnTargets, "announcement" to key)
+            fun targetInvalid(playerName: String): String = named(targetInvalid, "player" to playerName)
         }
 
         @Serializable
         data class Characters(
+            @YamlComment("Placeholders: {characters}")
             @SerialName("blocked")
-            private val blocked: String = "Your message wasn't sent: these characters aren't allowed here: {0}",
-            private val stripped: String = "Some characters aren't allowed here ({0}) and were removed from your message.",
+            private val blocked: String = "Your message wasn't sent: these characters aren't allowed here: {characters}",
+            @YamlComment("Placeholders: {characters}")
+            private val stripped: String = "Some characters aren't allowed here ({characters}) and were removed from your message.",
+            @YamlComment("Placeholders: {player}, {characters}")
             @SerialName("alert-chat")
-            private val alertChat: String = "&eXaliChat &8> &f{0} &7used characters that aren't allowed in chat: &f{1}",
+            private val alertChat: String = "&eXaliChat &8> &f{player} &7used characters that aren't allowed in chat: &f{characters}",
+            @YamlComment("Placeholders: {player}, {characters}")
             @SerialName("alert-message")
-            private val alertMessage: String = "&eXaliChat &8> &f{0} &7used characters that aren't allowed in a private message: &f{1}",
+            private val alertMessage: String = "&eXaliChat &8> &f{player} &7used characters that aren't allowed in a private message: &f{characters}",
         ) {
-            fun alertChat(player: String, characters: String): String = alertChat.formatArgs(player, characters)
-            fun alertMessage(player: String, characters: String): String = alertMessage.formatArgs(player, characters)
-            fun blocked(characters: String): String = blocked.formatArgs(characters)
-            fun stripped(characters: String): String = stripped.formatArgs(characters)
+            fun alertChat(player: String, characters: String): String = named(alertChat, "player" to player, "characters" to characters)
+            fun alertMessage(player: String, characters: String): String = named(alertMessage, "player" to player, "characters" to characters)
+            fun blocked(characters: String): String = named(blocked, "characters" to characters)
+            fun stripped(characters: String): String = named(stripped, "characters" to characters)
         }
 
         @Serializable
         data class Interactive(
             val expired: String = "That preview has expired.",
+            @YamlComment("Placeholders: {player}")
             @SerialName("inventory-title")
-            private val inventoryTitle: String = "{0}'s inventory",
+            private val inventoryTitle: String = "{player}'s inventory",
+            @YamlComment("Placeholders: {player}")
             @SerialName("ender-title")
-            private val enderTitle: String = "{0}'s ender chest",
-            private val hover: String = "Click to view {0}'s contents",
+            private val enderTitle: String = "{player}'s ender chest",
+            @YamlComment("Placeholders: {player}")
+            private val hover: String = "Click to view {player}'s contents",
         ) {
-            fun inventoryTitle(playerName: String): String = inventoryTitle.formatArgs(playerName)
-            fun enderTitle(playerName: String): String = enderTitle.formatArgs(playerName)
-            fun hover(playerName: String): String = hover.formatArgs(playerName)
+            fun inventoryTitle(playerName: String): String = named(inventoryTitle, "player" to playerName)
+            fun enderTitle(playerName: String): String = named(enderTitle, "player" to playerName)
+            fun hover(playerName: String): String = named(hover, "player" to playerName)
         }
 
         @Serializable
         data class ChatLog(
-            private val usage: String = "Usage: &d/{0} &r[player:<name>] [since:<dur>] [text:<term>] [server:<name|*>] [page:<n>]",
+            @YamlComment("Placeholders: {label}")
+            private val usage: String = "Usage: &d/{label} &r[player:<name>] [since:<dur>] [text:<term>] [server:<name|*>] [page:<n>]",
+            @YamlComment("Placeholders: {label}")
             private val help: String = """
                 $HEAD &dLOG HELP
-                &d/{0} &r[player:<name|uuid>] [since:<dur>] [text:<word>] [server:<name|*>] [page:<n>]
+                &d/{label} &r[player:<name|uuid>] [since:<dur>] [text:<word>] [server:<name|*>] [page:<n>]
                 &dplayer: &rOnly this player's messages (name or UUID).
                 &dsince: &rOnly newer than this, e.g. 30m, 2h, 1d.
                 &dtext: &rOnly messages containing this word.
                 &dserver: &rA server name, or * for all servers. Defaults to this one.
                 &dpage: &rShow this page; alone, it reuses your last search.
-                &d/{0} export &r<filename> [filters] &7- save matches to exports/<filename>.txt
-                &d/{0} import &r<filename> &7- view an exported file
-                &7Example: &f/{0} player:Steve since:1h text:hello
+                &d/{label} export &r<filename> [filters] &7- save matches to exports/<filename>.txt
+                &d/{label} import &r<filename> &7- view an exported file
+                &7Example: &f/{label} player:Steve since:1h text:hello
             """.trimIndent(),
             @SerialName("no-results")
             val noResults: String = "No matching chat log entries found.",
+            @YamlComment("Placeholders: {label}")
             @SerialName("export-usage")
-            private val exportUsage: String = "Usage: &d/{0} export &r<filename> [player:<name>] [since:<dur>] [text:<word>] [server:<name|*>]",
+            private val exportUsage: String = "Usage: &d/{label} export &r<filename> [player:<name>] [since:<dur>] [text:<word>] [server:<name|*>]",
+            @YamlComment("Placeholders: {label}")
             @SerialName("import-usage")
-            private val importUsage: String = "Usage: &d/{0} import &r<filename>",
+            private val importUsage: String = "Usage: &d/{label} import &r<filename>",
             @SerialName("file-invalid")
             val fileInvalid: String = "Filenames may only contain letters, numbers, '.', '_' and '-'.",
+            @YamlComment("Placeholders: {filename}")
             @SerialName("file-missing")
-            private val fileMissing: String = "No export named '{0}' was found.",
-            private val exported: String = "&7Exported &f{0} &7entries to &f{1}",
-            private val header: String = "&7Showing page {0}/{1} ({2} results)",
-            @YamlComment("The date and time line above each entry.")
-            private val time: String = "&7{0}",
-            @YamlComment("Prefix of the username and message line; {0} is the username.")
-            private val entry: String = "&f{0}&7: &f",
+            private val fileMissing: String = "No export named '{filename}' was found.",
+            @YamlComment("Placeholders: {count}, {file}")
+            private val exported: String = "&7Exported &f{count} &7entries to &f{file}",
+            @YamlComment("Placeholders: {current_page}, {last_page}, {elements}")
+            private val header: String = "&7Showing page {current_page}/{last_page} ({elements} results)",
+            @YamlComment("The date and time line above each entry. Placeholders: {time}")
+            private val time: String = "&7{time}",
+            @YamlComment("Prefix of the username and message line; {player} is the username.")
+            private val entry: String = "&f{player}&7: &f",
             @SerialName("page-prev")
             val pagePrev: String = "&d« Prev",
             @SerialName("page-next")
             val pageNext: String = "&dNext »",
         ) {
-            fun usage(label: String): String = usage.formatArgs(label)
-            fun help(label: String): String = help.formatArgs(label)
-            fun exportUsage(label: String): String = exportUsage.formatArgs(label)
-            fun importUsage(label: String): String = importUsage.formatArgs(label)
-            fun fileMissing(name: String): String = fileMissing.formatArgs(name)
-            fun exported(count: Int, path: String): String = exported.formatArgs(count, path)
-            fun header(page: Int, totalPages: Int, totalItems: Int): String = header.formatArgs(page, totalPages, totalItems)
-            fun time(dateTime: String): String = time.formatArgs(dateTime)
-            fun entry(name: String): String = entry.formatArgs(name)
+            fun usage(label: String): String = named(usage, "label" to label)
+            fun help(label: String): String = named(help, "label" to label)
+            fun exportUsage(label: String): String = named(exportUsage, "label" to label)
+            fun importUsage(label: String): String = named(importUsage, "label" to label)
+            fun fileMissing(name: String): String = named(fileMissing, "filename" to name)
+            fun exported(count: Int, path: String): String = named(exported, "count" to count, "file" to path)
+            fun header(page: Int, totalPages: Int, totalItems: Int): String = named(header, "current_page" to page, "last_page" to totalPages, "elements" to totalItems)
+            fun time(dateTime: String): String = named(time, "time" to dateTime)
+            fun entry(name: String): String = named(entry, "player" to name)
         }
     }
 }

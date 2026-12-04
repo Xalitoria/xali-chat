@@ -2,6 +2,7 @@ package mc.xalitoria.chat.paper.listener
 
 import com.xalitoria.util.message.*
 import io.papermc.paper.event.player.AsyncChatEvent
+import mc.xalitoria.chat.paper.util.ChatFormat
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
@@ -38,9 +39,8 @@ class ChatEvent(private val plugin: XaliChat) : Listener {
         val template = plugin.config.data.chatFormat.withPlaceholders(player)
         val tokens = plugin.interactive.expand(player, rawText)
         val links = player.mayLink()
-        fun render(viewer: CommandSender?) = template
-            .withRelationalPlaceholders(viewer, player)
-            .formatArgs(player.name, rawText.stripColors(player))
+        val typed = rawText.stripColors(player)
+        fun render(viewer: CommandSender?) = ChatFormat.fill(template.withRelationalPlaceholders(viewer, player), player.name, typed)
             .toComponent()
             .let { if (links) it.linkified() else it }
             .let { with(plugin.interactive) { it.expandTokens(tokens) } }

@@ -98,6 +98,10 @@ A YAML file the plugin writes (the configuration, the language; on the proxy too
 **never rewritten after**, so your comments and layout stay. A setting or message that a later version adds takes its default
 until you add it yourself; to get a fresh file with everything in it, rename yours and reload.
 
+A message of the language file names its values: `{player} is offline.` The comment above it lists the names it takes, and a
+translation can use them in any order, more than once, or not at all. Files written before 1.6 filled them by position (`{0}`,
+`{1}`, in the order the comment lists the names, in `chat-format` too), and those keep working.
+
 `/xalichat reload` reads the configuration, the messages and `announcements.yml` again. On the proxy, `/xalichatv reload`
 reloads the proxy's own plugin and `/xalichatv greload` the proxy and every server, see [Velocity relay](#velocity-relay).
 
@@ -107,7 +111,7 @@ reloads the proxy's own plugin and `/xalichatv greload` the proxy and every serv
 |---|---|---|
 | `debug` | `false` | Verbose logging. |
 | `language` | `en-us` | Name of the language file. |
-| `chat-format` | `<{0}> {1}` | `{0}` is the name, `{1}` the message. `{vault_prefix}`, `{vault_suffix}`, `{vault_group}` and PlaceholderAPI placeholders work. |
+| `chat-format` | `<{player}> {message}` | `{player}` is the name, `{message}` the message. `{vault_prefix}`, `{vault_suffix}`, `{vault_group}` and PlaceholderAPI placeholders work. |
 | `interactive-chat` | `true` | Expand [`[item]`, `[inv]`, `[ender]` and `[ping]`](#interactive-chat). Applies on reload. |
 | `protocolor` | `true` | ProtocolLib packet listeners. Turn off to rule out a ProtocolLib conflict without removing the plugin. Applies on reload. |
 | `cross-server-messages` | `true` | Private messages to and from other servers behind the proxy, see [Velocity relay](#velocity-relay). |
@@ -193,7 +197,7 @@ to carry the message. Without Velocity forwarding they fall back to this server 
 but nobody is online here, they say nothing was sent anywhere. On an empty server `/xbroadcast` and `/xannounce` also
 report that nobody is online instead of claiming to have run.
 
-`/xbroadcast` wraps the message in `commands.broadcast.format` of the language file. The sender's formatting is limited
+`/xbroadcast` wraps the message in `commands.broadcast.format` of the language file, where `{message}` is. The sender's formatting is limited
 by `xalichat.format.broadcast.*` (see [Formatting](#formatting)): a tag the sender may not use is removed, and so is a
 code (`&c` without `.color`). Announcements are written by administrators and use everything. Broadcasts and
 announcements parse with their own `Colorizer`, not the shared color parser, so CMI gradients (`{#a0a>}`) are not
@@ -557,7 +561,7 @@ dependency of the plugin (`join-classpath` on; optional if the plugin can do wit
 - **`PrivateMessageGate`** is registered by the plugin:
   `servicesManager.register(PrivateMessageGate::class.java, gate, plugin, ServicePriority.Normal)`. XaliChat asks every
   gate before it delivers a private message to a player on its server, for a sender on that server and for one that
-  reached it through the proxy. If any gate says no, the sender is told `"{0} isn't accepting messages from you."`
+  reached it through the proxy. If any gate says no, the sender is told `"{player} isn't accepting messages from you."`
   (`commands.message.declined` in the language file) and nothing is delivered. The question is asked on the main thread
   for every message, so a gate answers from memory. Senders with `xalichat.bypass.message.ignore` skip the gates.
   [XaliFriends](../friends/README.md) uses it for players who take messages from friends only.
@@ -1041,6 +1045,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders) and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
 | `chat/paper` `Announce` | Whether an announcement starts (unknown, disabled, server filter, nobody online) and default language messages for empty servers. |
+| `chat/paper` `Messages` | The language file and `chat-format`: values filled by name, files that use positions, and a spied command that cannot run anything. |
 | `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
 
 ```console

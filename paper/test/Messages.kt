@@ -1,0 +1,66 @@
+import com.charleskorn.kaml.Yaml
+import com.xalitoria.util.message.MINI
+import com.xalitoria.util.message.verbatim
+import mc.xalitoria.chat.paper.data.config.MainConfig
+import mc.xalitoria.chat.paper.data.config.MessageConfig
+import mc.xalitoria.chat.paper.util.ChatFormat
+import mc.xalitoria.chat.paper.util.Colorizer
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class Messages {
+    private val commands = MessageConfig().commands
+
+    @Test
+    fun noDefaultMessageIsFilledByPosition() {
+        val text = Yaml.default.encodeToString(MessageConfig.serializer(), MessageConfig())
+        assertFalse(Regex("""\{\d+""").containsMatchIn(text), text)
+    }
+
+    @Test
+    fun valuesAreFilledByName() {
+        assertEquals("&7To Bob: hi", commands.message.player.sender("Alice", "Bob", "hi"))
+        assertEquals("&7From Alice: hi", commands.message.player.target("Alice", "Bob", "hi"))
+        assertEquals("Bob is offline.", commands.message.targetOffline("Bob"))
+    }
+
+    @Test
+    fun aLanguageFileWithPositionsKeepsWorking() {
+        val old = Yaml.default.decodeFromString(
+            MessageConfig.serializer(),
+            """
+            commands:
+              message:
+                target-offline: "{0} went away."
+                player:
+                  sender: "{0} > {1}: {2}"
+            """.trimIndent(),
+        )
+        assertEquals("Bob went away.", old.commands.message.targetOffline("Bob"))
+        assertEquals("Alice > Bob: hi", old.commands.message.player.sender("Alice", "Bob", "hi"))
+    }
+
+    @Test
+    fun aMessageThatNamesAPlaceholderStaysText() {
+        assertEquals("&7To Bob: {sender} {0}", commands.message.player.sender("Alice", "Bob", "{sender} {0}"))
+        assertEquals("<Alice> {player} {0}", ChatFormat.fill(MainConfig().chatFormat, "Alice", "{player} {0}"))
+        assertEquals("Alice: hi", ChatFormat.fill("{0}: {1}", "Alice", "hi"))
+    }
+
+    @Test
+    fun aSpiedCommandCannotRunAnythingForTheStaffMember() {
+        val attack = "x <click:run_command:/op me>click</click>"
+        val shown = commands.commandSpy.format("Mallory", attack)
+        assertTrue(attack.verbatim() in shown, shown)
+        assertTrue(MINI.deserialize(shown).children().none { it.clickEvent() != null })
+    }
+
+    @Test
+    fun theBroadcastFormatTakesTheMessageByNameOrPosition() {
+        val named = Colorizer.parse(commands.broadcast.format, "Hello")
+        val positional = Colorizer.parse("&8[&6Broadcast&8] &f{0}", "Hello")
+        assertEquals(positional, named)
+    }
+}

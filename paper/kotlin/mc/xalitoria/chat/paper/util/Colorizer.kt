@@ -30,8 +30,11 @@ object Colorizer {
         Permissions.DECOR_RESET.map { "decor.$it" } + "decor.*" to StandardTags.reset(),
     )
 
+    private val NAMED = Regex("""\{(?:message|0)}""")
+    private val POSITION = Regex("""\{0}""")
+
     /**
-     * Parses [template], a trusted string, with [text] in place of its `{0}`. When [sender] is given, [text] keeps only
+     * Parses [template], a trusted string, with [text] in place of its `{message}` (or `{0}`, as it was written before). When [sender] is given, [text] keeps only
      * the formatting `<prefix>.*` permissions allow them (e.g. `xalichat.format.broadcast.color`) and the rest is
      * stripped; without one, [text] is as trusted as the template. Codes are converted before the two are joined, so
      * text can't build a code out of the gap a stripped tag leaves.
@@ -48,6 +51,8 @@ object Colorizer {
             val denied = gated.filter { entry -> entry.first.none { sender.hasPermission("$prefix.$it") } }.map { it.second } + Permissions.deniedTags(sender, prefix)
             if (denied.isNotEmpty()) body = MiniMessage.builder().tags(TagResolver.resolver(denied)).build().stripTags(body)
         }
-        return MINI.deserialize(template.componentColors().replace("{0}", body))
+        // With no text there is nothing a `{message}` could stand for, and it stays as written (an announcement's line).
+        val slot = if (text.isEmpty()) POSITION else NAMED
+        return MINI.deserialize(slot.replace(template.componentColors()) { body })
     }
 }

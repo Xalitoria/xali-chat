@@ -13,11 +13,11 @@ data class MainConfig(
     val debug: Boolean = false,
     val language: String = "en-us",
     @YamlComment(
-        "{0} is the name, {1} the message.",
+        "Placeholders: {player}, {message}",
         "{vault_prefix}, {vault_suffix}, {vault_group} and PlaceholderAPI placeholders are supported.",
     )
     @SerialName("chat-format")
-    val chatFormat: String = "<{0}> {1}",
+    val chatFormat: String = "<{player}> {message}",
     @YamlComment("Expands [item], [inv], [ender] and [ping] in chat into hoverable or clickable components. Applies on reload.")
     @SerialName("interactive-chat")
     val interactiveChat: Boolean = true,
