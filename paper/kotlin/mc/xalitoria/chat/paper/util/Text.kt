@@ -34,7 +34,7 @@ val CHAT_MINI: MiniMessage = MiniMessage.builder()
  * colors, decorations and gradients intact while leaving nothing a viewer could click or hover.
  */
 private fun Component.withoutInteractivity(): Component =
-    clickEvent(null).hoverEvent(null as HoverEvent<*>?).children(children().map { it.withoutInteractivity() })
+    clickEvent(null).hoverEvent(null as HoverEvent<*>?).insertion(null).children(children().map { it.withoutInteractivity() })
 
 /**
  * Parses untrusted text such as logged chat so it reads like the original message did: colors, decorations, and

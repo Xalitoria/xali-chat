@@ -1,5 +1,7 @@
 package mc.xalitoria.chat.paper.data.constants
 
+import com.xalitoria.util.message.escapeUnclosedTags
+import com.xalitoria.util.message.verbatim
 import com.xalitoria.util.color.*
 import com.xalitoria.util.bukkit.hasAnyPermission
 import com.xalitoria.util.bukkit.hasPermission
@@ -124,8 +126,23 @@ object Permissions {
         target: Permissible,
         permissionPrefix: String = FORMAT_GLOBAL,
     ): String {
+        // What is taken out can leave its two sides forming a tag or a code (`<cl<red>ick:...>`), so what is left is checked again until
+        // nothing changes. Text that is still changing after many passes was made to do that, and is shown as typed, with no formatting.
+        var text = this
+        repeat(STRIP_PASSES) {
+            val stripped = text.stripOnce(target, permissionPrefix)
+            // A tag left open could be finished by what follows the text in a message.
+            if (stripped == text) return text.escapeUnclosedTags()
+            text = stripped
+        }
+        return verbatim()
+    }
+
+    private const val STRIP_PASSES = 32
+
+    private fun String.stripOnce(target: Permissible, permissionPrefix: String): String {
         // '<' catches raw MiniMessage tags (e.g. a typed <click:...>), which use neither '&' nor '{'.
-        if ('&' !in this && '{' !in this && '<' !in this) return this
+        if ('&' !in this && '{' !in this && '<' !in this && '\u00a7' !in this) return this
         val tagsToStrip = mutableSetOf<TagResolver>()
 
         var message = if (target.hasPermission(permissionPrefix, "gradient")) applyColors()

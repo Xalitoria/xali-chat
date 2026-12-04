@@ -1,5 +1,6 @@
 package mc.xalitoria.chat.paper.util
 
+import com.xalitoria.util.message.escapeUnclosedTags
 import com.xalitoria.util.color.componentColors
 import com.xalitoria.util.message.MINI
 import mc.xalitoria.chat.paper.data.constants.Permissions
@@ -30,6 +31,12 @@ object Colorizer {
         Permissions.DECOR_RESET.map { "decor.$it" } + "decor.*" to StandardTags.reset(),
     )
 
+    /** [text] without the tags [stripper] knows, stripped again for as long as what a tag stood between forms another. */
+    private tailrec fun stripAll(stripper: MiniMessage, text: String): String {
+        val stripped = stripper.stripTags(text)
+        return if (stripped == text) text else stripAll(stripper, stripped)
+    }
+
     private val NAMED = Regex("""\{(?:message|0)}""")
     private val POSITION = Regex("""\{0}""")
 
@@ -49,7 +56,8 @@ object Colorizer {
         if (sender != null) {
             // The tags that do more than color text are the exact node's or an operator's, never a wildcard's (Permissions.deniedTags).
             val denied = gated.filter { entry -> entry.first.none { sender.hasPermission("$prefix.$it") } }.map { it.second } + Permissions.deniedTags(sender, prefix)
-            if (denied.isNotEmpty()) body = MiniMessage.builder().tags(TagResolver.resolver(denied)).build().stripTags(body)
+            if (denied.isNotEmpty()) body = stripAll(MiniMessage.builder().tags(TagResolver.resolver(denied)).build(), body)
+            body = body.escapeUnclosedTags()
         }
         // With no text there is nothing a `{message}` could stand for, and it stays as written (an announcement's line).
         val slot = if (text.isEmpty()) POSITION else NAMED

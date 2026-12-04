@@ -753,8 +753,13 @@ so in its log and leaves the page off. The servers' own `plan.page` can stay on,
 ### Formatting
 
 Each prefix accepts the same sub-nodes: `<prefix>.gradient`, `.color`, `.shadow`, `.decor.<name|*>` and
-`.tag.<name>`. Formatting the sender lacks is stripped from the message. The tags that do more than color text are
+`.tag.<name>`. Formatting the sender lacks is stripped from the message, again and again for as long as what is left
+forms another tag or code (`<cl<red>ick:...>`), and a tag that is not closed is shown as typed. The tags that do more than color text are
 stricter, for every prefix: see [Risky tags](#risky-tags).
+
+> [!WARNING]
+> Up to 1.5 a player without any formatting permission could type a split tag (`<cl<red>ick:run_command:...>`) that became a working
+> click. A nickname set with one then is still stored: reset nicknames that hold a `<`.
 
 `<prefix>.link` is different: it does not allow a tag, it makes **web addresses typed as plain text clickable**. With
 `xalichat.format.global.link` a player's `https://example.com`, `http://example.com` or `www.example.com` in public chat
@@ -1045,6 +1050,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders) and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
 | `chat/paper` `Announce` | Whether an announcement starts (unknown, disabled, server filter, nobody online) and default language messages for empty servers. |
+| `chat/paper` `Injection` | Text from a player without the permissions never becomes a tag that clicks, hovers or inserts, in chat, private messages or broadcasts, with random mixes of the pieces. |
 | `chat/paper` `Messages` | The language file and `chat-format`: values filled by name, files that use positions, and a spied command that cannot run anything. |
 | `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
 

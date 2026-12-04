@@ -118,5 +118,5 @@ object StaffHook {
     }
 
     /** What `CommandSender.send` does to a text before it sends it, so that a message in a channel looks as it does in chat. */
-    private fun String.render(): Component = MINI.deserialize(applyColors(true).componentColors())
+    private fun String.render(): Component = MINI.deserialize(applyColors().componentColors())
 }
