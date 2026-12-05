@@ -139,6 +139,7 @@ class XaliChat : JavaPlugin() {
 
     override fun onDisable() {
         debug("Disabling: flushing logs and closing the database")
+        if (::interactive.isInitialized) interactive.closeAll()
         SpamCommand.stopAll()
         if (server.pluginManager.isPluginEnabled("ProtocolLib")) try { ProtocolHook.clear(this) } catch (_: LinkageError) {}
         // Flush queued log entries while the database is still open, before canceling the scope they run in.

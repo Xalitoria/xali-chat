@@ -1,5 +1,6 @@
 package mc.xalitoria.chat.paper.modal.ic
 
+import com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent
 import com.xalitoria.util.message.PLAIN
 import com.xalitoria.util.message.toComponent
 import mc.xalitoria.chat.paper.XaliChat
@@ -12,16 +13,51 @@ import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.translation.GlobalTranslator
 import org.bukkit.Bukkit
+import org.bukkit.GameMode
+import org.bukkit.NamespacedKey
+import org.bukkit.block.Container
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
+import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.block.BlockPlaceEvent
+import org.bukkit.event.block.CrafterCraftEvent
+import org.bukkit.event.enchantment.EnchantItemEvent
+import org.bukkit.event.enchantment.PrepareItemEnchantEvent
+import org.bukkit.event.entity.EntityPickupItemEvent
+import org.bukkit.event.entity.ItemMergeEvent
+import org.bukkit.event.entity.PlayerDeathEvent
+import org.bukkit.event.inventory.ClickType
+import org.bukkit.event.inventory.CraftItemEvent
 import org.bukkit.event.inventory.InventoryClickEvent
+import org.bukkit.event.inventory.InventoryCloseEvent
+import org.bukkit.event.inventory.InventoryCreativeEvent
 import org.bukkit.event.inventory.InventoryDragEvent
+import org.bukkit.event.inventory.InventoryMoveItemEvent
+import org.bukkit.event.inventory.InventoryPickupItemEvent
+import org.bukkit.event.inventory.PrepareAnvilEvent
+import org.bukkit.event.inventory.PrepareGrindstoneEvent
+import org.bukkit.event.inventory.PrepareItemCraftEvent
+import org.bukkit.event.inventory.PrepareSmithingEvent
+import org.bukkit.event.inventory.SmithItemEvent
+import org.bukkit.event.player.PlayerArmorStandManipulateEvent
+import org.bukkit.event.player.PlayerDropItemEvent
+import org.bukkit.event.player.PlayerInteractEntityEvent
+import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerJoinEvent
+import org.bukkit.event.player.PlayerQuitEvent
+import org.bukkit.event.player.PlayerSwapHandItemsEvent
+import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryHolder
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.meta.BlockStateMeta
+import org.bukkit.inventory.meta.BundleMeta
+import org.bukkit.persistence.PersistentDataType
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.CompletableFuture
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.uuid.Uuid
 
@@ -40,9 +76,23 @@ class Interactives(private val plugin: XaliChat) : Listener {
     private class Snapshot(val title: Component, val size: Int, val slots: Map<Int, ItemStack>)
 
     /** Holds a snapshot inventory, so clicks in it are recognized and canceled. */
-    private class SnapshotHolder : InventoryHolder {
+    private class SnapshotHolder(val viewerId: UUID) : InventoryHolder {
         lateinit var view: Inventory
         override fun getInventory(): Inventory = view
+    }
+
+    private val openViewers = ConcurrentHashMap<UUID, SnapshotHolder>()
+    private val resyncPending = ConcurrentHashMap.newKeySet<UUID>()
+
+    private fun scheduleResync(player: Player, sweep: Boolean = true) {
+        val id = player.uniqueId
+        if (!resyncPending.add(id)) return
+        player.scheduler.runDelayed(plugin, {
+            resyncPending.remove(id)
+            if (!player.isOnline) return@runDelayed
+            if (sweep || player.gameMode == GameMode.CREATIVE) sweepSnapshotItems(player)
+            player.updateInventory()
+        }, { resyncPending.remove(id) }, 1)
     }
 
     private val snapshots = object : LinkedHashMap<String, Snapshot>() {
@@ -146,27 +196,242 @@ class Interactives(private val plugin: XaliChat) : Listener {
             message.replaceText(TextReplacementConfig.builder().matchLiteral(entry.key.text).replacement(entry.value).build())
         }
 
-    /** Opens snapshot [id] for [viewer]; false when it has expired. */
+    /** Opens snapshot [id] for [viewer]; false when it has expired or [viewer] cannot open it. */
     fun view(viewer: Player, id: String): Boolean {
+        if (!viewer.isOnline || viewer.isDead) return false
         val snapshot = snapshots[id] ?: run {
             debug("Snapshot {0} requested by {1} is gone", id, viewer.name)
             return false
         }
-        val holder = SnapshotHolder()
+        val holder = SnapshotHolder(viewer.uniqueId)
         holder.view = Bukkit.createInventory(holder, snapshot.size, snapshot.title)
-        snapshot.slots.forEach { (slot = key, item = value) -> holder.view.setItem(slot, item) }
-        viewer.openInventory(holder.view)
+        snapshot.slots.forEach { (slot = key, item = value) -> holder.view.setItem(slot, markSnapshotItem(item)) }
+        openViewers.put(viewer.uniqueId, holder)?.let { prev -> prev.view.clear() }
+        if (viewer.openInventory(holder.view) == null) {
+            openViewers.remove(viewer.uniqueId, holder)
+            holder.view.clear()
+            return false
+        }
         return true
     }
 
-    @EventHandler
+    /** Clears and closes every open snapshot window (called on plugin disable/reload so items can never be looted). */
+    fun closeAll() {
+        resyncPending.clear()
+        for (id in openViewers.keys.toList()) {
+            val holder = openViewers.remove(id) ?: continue
+            runCatching { holder.view.clear() }
+            val player = Bukkit.getPlayer(id) ?: continue
+            runCatching {
+                if (player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory()
+            }
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
     fun onClick(event: InventoryClickEvent) {
-        if (event.view.topInventory.holder is SnapshotHolder) event.isCancelled = true
+        val holder = event.view.topInventory.getHolder(false) as? SnapshotHolder
+        if (holder == null) {
+            if (hasMarkedInClick(event)) {
+                event.isCancelled = true
+                (event.whoClicked as? Player)?.let { scheduleResync(it, sweep = true) }
+            }
+            return
+        }
+        event.isCancelled = true
+        val player = event.whoClicked as? Player ?: return
+        if (!player.isOnline || player.isDead || player.uniqueId != holder.viewerId || openViewers[player.uniqueId] !== holder) {
+            scheduleResync(player, sweep = true)
+            player.scheduler.run(plugin, {
+                if (player.isOnline && player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory()
+            }, null)
+            return
+        }
+        if (needsResync(event.click, player.gameMode == GameMode.CREATIVE)) {
+            scheduleResync(player, sweep = true)
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onCreative(event: InventoryCreativeEvent) {
+        val inSnapshot = event.view.topInventory.getHolder(false) is SnapshotHolder
+        val marked = isSnapshotItem(event.cursor) || isSnapshotItem(event.currentItem)
+        if (!inSnapshot && !marked) return
+        event.isCancelled = true
+        if (isSnapshotItem(event.cursor)) event.cursor = ItemStack.empty()
+        (event.whoClicked as? Player)?.let { scheduleResync(it, sweep = true) }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onDrag(event: InventoryDragEvent) {
+        val inSnapshot = event.view.topInventory.getHolder(false) is SnapshotHolder
+        val marked = isSnapshotItem(event.oldCursor) || isSnapshotItem(event.cursor)
+        if (!inSnapshot && !marked) return
+        event.isCancelled = true
+        (event.whoClicked as? Player)?.let { scheduleResync(it, sweep = true) }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onRecipeBook(event: PlayerRecipeBookClickEvent) {
+        if (openViewers.containsKey(event.player.uniqueId)) {
+            event.isCancelled = true
+            scheduleResync(event.player, sweep = true)
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onSwapHands(event: PlayerSwapHandItemsEvent) {
+        val marked = isSnapshotItem(event.mainHandItem) || isSnapshotItem(event.offHandItem)
+        if (!marked && !openViewers.containsKey(event.player.uniqueId)) return
+        event.isCancelled = true
+        scheduleResync(event.player, sweep = marked)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onPrepareCraft(event: PrepareItemCraftEvent) {
+        if (event.inventory.matrix.any(::isSnapshotItem)) event.inventory.result = null
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onCraft(event: CraftItemEvent) {
+        if (!event.inventory.matrix.any(::isSnapshotItem)) return
+        event.isCancelled = true
+        (event.whoClicked as? Player)?.let { scheduleResync(it, sweep = true) }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onCrafterCraft(event: CrafterCraftEvent) {
+        if (isSnapshotItem(event.result)) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onPrepareAnvil(event: PrepareAnvilEvent) {
+        if (event.inventory.contents.any(::isSnapshotItem)) event.result = null
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onPrepareGrindstone(event: PrepareGrindstoneEvent) {
+        if (event.inventory.contents.any(::isSnapshotItem)) event.result = null
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onPrepareSmithing(event: PrepareSmithingEvent) {
+        if (event.inventory.contents.any(::isSnapshotItem)) event.result = null
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onSmith(event: SmithItemEvent) {
+        if (!event.inventory.contents.any(::isSnapshotItem)) return
+        event.isCancelled = true
+        (event.whoClicked as? Player)?.let { scheduleResync(it, sweep = true) }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onPrepareEnchant(event: PrepareItemEnchantEvent) {
+        if (isSnapshotItem(event.item)) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onEnchant(event: EnchantItemEvent) {
+        if (!isSnapshotItem(event.item)) return
+        event.isCancelled = true
+        scheduleResync(event.enchanter, sweep = true)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onBlockPlace(event: BlockPlaceEvent) {
+        if (!isSnapshotItem(event.itemInHand)) return
+        event.isCancelled = true
+        scheduleResync(event.player, sweep = true)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onInteract(event: PlayerInteractEvent) {
+        if (!isSnapshotItem(event.item)) return
+        event.isCancelled = true
+        scheduleResync(event.player, sweep = true)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onInteractEntity(event: PlayerInteractEntityEvent) {
+        val held = if (event.hand == EquipmentSlot.OFF_HAND) event.player.inventory.itemInOffHand else event.player.inventory.itemInMainHand
+        if (!isSnapshotItem(held)) return
+        event.isCancelled = true
+        scheduleResync(event.player, sweep = true)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onArmorStand(event: PlayerArmorStandManipulateEvent) {
+        if (!isSnapshotItem(event.playerItem) && !isSnapshotItem(event.armorStandItem)) return
+        event.isCancelled = true
+        scheduleResync(event.player, sweep = true)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onDrop(event: PlayerDropItemEvent) {
+        if (!isSnapshotItem(event.itemDrop.itemStack)) return
+        event.itemDrop.remove()
+        scheduleResync(event.player, sweep = true)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onPickup(event: EntityPickupItemEvent) {
+        if (!isSnapshotItem(event.item.itemStack)) return
+        event.isCancelled = true
+        event.item.remove()
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onHopperPickup(event: InventoryPickupItemEvent) {
+        if (!isSnapshotItem(event.item.itemStack)) return
+        event.isCancelled = true
+        event.item.remove()
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onItemMerge(event: ItemMergeEvent) {
+        if (isSnapshotItem(event.entity.itemStack) || isSnapshotItem(event.target.itemStack)) {
+            event.isCancelled = true
+            if (isSnapshotItem(event.entity.itemStack)) event.entity.remove()
+            if (isSnapshotItem(event.target.itemStack)) event.target.remove()
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onInventoryMove(event: InventoryMoveItemEvent) {
+        if (isSnapshotItem(event.item)) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST)
+    fun onDeath(event: PlayerDeathEvent) {
+        event.drops.removeIf(::isSnapshotItem)
+        val player = event.entity
+        sweepSnapshotItems(player)
+        openViewers.remove(player.uniqueId)?.let { holder ->
+            holder.view.clear()
+            if (player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory()
+        }
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onClose(event: InventoryCloseEvent) {
+        val holder = event.inventory.getHolder(false) as? SnapshotHolder ?: return
+        val player = event.player as? Player ?: return
+        openViewers.remove(player.uniqueId, holder)
+        holder.view.clear()
+        scheduleResync(player, sweep = true)
     }
 
     @EventHandler
-    fun onDrag(event: InventoryDragEvent) {
-        if (event.view.topInventory.holder is SnapshotHolder) event.isCancelled = true
+    fun onJoin(event: PlayerJoinEvent) {
+        sweepSnapshotItems(event.player)
+    }
+
+    @EventHandler
+    fun onQuit(event: PlayerQuitEvent) {
+        val id = event.player.uniqueId
+        resyncPending.remove(id)
+        openViewers.remove(id)?.view?.clear()
     }
 
     private fun render(token: Token, player: Player): Component? = when (token) {
@@ -221,7 +486,76 @@ class Interactives(private val plugin: XaliChat) : Listener {
 
     private val msg get() = plugin.messageConfig.data.commands.interactive
 
-    private companion object {
+    companion object {
+        val SNAPSHOT_ITEM_MARK = NamespacedKey("xalichat", "snapshot_item")
+
+        internal val RESYNC_CLICKS: Set<ClickType> = setOf(
+            ClickType.NUMBER_KEY,
+            ClickType.SWAP_OFFHAND,
+            ClickType.DROP,
+            ClickType.CONTROL_DROP,
+            ClickType.DOUBLE_CLICK,
+            ClickType.CREATIVE,
+            ClickType.MIDDLE,
+            ClickType.UNKNOWN,
+        )
+
+        internal fun needsResync(click: ClickType, creative: Boolean): Boolean = creative || click in RESYNC_CLICKS
+
+        /** Clones [stack] and stamps the snapshot-only PDC marker so any escaped copy is recognized and swept. */
+        fun markSnapshotItem(stack: ItemStack): ItemStack {
+            val copy = stack.clone()
+            if (!copy.isEmpty) {
+                copy.editMeta { it.persistentDataContainer.set(SNAPSHOT_ITEM_MARK, PersistentDataType.BYTE, 1) }
+            }
+            return copy
+        }
+
+        /** Whether [stack] (or any nested bundle/container item inside it) carries the snapshot marker. */
+        fun isSnapshotItem(stack: ItemStack?): Boolean = containsSnapshotMark(stack, depth = 0)
+
+        private fun containsSnapshotMark(stack: ItemStack?, depth: Int): Boolean {
+            if (stack == null || stack.isEmpty || depth > 4 || !stack.hasItemMeta()) return false
+            val meta = stack.itemMeta ?: return false
+            if (meta.persistentDataContainer.has(SNAPSHOT_ITEM_MARK, PersistentDataType.BYTE)) return true
+            if (meta is BundleMeta && meta.hasItems()) {
+                if (meta.items.any { containsSnapshotMark(it, depth + 1) }) return true
+            }
+            if (meta is BlockStateMeta && meta.hasBlockState()) {
+                val state = runCatching { meta.blockState }.getOrNull()
+                if (state is Container && state.inventory.contents.any { containsSnapshotMark(it, depth + 1) }) return true
+            }
+            return false
+        }
+
+        /** Whether any stack touched by [event] carries the snapshot marker. */
+        fun hasMarkedInClick(event: InventoryClickEvent): Boolean {
+            if (isSnapshotItem(event.currentItem) || isSnapshotItem(event.cursor)) return true
+            val player = event.whoClicked as? Player ?: return false
+            val hotbar = event.hotbarButton
+            if (hotbar in 0..8 && isSnapshotItem(player.inventory.getItem(hotbar))) return true
+            if (event.click == ClickType.SWAP_OFFHAND && isSnapshotItem(player.inventory.itemInOffHand)) return true
+            return false
+        }
+
+        /** Removes any leaked snapshot items from [player]'s inventory, ender chest, and cursor. */
+        fun sweepSnapshotItems(player: Player): Int {
+            var removed = 0
+            for (inventory in listOf(player.inventory, player.enderChest)) {
+                for (slot in 0 until inventory.size) {
+                    if (isSnapshotItem(inventory.getItem(slot))) {
+                        inventory.setItem(slot, null)
+                        removed++
+                    }
+                }
+            }
+            if (isSnapshotItem(player.itemOnCursor)) {
+                player.setItemOnCursor(null)
+                removed++
+            }
+            return removed
+        }
+
         const val MAX_SNAPSHOTS = 200
         const val ID_LENGTH = 8
         const val TIMEOUT_SECONDS = 2L
