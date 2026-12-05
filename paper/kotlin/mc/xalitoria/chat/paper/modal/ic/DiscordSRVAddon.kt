@@ -20,6 +20,7 @@ import com.xalitoria.util.message.*
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
+import mc.xalitoria.chat.paper.data.db.IgnoreCache
 import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.BookSnapshot
@@ -212,16 +213,21 @@ class DiscordSRVAddon(
 
     @Subscribe
     fun onDiscordChat(event: DiscordChatMessagePostProcessEvent) {
-        val author = formatTarget(event.preEvent.message.author.id)
+        val linked = DiscordSRV.get().profileManager().getCachedProfile(event.preEvent.message.author.id)?.playerUUID()
+            ?.let(plugin.server::getPlayer)
+        val author: Permissible = linked ?: NOBODY
         event.message.asAdventure()?.let { message ->
             event.message = MinecraftComponent.fromAdventure(
-                // The "&r" makes stripColors always run; it returns early on text without codes, which would skip
-                // permission checks for typed MiniMessage tags.
-                message.mapText { CHAT_MINI.deserialize("&r$it".stripFormat(author, Permissions.FORMAT_DISCORD)) }
+                message.mapText { CHAT_MINI.deserialize(it.stripFormat(author, Permissions.FORMAT_DISCORD)) }
                     .let { if (author.mayLink(Permissions.FORMAT_DISCORD)) it.linkified() else it }
             )
         }
-        event.recipients?.removeIf { SettingCache.isEnabled(it.uniqueId(), Setting.MUTE_PLAYERS) }
+        val bypassesIgnore = linked?.hasPermission(Permissions.BYP_MSG_IGNORE) == true
+        val bypassesMute = linked?.hasPermission(Permissions.BYP_MUTE_PLAYERS) == true
+        event.recipients?.removeIf { recipient ->
+            (linked != null && IgnoreCache.hidesFrom(recipient.uniqueId(), linked, bypassesIgnore)) ||
+                (!bypassesMute && SettingCache.isEnabled(recipient.uniqueId(), Setting.MUTE_PLAYERS))
+        }
     }
 
     private fun buildItemMessage(owner: String, item: ItemSnapshot): SendableDiscordMessage {

@@ -103,7 +103,7 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
         val flags = parseFlags(flagString)
         val page = flags["page"]?.toIntOrNull() ?: 1
 
-        if (flags.keys.all { it == "page" }) {
+        if (flags.size == 1 && "page" in flags) {
             val previous = ChatLogSessions.get(sender.name)
             debug("/chatlog page {0} for {1}: reusing last search ({2})", page, sender.name, previous?.let { "${it.results.size} results" } ?: "none, expired")
             if (previous != null) return render(sender, previous, page)

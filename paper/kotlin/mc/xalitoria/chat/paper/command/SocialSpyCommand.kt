@@ -37,7 +37,7 @@ object SocialSpyCommand : XCommand(XaliChat.INSTANCE) {
             StaffHook.setEnabled(sender, StaffChannel.SOCIAL_SPY, enabled)
             SpyPriorities.report(XaliChat.INSTANCE, sender)
             debug("{0} toggled socialspy: {1}", sender.name, enabled)
-            sender pass msg.toggle.get(enabled)
+            msg.toggle.get(enabled)?.takeIf { it.isNotBlank() }?.let { sender pass it }
             Command.SINGLE_SUCCESS
         }
 

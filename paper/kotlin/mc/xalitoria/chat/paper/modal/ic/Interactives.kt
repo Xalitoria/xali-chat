@@ -1,6 +1,7 @@
 package mc.xalitoria.chat.paper.modal.ic
 
 import com.xalitoria.util.message.PLAIN
+import com.xalitoria.util.message.toComponent
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
@@ -50,7 +51,7 @@ class Interactives(private val plugin: XaliChat) : Listener {
 
     /** The tokens in [text] that [player] may use, each with its replacement. Empty when there are none. */
     fun expand(player: Player, text: String): Map<Token, Component> {
-        if (!plugin.config.data.interactiveChat || '[' !in text) return emptyMap()
+        if (!plugin.config.data.interactiveChat || '[' !in text || Token.entries.none { it.text in text }) return emptyMap()
         val tokens = player.onOwnThread {
             Token.entries
                 .filter { it.text in text && player.hasPermission(it.permission) }
@@ -72,7 +73,7 @@ class Interactives(private val plugin: XaliChat) : Listener {
      * player's owning region thread so DiscordSRV can render PNG embeds and handle interactive slot inspection off-thread.
      */
     fun capture(player: Player, text: String): ItemDetails.InteractiveCapture {
-        if (!plugin.config.data.interactiveChat || '[' !in text) {
+        if (!plugin.config.data.interactiveChat || '[' !in text || Token.entries.none { it.text in text }) {
             return ItemDetails.InteractiveCapture(player.name, emptyMap())
         }
         return player.onOwnThread {
@@ -125,7 +126,7 @@ class Interactives(private val plugin: XaliChat) : Listener {
                             if (stack != null && !stack.isEmpty) slots[idx] = ItemDetails.captureItem(stack)
                         }
                         enderSnap = ItemDetails.ContainerSnapshot(
-                            title = Component.text(msg.enderTitle(player.name)),
+                            title = msg.enderTitle(player.name).toComponent(),
                             rows = ((player.enderChest.size + 8) / 9).coerceIn(1, 6),
                             slots = slots,
                         )
@@ -189,13 +190,13 @@ class Interactives(private val plugin: XaliChat) : Listener {
     private fun snapshotComponent(token: Token, player: Player, title: String, size: Int, slots: Map<Int, ItemStack?>): Component {
         val id = Uuid.random().toHexString().take(ID_LENGTH)
         snapshots[id] = Snapshot(
-            Component.text(title),
+            title.toComponent(),
             size,
             slots.mapNotNull { (slot = key, item = value) -> item?.takeUnless { it.isEmpty }?.let { slot to it.clone() } }.toMap(),
         )
         debug("Stored snapshot {0} ({1}) for {2}, {3} of {4} snapshots kept", id, token, player.name, snapshots.size, MAX_SNAPSHOTS)
         return Component.text(token.text, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
-            .hoverEvent(Component.text(msg.hover(player.name)))
+            .hoverEvent(msg.hover(player.name).toComponent())
             .clickEvent(ClickEvent.runCommand("/xview $id"))
     }
 

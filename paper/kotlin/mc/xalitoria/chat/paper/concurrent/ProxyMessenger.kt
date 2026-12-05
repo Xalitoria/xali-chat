@@ -5,6 +5,7 @@ import com.xalitoria.chat.protocol.Protocol
 import com.xalitoria.chat.protocol.Reassembler
 import com.xalitoria.chat.spy.SpyPriority
 import com.xalitoria.util.bukkit.forwardingSecret
+import com.xalitoria.util.bukkit.runOwned
 import com.xalitoria.util.bukkit.runTask
 import com.xalitoria.util.message.GCOMP
 import com.xalitoria.util.message.send
@@ -71,6 +72,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
      * `SIGNED` frame whose HMAC checks out.
      */
     private fun handle(message: ByteArray) {
+        if (secret.isBlank()) return
         val frame = reassembler.accept(message) ?: return
         when (val subchannel = Protocol.subchannel(frame)) {
             Protocol.SIGNED -> when (val opened = Protocol.open(secret, frame)) {
@@ -111,12 +113,21 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
      * (with the receiver's exact name), no such player online, or ignored by the receiver. Null when the proxy never
      * answered, or there was no secret or player to send it with.
      */
-    suspend fun whisper(sender: CommandSender, to: String, text: String, timeoutMs: Long = 5000): Message.WhisperAck? {
+    suspend fun whisper(
+        sender: CommandSender,
+        to: String,
+        text: String,
+        timeoutMs: Long = 5000,
+        bypassIgnore: Boolean = sender.hasPermission(Permissions.BYP_MSG_IGNORE),
+        seesVanished: Boolean = VanishAPI.seesVanished(sender),
+        priority: Int = SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL),
+        links: Boolean = sender.mayLink(Permissions.FORMAT_MESSAGE),
+    ): Message.WhisperAck? {
         if (!plugin.config.data.crossServerMessages) return null
         val player = sender as? Player
         val whisper = Message.Whisper(
             UUID.randomUUID(), sender.name, player?.uniqueId,
-            sender.hasPermission(Permissions.BYP_MSG_IGNORE), VanishAPI.seesVanished(sender), SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL), to, text, sender.mayLink(Permissions.FORMAT_MESSAGE),
+            bypassIgnore, seesVanished, priority, to, text, links,
         )
         val deferred = CompletableDeferred<Message.WhisperAck>()
         pending[whisper.id] = deferred
@@ -199,7 +210,9 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
         }
         val frames = Protocol.seal(secret, message)
         debug("Sending {0} to the proxy in {1} frames", message::class.simpleName, frames.size)
-        frames.forEach { carrier.sendPluginMessage(plugin, CHANNEL, it) }
+        carrier.runOwned(plugin) {
+            if (carrier.isOnline) frames.forEach { carrier.sendPluginMessage(plugin, CHANNEL, it) }
+        }
         return SendStatus.SENT
     }
 

@@ -10,18 +10,21 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
+import mc.xalitoria.chat.paper.concurrent.KeyedMutex
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.repository.SettingRepository
 import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.modal.command.XCommand
 import org.bukkit.entity.Player
+import java.util.UUID
 
 /** `/xsilence <players|broadcasts|messages>` toggles the sender's own setting to hide global chat or broadcasts, or to turn private messages away. */
 object SilenceCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Chat and broadcast silence settings"
     override val mainCommand = "xsilence"
     override val aliases: List<String> = ["silence"]
+    private val locks = KeyedMutex<UUID>()
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
         .requires {
@@ -52,16 +55,19 @@ object SilenceCommand : XCommand(XaliChat.INSTANCE) {
                 }
                 else -> XaliChat.INSTANCE.scope.launch(Dispatchers.IO) {
                     try {
-                        val muted = !SettingCache.isEnabled(sender.uniqueId, setting)
-                        SettingRepository.set(sender.uniqueId, setting, if (muted) "true" else null)
-                        SettingCache.set(sender.uniqueId, setting, if (muted) "true" else null)
-                        debug("{0} set {1} to {2}", sender.name, setting, muted)
-                        val state = when (setting) {
-                            Setting.MUTE_PLAYERS -> msg.players
-                            Setting.MUTE_BROADCASTS -> msg.broadcasts
-                            Setting.MUTE_MESSAGES -> msg.messages
+                        locks.withLock(sender.uniqueId) {
+                            val muted = !SettingCache.isEnabled(sender.uniqueId, setting)
+                            SettingRepository.set(sender.uniqueId, setting, if (muted) "true" else null)
+                            SettingCache.set(sender.uniqueId, setting, if (muted) "true" else null)
+                            debug("{0} set {1} to {2}", sender.name, setting, muted)
+                            val state = when (setting) {
+                                Setting.MUTE_PLAYERS -> msg.players
+                                Setting.MUTE_BROADCASTS -> msg.broadcasts
+                                Setting.MUTE_MESSAGES -> msg.messages
+                            }
+                            val text = state.get(muted)
+                            if (!text.isNullOrBlank()) sender.runOwned(XaliChat.INSTANCE) { sender pass text }
                         }
-                        sender.runOwned(XaliChat.INSTANCE) { sender pass state.get(muted) }
                     } catch (e: Exception) {
                         XaliChat.INSTANCE.logger.fail("Failed to toggle $label mute for ${sender.name}", e)
                         sender.runOwned(XaliChat.INSTANCE) { sender fail unexpectedError }

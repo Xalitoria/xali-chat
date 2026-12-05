@@ -42,9 +42,19 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
         .literal(mainCommand)
         .requires { it.sender.hasPermission(Permissions.MESSAGE) }
+        .executes { ctx ->
+            val sender = ctx.source.sender
+            if (sender.hasPermission(Permissions.MESSAGE)) sender send msg.usage(mainCommand) else sender fail noPermission
+            Command.SINGLE_SUCCESS
+        }
         .then(Commands
             .argument("target", StringArgumentType.word())
             .suggestOnlinePlayers(plugin.server)
+            .executes { ctx ->
+                val sender = ctx.source.sender
+                if (sender.hasPermission(Permissions.MESSAGE)) sender send msg.usage(mainCommand) else sender fail noPermission
+                Command.SINGLE_SUCCESS
+            }
             .then(Commands
                 .argument("message", StringArgumentType.greedyString())
                 .executes { ctx ->
@@ -187,18 +197,28 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                     known != null
                 )
 
+                val bypassIgnore = sender.hasPermission(Permissions.BYP_MSG_IGNORE)
+                val seesVanished = VanishAPI.seesVanished(sender)
+                val senderPriority = SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL)
+                val links = sender.mayLink(Permissions.FORMAT_MESSAGE)
                 plugin.scope.launch(Dispatchers.Default) {
-                    val ack = plugin.messenger.whisper(sender, proxyName, message)
+                    val ack = plugin.messenger.whisper(
+                        sender, proxyName, message,
+                        bypassIgnore = bypassIgnore,
+                        seesVanished = seesVanished,
+                        priority = senderPriority,
+                        links = links,
+                    )
 
                     sender.runOwned(plugin) {
                         debug("Proxy whisper to {0}: {1}", proxyName, ack?.status)
                         when (ack?.status) {
                             Message.WhisperAck.Status.DELIVERED -> {
                                 val name = ack.name ?: proxyName
-                                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, name, message), sender.mayLink(Permissions.FORMAT_MESSAGE))
+                                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, name, message), links)
                                 ReplyTracker.remember(sender, name)
                                 // The receiver's priority comes back with the answer; the sender's server tells only its own spies, by the higher of the two.
-                                val priority = maxOf(SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL), ack.priority)
+                                val priority = maxOf(senderPriority, ack.priority)
                                 record(sender, null, name, typed, priority)
                                 SpyNotifier.notify(plugin, sender.name, name, message, priority, subject = sender as? Player) {
                                     it.uniqueId == (sender as? Player)?.uniqueId

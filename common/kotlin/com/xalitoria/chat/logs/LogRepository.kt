@@ -102,7 +102,11 @@ object LogRepository {
     suspend fun find(kind: LogKind, id: Long): LogRow? = LogStorage.transaction { find0(kind, id) }
 
     /** How many entries of the [LogFilter.kinds] logs match [filter], all of them together. */
-    suspend fun count(filter: LogFilter): Long = LogStorage.transaction { sources.filter { it.kind in filter.kinds }.sumOf { it.total(filter) } }
+    suspend fun count(filter: LogFilter): Long = LogStorage.transaction {
+        val serverId = resolveServerId(filter.server)
+        if (filter.server != null && serverId == null) return@transaction 0L
+        sources.filter { it.kind in filter.kinds }.sumOf { it.total(filter, serverId) }
+    }
 
     /**
      * The servers with the version they reported. A server on an older release has not added the columns yet, in which
@@ -123,14 +127,16 @@ object LogRepository {
      */
     suspend fun histogram(filter: LogFilter, buckets: Int): LogHistogram? = LogStorage.transaction {
         val all = filter.copy(from = null, until = null)
+        val serverId = resolveServerId(all.server)
+        if (all.server != null && serverId == null) return@transaction null
         val chosen = sources.filter { it.kind in all.kinds }
-        val bounds = chosen.mapNotNull { it.bounds(all) }
+        val bounds = chosen.mapNotNull { it.bounds(all, serverId) }
         if (bounds.isEmpty()) return@transaction null
         val from = bounds.minOf { it.first }
         val to = bounds.maxOf { it.second }
         val size = LogHistogram.bucketFor(to - from, buckets)
         val counts = HashMap<Long, MutableMap<LogKind, Long>>()
-        for (source in chosen) source.counts(all, size).forEach { entry -> counts.getOrPut(entry.key) { HashMap() }[source.kind] = entry.value }
+        for (source in chosen) source.counts(all, size, serverId).forEach { entry -> counts.getOrPut(entry.key) { HashMap() }[source.kind] = entry.value }
         LogHistogram(from, to, size, counts)
     }
 
@@ -147,8 +153,19 @@ object LogRepository {
         (older + newer + focus).distinctBy { it.key }.sortedWith(chronological)
     }
 
+    private fun resolveServerId(serverName: String?): Int? {
+        if (serverName == null) return null
+        return ServerTable.select(ServerTable.id)
+            .where { ServerTable.name.lowerCase() eq serverName.lowercase() }
+            .limit(1)
+            .singleOrNull()
+            ?.get(ServerTable.id)
+    }
+
     private fun query(filter: LogFilter, limit: Int, newestFirst: Boolean): List<LogRow> {
-        val merged = sources.filter { it.kind in filter.kinds }.flatMap { it.select(filter, limit, newestFirst) }
+        val serverId = resolveServerId(filter.server)
+        if (filter.server != null && serverId == null) return emptyList()
+        val merged = sources.filter { it.kind in filter.kinds }.flatMap { it.select(filter, limit, newestFirst, serverId) }
         return merged.sortedWith(if (newestFirst) chronological.reversed() else chronological).take(limit)
     }
 
@@ -184,9 +201,9 @@ object LogRepository {
 
         fun joined() = table.join(ServerTable, JoinType.LEFT, server, ServerTable.id)
 
-        private fun conditions(filter: LogFilter): List<Op<Boolean>> {
+        private fun conditions(filter: LogFilter, serverId: Int?): List<Op<Boolean>> {
             val conditions = mutableListOf<Op<Boolean>>()
-            filter.server?.let { conditions += ServerTable.name.lowerCase() eq it.lowercase() }
+            if (serverId != null) conditions += server eq serverId
             filter.player?.let { conditions += byPlayer(runCatching { Uuid.parse(it) }.getOrNull(), it.lowercase(), filter.playerContains) }
             val max = when (kind) {
                 LogKind.COMMAND -> filter.maxCommandPriority
@@ -204,36 +221,36 @@ object LogRepository {
             return conditions
         }
 
-        fun select(filter: LogFilter, limit: Int, newestFirst: Boolean): List<LogRow> {
-            val conditions = conditions(filter)
+        fun select(filter: LogFilter, limit: Int, newestFirst: Boolean, serverId: Int?): List<LogRow> {
+            val conditions = conditions(filter, serverId)
             val order = if (newestFirst) SortOrder.DESC else SortOrder.ASC
             val selected = if (conditions.isEmpty()) joined().select(selectColumns) else joined().select(selectColumns).where { conditions.compoundAnd() }
             return selected.orderBy(timestamp to order, id to order).limit(limit).map(read)
         }
 
         /** The first and the last time of a matching row, null when none match. */
-        fun bounds(filter: LogFilter): Pair<Long, Long>? {
+        fun bounds(filter: LogFilter, serverId: Int?): Pair<Long, Long>? {
             val first = timestamp.min()
             val last = timestamp.max()
-            val conditions = conditions(filter)
-            val row = joined().select(first, last).where { if (conditions.isEmpty()) Op.TRUE else conditions.compoundAnd() }.single()
+            val conditions = conditions(filter, serverId)
+            val row = table.select(first, last).where { if (conditions.isEmpty()) Op.TRUE else conditions.compoundAnd() }.single()
             val a = row[first] ?: return null
             return a to (row[last] ?: a)
         }
 
         /** How many rows match. */
-        fun total(filter: LogFilter): Long {
+        fun total(filter: LogFilter, serverId: Int?): Long {
             val n = id.count()
-            val conditions = conditions(filter)
-            return joined().select(n).where { if (conditions.isEmpty()) Op.TRUE else conditions.compoundAnd() }.single()[n]
+            val conditions = conditions(filter, serverId)
+            return table.select(n).where { if (conditions.isEmpty()) Op.TRUE else conditions.compoundAnd() }.single()[n]
         }
 
         /** Matching rows per stretch of [size] milliseconds, by the start of the stretch. */
-        fun counts(filter: LogFilter, size: Long): Map<Long, Long> {
+        fun counts(filter: LogFilter, size: Long, serverId: Int?): Map<Long, Long> {
             val start = timestamp - (timestamp % size)
             val n = id.count()
-            val conditions = conditions(filter)
-            return joined().select(start, n).where { if (conditions.isEmpty()) Op.TRUE else conditions.compoundAnd() }.groupBy(start)
+            val conditions = conditions(filter, serverId)
+            return table.select(start, n).where { if (conditions.isEmpty()) Op.TRUE else conditions.compoundAnd() }.groupBy(start)
                 .associate { it[start] to it[n] }
         }
     }

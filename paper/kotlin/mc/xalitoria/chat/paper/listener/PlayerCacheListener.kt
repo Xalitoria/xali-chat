@@ -15,12 +15,14 @@ import mc.xalitoria.chat.paper.data.db.repository.IgnoreRepository
 import mc.xalitoria.chat.paper.data.db.repository.SettingRepository
 import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.external.VanishAPI
+import mc.xalitoria.chat.paper.external.VaultChat
 import mc.xalitoria.chat.paper.util.ReplyTracker
 import mc.xalitoria.chat.paper.util.SpyPriorities
 import mc.xalitoria.chat.paper.util.SpyState
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.player.PlayerChangedWorldEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import java.util.UUID
@@ -28,11 +30,12 @@ import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
 
 /**
- * Loads the ignored players, settings, and nickname on join and drops the caches on quit. A per-player generation
- * discards loads that finish after a quit or newer join; it's never reset, so a stale load can't match.
+ * Loads the ignored players, settings, and nickname on join and drops the caches on quit. A monotonic generation
+ * discards loads that finish after a quit or newer join, while quitting removes the player's entry.
  */
 class PlayerCacheListener(private val plugin: XaliChat) : Listener {
-    private val generations = ConcurrentHashMap<UUID, AtomicLong>()
+    private val sequence = AtomicLong()
+    private val generations = ConcurrentHashMap<UUID, Long>()
 
     private class JoinData(val ignored: Set<UUID>, val settings: Map<Setting, String>, val nickname: String?)
 
@@ -40,7 +43,9 @@ class PlayerCacheListener(private val plugin: XaliChat) : Listener {
     fun onJoin(event: PlayerJoinEvent) {
         val player = event.player
         val uuid = player.uniqueId
-        val generation = generations.computeIfAbsent(uuid) { AtomicLong() }.incrementAndGet()
+        val generation = sequence.incrementAndGet()
+        generations[uuid] = generation
+        VaultChat.updateWorld(player)
 
         // The proxy can't see operators, this server's permissions, or Bukkit vanish metadata: tell it when any apply, and watch vanish changes.
         var lastVanished = VanishAPI.isVanished(player)
@@ -71,7 +76,7 @@ class PlayerCacheListener(private val plugin: XaliChat) : Listener {
             }
             val nickname = if (backend != null && backend !== LocalNicknameBackend) backend.get(uuid) else data.nickname
 
-            if (generations[uuid]?.get() != generation) {
+            if (generations[uuid] != generation) {
                 debug("Discarded stale join data for {0}", player.name)
                 return@launch
             }
@@ -88,9 +93,15 @@ class PlayerCacheListener(private val plugin: XaliChat) : Listener {
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
+    fun onWorldChange(event: PlayerChangedWorldEvent) {
+        VaultChat.updateWorld(event.player)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
     fun onQuit(event: PlayerQuitEvent) {
         val uuid = event.player.uniqueId
-        generations.computeIfAbsent(uuid) { AtomicLong() }.incrementAndGet()
+        generations.remove(uuid)
+        VaultChat.forget(uuid)
         debug("Evicting cached data for {0}", event.player.name)
         IgnoreCache.evict(uuid)
         SettingCache.evict(uuid)

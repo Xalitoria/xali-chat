@@ -9,6 +9,7 @@ import de.myzelyam.api.vanish.VanishAPI as SuperVanishApi
 
 object VanishAPI {
     private var installed = false
+    private var _isSuperVanished: Player.() -> Boolean = { false }
     private var _isVanished: Player.() -> Boolean = { isVanished() }
     private var _canSee: (viewer: Player, target: Player) -> Boolean = { _, _ -> true }
 
@@ -17,6 +18,7 @@ object VanishAPI {
         val support = ["SuperVanish", "PremiumVanish"].find {
             pm.getPlugin(it) != null
         } ?: return false
+        _isSuperVanished = { SuperVanishApi.isInvisible(this) }
         _isVanished = { SuperVanishApi.isInvisible(this) || isVanished() }
         _canSee = { viewer, target -> SuperVanishApi.canSee(viewer, target) }
         installed = true
@@ -35,7 +37,7 @@ object VanishAPI {
         if (!viewer.canSee(target)) return false
         if (installed) {
             if (!_canSee(viewer, target)) return false
-            if (_isVanished(target)) return true
+            if (_isSuperVanished(target)) return true
         }
         return !target.isVanished() || viewer.seesVanished()
     }

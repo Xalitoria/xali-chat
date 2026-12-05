@@ -53,8 +53,13 @@ object XaliChatCommand : XCommand(XaliChat.INSTANCE) {
                     sender fail cmdMsg.noPermission
                 } else {
                     debug("{0} reloaded the configuration", sender.name)
-                    plugin.reload()
-                    sender pass cmdMsg.reload.pass
+                    try {
+                        plugin.reload()
+                        sender pass cmdMsg.reload.pass
+                    } catch (e: Exception) {
+                        plugin.logger.fail("Failed to reload configuration", e)
+                        sender fail cmdMsg.unexpectedError
+                    }
                 }
                 Command.SINGLE_SUCCESS
             }

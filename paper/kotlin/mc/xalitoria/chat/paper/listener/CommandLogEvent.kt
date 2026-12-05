@@ -12,12 +12,14 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.player.PlayerCommandPreprocessEvent
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Records players' commands, except `logging.commands.ignored-commands`, under the name of the plugin that owns them
  * (`/gmc` is logged as `essentials:gmc`), and the proxy's commands that [mc.xalitoria.chat.paper.concurrent.ProxyMessenger] hands over.
  */
 class CommandLogEvent(private val plugin: XaliChat) : Listener {
+    private val namespaceCache = ConcurrentHashMap<String, String>()
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onCommand(event: PlayerCommandPreprocessEvent) {
@@ -48,11 +50,19 @@ class CommandLogEvent(private val plugin: XaliChat) : Listener {
      */
     private fun namespaced(label: String): String {
         if (':' in label) return label
+        val key = label.lowercase()
+        namespaceCache[key]?.let { return it }
         return try {
             val map = plugin.server.commandMap
             val owner = (map.getCommand(label) as? PluginIdentifiableCommand)?.plugin
             val entries = map.knownCommands.entries.filter { it.key.length > label.length && it.key.endsWith(":$label", ignoreCase = true) }
-            (entries.firstOrNull { owner != null && (it.value as? PluginIdentifiableCommand)?.plugin == owner } ?: entries.firstOrNull())?.key ?: label
+            val resolved = (entries.firstOrNull { owner != null && (it.value as? PluginIdentifiableCommand)?.plugin == owner } ?: entries.firstOrNull())?.key
+            if (resolved != null) {
+                if (namespaceCache.size < 2048) namespaceCache[key] = resolved
+                resolved
+            } else {
+                label
+            }
         } catch (e: Exception) {
             debug("Could not find the namespace of /{0}: {1}", label, e)
             label

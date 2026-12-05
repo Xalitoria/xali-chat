@@ -17,6 +17,7 @@ data class ChatLogSearch(
 /** Each sender's last search, so `/chatlog page:2` can reuse it. Expires after five minutes. */
 object ChatLogSessions {
     private val TTL_MILLIS = 5.minutes.inWholeMilliseconds
+    private const val MAX_SESSIONS = 128
 
     private data class Entry(val search: ChatLogSearch, val storedAt: Long)
 
@@ -25,13 +26,19 @@ object ChatLogSessions {
     fun get(senderName: String): ChatLogSearch? {
         val entry = sessions[senderName] ?: return null
         if (System.currentTimeMillis() - entry.storedAt > TTL_MILLIS) {
-            sessions.remove(senderName)
+            sessions.remove(senderName, entry)
             return null
         }
         return entry.search
     }
 
     fun put(senderName: String, search: ChatLogSearch) {
-        sessions[senderName] = Entry(search, System.currentTimeMillis())
+        val now = System.currentTimeMillis()
+        sessions.entries.removeIf { now - it.value.storedAt > TTL_MILLIS }
+        if (sessions.size >= MAX_SESSIONS && !sessions.containsKey(senderName)) {
+            val oldest = sessions.entries.minByOrNull { it.value.storedAt }?.key
+            if (oldest != null) sessions.remove(oldest)
+        }
+        sessions[senderName] = Entry(search, now)
     }
 }

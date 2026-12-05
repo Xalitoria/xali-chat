@@ -26,11 +26,13 @@ import com.xalitoria.chat.protocol.Protocol
 import com.xalitoria.chat.protocol.Reassembler
 import com.xalitoria.chat.spy.SpyPriority
 import org.slf4j.Logger
+import java.nio.file.ClosedWatchServiceException
 import java.nio.file.FileSystems
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardWatchEventKinds.ENTRY_CREATE
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
+import java.nio.file.WatchService
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
@@ -102,6 +104,9 @@ class XaliChat(
 
     /** The player list waiting out its debounce. */
     private val listTask = AtomicReference<ScheduledTask?>()
+
+    @Volatile
+    private var watchService: WatchService? = null
 
     /**
      * The forwarding secret, found the way Velocity finds it: `VELOCITY_FORWARDING_SECRET`, else the file named by
@@ -226,6 +231,9 @@ class XaliChat(
     }
 
     override fun close() {
+        runCatching { watchService?.close() }
+        watchService = null
+        listTask.getAndSet(null)?.cancel()
         sync?.close()
         pings?.close()
         unregisterHistory()
@@ -499,17 +507,34 @@ class XaliChat(
     /** Applies edits made to the master file by hand, the same way a server's save is. */
     private fun watch(file: Path) {
         thread(isDaemon = true, name = "xalichat-announcements-watch") {
-            FileSystems.getDefault().newWatchService().use { watcher ->
-                file.parent.register(watcher, ENTRY_CREATE, ENTRY_MODIFY)
-                while (true) {
-                    val key = watcher.take()
-                    val touched = key.pollEvents().any { it.context() == file.fileName }
-                    key.reset() // always, or the next change to any other file in the folder (the state file) ends the watching
-                    if (!touched) continue
-                    Thread.sleep(300) // editors save in several steps
-                    synchronized(store) { rescan(); sync?.flush() }
-                    refreshPlayers()
+            try {
+                FileSystems.getDefault().newWatchService().use { watcher ->
+                    watchService = watcher
+                    file.parent.register(watcher, ENTRY_CREATE, ENTRY_MODIFY)
+                    while (true) {
+                        val key = try {
+                            watcher.take()
+                        } catch (_: ClosedWatchServiceException) {
+                            break
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        val touched = key.pollEvents().any { it.context() == file.fileName }
+                        if (!key.reset()) break
+                        if (!touched) continue
+                        try {
+                            Thread.sleep(300) // editors save in several steps
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                        synchronized(store) { rescan(); sync?.flush() }
+                        refreshPlayers()
+                    }
                 }
+            } catch (e: Exception) {
+                logger.warn("Stopped watching {} for edits", file, e)
+            } finally {
+                watchService = null
             }
         }
     }

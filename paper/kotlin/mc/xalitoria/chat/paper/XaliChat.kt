@@ -61,7 +61,10 @@ class XaliChat : JavaPlugin() {
     lateinit var logChanges: LogChanges
         private set
 
+    @Volatile
     private var logPings: LogPings? = null
+    private var logPingsKey: Triple<com.xalitoria.util.redis.RedisConfig, Boolean, String>? = null
+    private var activeLanguage: String? = null
 
     lateinit var commandLog: CommandLogEvent
 
@@ -80,11 +83,6 @@ class XaliChat : JavaPlugin() {
 
         val pm = server.pluginManager
         config = YamlFile(dataPath.resolve("config.yml"), MainConfig.serializer(), ::MainConfig)
-        messageConfig = YamlFile(
-            dataPath.resolve("language", config.data.language + ".yml"),
-            MessageConfig.serializer(),
-            ::MessageConfig,
-        )
         reload()
 
         try {
@@ -104,8 +102,8 @@ class XaliChat : JavaPlugin() {
             }
         }
         logChanges = LogChanges()
-        val pings = LogPings(config.data.redis, config.data.logPings, config.data.database.serverName, logChanges, PingLog()).also { it.start(); logPings = it }
-        logs = LogService(this, pings::written)
+        restartLogPings()
+        logs = LogService(this) { logPings?.written() }
 
         applyPacketListeners()
 
@@ -141,10 +139,13 @@ class XaliChat : JavaPlugin() {
 
     override fun onDisable() {
         debug("Disabling: flushing logs and closing the database")
+        SpamCommand.stopAll()
         if (server.pluginManager.isPluginEnabled("ProtocolLib")) try { ProtocolHook.clear(this) } catch (_: LinkageError) {}
         // Flush queued log entries while the database is still open, before canceling the scope they run in.
         if (::logs.isInitialized) runBlocking { logs.close() }
         logPings?.close()
+        logPings = null
+        logPingsKey = null
         discordSrv?.unregister()
         if (::assets.isInitialized) assets.close()
         if (::scope.isInitialized) scope.cancel("XaliChat is disabling")
@@ -236,8 +237,31 @@ class XaliChat : JavaPlugin() {
         return autoPaths.firstOrNull { it.isRegularFile() }
     }
 
+    private fun languageFile(language: String): Path {
+        val dir = dataPath.resolve("language").normalize()
+        val candidate = dir.resolve("$language.yml").normalize()
+        if (candidate.parent != dir) {
+            logger.warning("Ignoring invalid language '$language'; falling back to 'en-us'.")
+            return dir.resolve("en-us.yml")
+        }
+        return candidate
+    }
+
+    private fun restartLogPings() {
+        val nextKey = Triple(config.data.redis, config.data.logPings, config.data.database.serverName)
+        if (logPings != null && logPingsKey == nextKey) return
+        logPings?.close()
+        logPings = LogPings(nextKey.first, nextKey.second, nextKey.third, logChanges, PingLog()).also { it.start() }
+        logPingsKey = nextKey
+    }
+
     fun reload() {
-        config.load()
+        val nextConfig = YamlFile(dataPath.resolve("config.yml"), MainConfig.serializer(), ::MainConfig).also { it.load() }
+        val language = nextConfig.data.language
+        val nextMessages = YamlFile(languageFile(language), MessageConfig.serializer(), ::MessageConfig).also { it.load() }
+        config = nextConfig
+        messageConfig = nextMessages
+        activeLanguage = language
         debugger =
             if (config.data.debug) { message: String, args: Array<out Any?> -> logger.info(message.formatArgs(*args)) }
             else { message: String, args: Array<out Any?> -> }
@@ -245,7 +269,7 @@ class XaliChat : JavaPlugin() {
         debugNicknameBackend()
         // The database is only connected after the first load, so a reload before that is a no-op here.
         if (::logs.isInitialized) applyPacketListeners()
-        messageConfig.load()
+        if (::logChanges.isInitialized) restartLogPings()
         with(messageConfig.data.staff) { StaffHook.declare(commandSpy, socialSpy) }
         characterRule = CharacterRule(config.data.characters.allow)
         if (!config.data.characters.known) logger.warning("characters.mode '${config.data.characters.mode}' is not one of allow, alert, strip or block; characters are not limited.")

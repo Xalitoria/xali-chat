@@ -17,6 +17,7 @@ object ChatLogTable : Table(LogStorage.tableName("chat_log")) {
 
     init {
         // Matches the searches: one server (or one player) over a time range, newest first.
+        index(false, timestamp)
         index(false, server, timestamp)
         index(false, uniqueId, timestamp)
     }

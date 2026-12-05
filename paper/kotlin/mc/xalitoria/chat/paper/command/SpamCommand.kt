@@ -80,6 +80,14 @@ object SpamCommand : XCommand(XaliChat.INSTANCE) {
                 )
             )
 
+    /** Cancels all active spam tasks (e.g., on plugin disable). */
+    fun stopAll() {
+        spammer.clear()
+        val tasks = activeTasks.values.toList()
+        activeTasks.clear()
+        tasks.forEach { it.cancel() }
+    }
+
     /** Replaces any spam task already running for [uuid] so `say` calls never stack timers. */
     fun playMassSay(plugin: XaliChat, uuid: UUID, message: String, repeat: Int): ScheduledTask? {
         if (message.isEmpty() || repeat <= 0) {
@@ -94,23 +102,22 @@ object SpamCommand : XCommand(XaliChat.INSTANCE) {
         // One player says it per tick. The count and the list belong to the task, which runs on one thread; a player
         // speaks on the thread that owns them, which on Folia is not that one.
         val task = plugin.runGlobalRepeating(1) { task ->
-            if (uuid !in spammer) {
+            if (uuid !in spammer || remaining <= 0) {
+                activeTasks.remove(uuid, task)
+                spammer.remove(uuid)
                 task.cancel()
                 return@runGlobalRepeating
             }
+            if (players.isEmpty()) players.addAll(plugin.server.onlinePlayers)
+            players.removeFirstOrNull()?.let {
+                it.runOwned(plugin) { if (it.isOnline && !VanishAPI.isVanished(it)) it.chat(message) }
+            }
             if (--remaining <= 0) {
-                activeTasks.remove(uuid)
+                activeTasks.remove(uuid, task)
                 spammer.remove(uuid)
                 debug("Spam for {0} finished", uuid)
                 task.cancel()
-                return@runGlobalRepeating
             }
-            players.removeFirstOrNull()?.let {
-                it.runOwned(plugin) { if (it.isOnline && !VanishAPI.isVanished(it)) it.chat(message) }
-                return@runGlobalRepeating
-            }
-            players.clear()
-            players.addAll(plugin.server.onlinePlayers)
         }
 
         activeTasks[uuid] = task

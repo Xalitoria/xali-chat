@@ -45,7 +45,7 @@ object StaffHook {
         val component = message.render().let { if (links) it.linkified() else it }
         if (hasMod) {
             try {
-                channels.send(player!!, channel, component)
+                channels.post(player!!.uniqueId, channel, component)
                 return
             } catch (e: LinkageError) {
                 warnIncompatible(e)

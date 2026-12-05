@@ -24,6 +24,7 @@ object MessageLogTable : Table(LogStorage.tableName("message_log")) {
     override val primaryKey = PrimaryKey(id)
 
     init {
+        index(false, timestamp)
         index(false, server, timestamp)
         index(false, senderId, timestamp)
         index(false, receiverId, timestamp)

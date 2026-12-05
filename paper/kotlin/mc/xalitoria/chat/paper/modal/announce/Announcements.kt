@@ -258,7 +258,24 @@ class Announcements(private val plugin: XaliChat) {
         suspend fun play(actions: List<Action>) {
             for (action in actions) when (action) {
                 is Action.Delay -> delay(action.duration)
-                is Action.Message -> plugin.runGlobal { send(false, console = false) { viewer -> action.lines.map { Colorizer.parse(expand(it, viewer)) } } }
+                is Action.Message -> {
+                    if (subject != null) {
+                        val onlineSubject = plugin.server.getPlayer(subject.uniqueId)
+                        if (onlineSubject != null) {
+                            onlineSubject.runOwned(plugin) {
+                                val rendered = action.lines.map { Colorizer.parse(expand(it, null)) }
+                                send(false, console = false) { rendered }
+                            }
+                        } else {
+                            plugin.runGlobal {
+                                val rendered = action.lines.map { Colorizer.parse(expand(it, null)) }
+                                send(false, console = false) { rendered }
+                            }
+                        }
+                    } else {
+                        plugin.runGlobal { send(false, console = false) { viewer -> action.lines.map { Colorizer.parse(expand(it, viewer)) } } }
+                    }
+                }
                 is Action.Command -> plugin.runGlobal {
                     debug("Announcement {0} runs: {1}", key, action.command)
                     plugin.server.dispatchCommand(plugin.server.consoleSender, expand(action.command, null).removePrefix("/"))

@@ -24,23 +24,27 @@ object ProxyPlayers {
     }
 
     /** The names [viewer] may know about, themselves left out; the console sees everyone. */
-    fun visibleTo(viewer: CommandSender): List<String> =
-        if (!XaliChat.INSTANCE.config.data.crossServerMessages) emptyList() else names.filter { name ->
-            name != viewer.name && canSee(viewer, name)
+    fun visibleTo(viewer: CommandSender): List<String> {
+        if (!XaliChat.INSTANCE.config.data.crossServerMessages) return emptyList()
+        val isPlayer = viewer is Player
+        val seesVanished = isPlayer && VanishAPI.seesVanished(viewer)
+        return names.filter { name ->
+            name != viewer.name && (!isPlayer || canSeePlayer(viewer, seesVanished, name))
         }
+    }
 
     /** Whether [name] is on the proxy and [viewer] may know it; this server's players always count, vanish aside. */
     fun isOnline(name: String, viewer: Player?): Boolean {
         val local = XaliChat.INSTANCE.server.getPlayerExact(name)
-        if (local != null) return viewer == null || VanishAPI.canSee(viewer, local)
+        if (local != null) return if (viewer != null) VanishAPI.canSee(viewer, local) else !VanishAPI.isVanished(local)
         if (!XaliChat.INSTANCE.config.data.crossServerMessages) return false
         val key = names.firstOrNull { it.equals(name, ignoreCase = true) } ?: return false
-        return canSee(viewer, key)
+        return if (viewer == null) key !in hidden else canSeePlayer(viewer, VanishAPI.seesVanished(viewer), key)
     }
 
-    private fun canSee(viewer: CommandSender?, key: String): Boolean {
-        if (viewer !is Player || viewer.name.equals(key, ignoreCase = true)) return true
+    private fun canSeePlayer(viewer: Player, seesVanished: Boolean, key: String): Boolean {
+        if (viewer.name.equals(key, ignoreCase = true)) return true
         val blocked = hidden[key] ?: return true
-        return VanishAPI.seesVanished(viewer) && viewer.name !in blocked
+        return seesVanished && viewer.name !in blocked
     }
 }

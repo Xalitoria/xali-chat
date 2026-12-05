@@ -6,6 +6,8 @@ import net.milkbowl.vault2.helper.subject.Subject
 import net.milkbowl.vault2.permission.PermissionUnlocked
 import org.bukkit.Bukkit
 import org.bukkit.entity.Player
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Vault-family chat metadata: VaultUnlocked's API first, then classic Vault's. Each API is only
@@ -16,6 +18,15 @@ object VaultChat {
 
     private val unlockedPresent = classExists("net.milkbowl.vault2.chat.ChatUnlocked")
     private val classicPresent = classExists("net.milkbowl.vault.chat.Chat")
+    private val worlds = ConcurrentHashMap<UUID, String>()
+
+    fun updateWorld(player: Player) {
+        worlds[player.uniqueId] = player.world.name
+    }
+
+    fun forget(uuid: UUID) {
+        worlds.remove(uuid)
+    }
 
     /** `null` when no Vault-family chat provider is installed and enabled. */
     fun info(player: Player): Info? =
@@ -29,7 +40,8 @@ object VaultChat {
         fun info(player: Player): Info? {
             val chat = Bukkit.getServicesManager().load(ChatUnlocked::class.java)
                 ?.takeIf { it.isEnabled } ?: return null
-            val context = Context.fromWorld(player.world.name)
+            val worldName = worlds[player.uniqueId] ?: runCatching { player.world.name }.getOrNull()
+            val context = if (worldName != null) Context.fromWorld(worldName) else Context.GLOBAL
             val subject = Subject.player(player.uniqueId, player.name)
             // The primary group belongs to the permission service of VaultUnlocked, not to the chat one.
             val group = Bukkit.getServicesManager().load(PermissionUnlocked::class.java)
