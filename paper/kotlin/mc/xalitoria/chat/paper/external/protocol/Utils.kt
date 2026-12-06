@@ -6,6 +6,7 @@ import com.comphenix.protocol.wrappers.WrappedDataWatcher
 import com.xalitoria.util.message.*
 import java.util.Optional
 
+/** Re-colorizes a ProtocolLib [WrappedChatComponent] through Adventure and returns the updated wrapper. */
 internal fun WrappedChatComponent.protocolor(): WrappedChatComponent {
     val rawJson = json
     if (rawJson.isNullOrBlank()) return this
@@ -15,20 +16,34 @@ internal fun WrappedChatComponent.protocolor(): WrappedChatComponent {
         .let(WrappedChatComponent::fromJson)
 }
 
+/** Re-colorizes the [WrappedChatComponent] at [index] in this packet modifier if present. */
 internal fun StructureModifier<WrappedChatComponent>.protocolor(index: Int = 0) {
     if (size() <= index) return
     readSafely(index)?.let { write(index, it.protocolor()) }
 }
 
-internal fun WrappedDataWatcher.protocolor(): WrappedDataWatcher {
+/** Re-colorizes all text-bearing entries inside this [WrappedDataWatcher] in place. Returns whether any entry changed. */
+internal fun WrappedDataWatcher.protocolorInPlace(): Boolean {
+    var changed = false
     for (item in watchableObjects) {
         item ?: continue
-        val newValue = item.value?.protocolor()
-        if (newValue != item.value) item.value = newValue
+        val prev = item.value ?: continue
+        val newValue = prev.protocolor()
+        if (newValue !== prev && newValue != prev) {
+            item.value = newValue
+            changed = true
+        }
     }
+    return changed
+}
+
+/** Re-colorizes all text-bearing entries inside this [WrappedDataWatcher] in place. */
+internal fun WrappedDataWatcher.protocolor(): WrappedDataWatcher {
+    protocolorInPlace()
     return this
 }
 
+/** Recursively re-colorizes an entity metadata value (`Optional`, `WrappedChatComponent`, or `String`). */
 internal fun Any.protocolor(): Any = when (this) {
     is Optional<*> -> {
         val present = orElse(null) ?: return this

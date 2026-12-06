@@ -25,12 +25,14 @@ private fun formatted(template: String, keep: Set<String>, vararg values: Pair<S
     return FILLER.fillExcept(template, raw, *values, *positions)
 }
 
+/** Root language-file message model for XaliChat (`language/<language>.yml`). */
 @Serializable
 data class MessageConfig(
     val commands: Commands = Commands(),
     @YamlComment("Display names declared to XaliStaff's client mod for the chat channels XaliChat sends to.")
     val staff: Staff = Staff(),
 ) {
+    /** Channel display names declared to XaliStaff for command-spy and social-spy. */
     @Serializable
     data class Staff(
         @SerialName("command-spy")
@@ -38,6 +40,7 @@ data class MessageConfig(
         @SerialName("social-spy")
         val socialSpy: String = "Social Spy",
     )
+    /** General command, subcommand, and moderation message templates. */
     @Serializable
     data class Commands(
         @SerialName("no-permission")
@@ -70,6 +73,7 @@ data class MessageConfig(
         val characters: Characters = Characters(),
     ) {
         fun help(label: String): String = named(help, "label" to label)
+        /** `/msg` and `/reply` private-messaging templates. */
         @Serializable
         data class Message(
             @YamlComment("Placeholders: {label}")
@@ -96,6 +100,7 @@ data class MessageConfig(
         ) {
             fun targetOffline(playerName: String): String = named(targetOffline, "player" to playerName)
             fun declined(playerName: String): String = named(declined, "player" to playerName)
+            /** Two-sided private message formatting for sender and recipient. */
             @Serializable
             data class Recipient(
                 @YamlComment("Placeholders: {sender}, {target}, {message}")
@@ -114,11 +119,13 @@ data class MessageConfig(
             fun targetInvalid(playerName: String): String = named(targetInvalid, "player" to playerName)
         }
 
+        /** `/xalichat reload` feedback templates. */
         @Serializable
         data class Reload(
             val pass: String = "Configuration reloaded."
         )
 
+        /** `/xspam` repeating-message templates. */
         @Serializable
         data class Spam(
             @YamlComment("Placeholders: {label}")
@@ -131,6 +138,7 @@ data class MessageConfig(
             fun usage(label: String): String = named(usage, "label" to label)
         }
 
+        /** `/ignore` list and toggle templates. */
         @Serializable
         data class Ignore(
             @YamlComment("Placeholders: {label}")
@@ -155,6 +163,7 @@ data class MessageConfig(
             fun targetInvalid(playerName: String): String = named(targetInvalid, "player" to playerName)
         }
 
+        /** `/mute` and `/unmute` templates. */
         @Serializable
         data class Mute(
             @YamlComment("Placeholders: {label}")
@@ -175,6 +184,7 @@ data class MessageConfig(
             fun usage(label: String): String = named(usage, "label" to label)
         }
 
+        /** `/commandspy` toggle and spy-line templates. */
         @Serializable
         data class CommandSpy(
             val toggle: State = State(
@@ -184,11 +194,14 @@ data class MessageConfig(
             @YamlComment("Placeholders: {player}, {command}")
             private val format: String = "&7[CommandSpy] &f{player}&7: &f/{command}",
         ) {
+            val hasRelationalPlaceholders: Boolean get() = "%rel_" in format
+
             /** The command is what a player typed: it cannot bring formatting or a click action to a staff member. */
             fun format(playerName: String, command: String, resolve: (String) -> String = { it }): String =
                 named(resolve(format), "player" to playerName, "command" to command)
         }
 
+        /** `/socialspy` toggle and spy-line templates. */
         @Serializable
         data class SocialSpy(
             val toggle: State = State(
@@ -198,10 +211,13 @@ data class MessageConfig(
             @YamlComment("Placeholders: {sender}, {target}, {message}")
             private val format: String = "&7[SocialSpy] &f{sender} &7-> &f{target}&7: &f{message}",
         ) {
+            val hasRelationalPlaceholders: Boolean get() = "%rel_" in format
+
             fun format(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
                 formatted(resolve(format), setOf("message"), "sender" to senderName, "target" to targetName, "message" to message)
         }
 
+        /** `/nickname` change, reset, and collision templates. */
         @Serializable
         data class Nickname(
             @YamlComment("Placeholders: {label}")
@@ -234,6 +250,7 @@ data class MessageConfig(
             fun tooLong(max: Int): String = named(tooLong, "max" to max)
         }
 
+        /** `/broadcast` usage and message templates. */
         @Serializable
         data class Broadcast(
             @YamlComment("Placeholders: {label}")
@@ -250,6 +267,7 @@ data class MessageConfig(
             fun usage(label: String): String = named(usage, "label" to label)
         }
 
+        /** `/announce` and `/gannounce` management templates. */
         @Serializable
         data class Announce(
             @YamlComment("Placeholders: {label}")
@@ -291,6 +309,7 @@ data class MessageConfig(
             fun targetInvalid(playerName: String): String = named(targetInvalid, "player" to playerName)
         }
 
+        /** Character-filter refusal and staff-alert templates. */
         @Serializable
         data class Characters(
             @YamlComment("Placeholders: {characters}")
@@ -311,6 +330,7 @@ data class MessageConfig(
             fun stripped(characters: String): String = named(stripped, "characters" to characters)
         }
 
+        /** Interactive chat preview (`/xview`) templates. */
         @Serializable
         data class Interactive(
             val expired: String = "That preview has expired.",
@@ -328,6 +348,7 @@ data class MessageConfig(
             fun hover(playerName: String): String = named(hover, "player" to playerName)
         }
 
+        /** `/chatlog` search and pagination templates. */
         @Serializable
         data class ChatLog(
             @YamlComment("Placeholders: {label}")

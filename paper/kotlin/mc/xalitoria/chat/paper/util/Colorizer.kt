@@ -53,14 +53,17 @@ object Colorizer {
         prefix: String = Permissions.FORMAT_BROADCAST,
     ): Component {
         var body = text.componentColors()
-        if (sender != null) {
+        if (sender != null && ('<' in body || '>' in body)) {
             // The tags that do more than color text are the exact node's or an operator's, never a wildcard's (Permissions.deniedTags).
-            val denied = gated.filter { entry -> entry.first.none { sender.hasPermission("$prefix.$it") } }.map { it.second } + Permissions.deniedTags(sender, prefix)
-            if (denied.isNotEmpty()) body = stripAll(MiniMessage.builder().tags(TagResolver.resolver(denied)).build(), body)
+            Permissions.colorizerStripper(sender, prefix)?.let { stripper ->
+                if ('<' in body) body = stripAll(stripper, body)
+            }
             body = body.escapeUnclosedTags()
         }
         // With no text there is nothing a `{message}` could stand for, and it stays as written (an announcement's line).
+        val coloredTemplate = template.componentColors()
+        if ('{' !in coloredTemplate) return MINI.deserialize(coloredTemplate)
         val slot = if (text.isEmpty()) POSITION else NAMED
-        return MINI.deserialize(slot.replace(template.componentColors()) { body })
+        return MINI.deserialize(slot.replace(coloredTemplate) { body })
     }
 }

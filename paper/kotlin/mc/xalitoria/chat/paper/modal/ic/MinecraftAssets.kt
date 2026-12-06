@@ -335,8 +335,12 @@ class MinecraftAssets(
         }
     }
 
+    /** Simplified vanilla/resource-pack item model geometry resolved for Discord card rendering. */
     sealed interface ResolvedModel {
+        /** Layered 2D item sprite stack. */
         data class Flat(val layers: List<String>) : ResolvedModel
+
+        /** Isometric 3D block cube with [top], [left], and [right] face textures. */
         data class Cube(val top: String, val left: String, val right: String) : ResolvedModel
     }
 

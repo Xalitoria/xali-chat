@@ -27,7 +27,20 @@ class LogWriter<T : Any>(
         for (first in queue) {
             val batch = ArrayList<T>(MAX_BATCH)
             batch += first
-            while (batch.size < MAX_BATCH) batch += queue.tryReceive().getOrNull() ?: break
+            // Coalesce burst writes arriving within COALESCE_MS into one transaction (flushing immediately on close or full batch).
+            val deadline = System.nanoTime() + COALESCE_NANOS
+            while (batch.size < MAX_BATCH) {
+                val immediate = queue.tryReceive()
+                if (immediate.isSuccess) {
+                    batch += immediate.getOrThrow()
+                    continue
+                }
+                if (immediate.isClosed) break
+                val remainingMs = (deadline - System.nanoTime()) / 1_000_000L
+                if (remainingMs <= 0L) break
+                val next = withTimeoutOrNull(remainingMs) { queue.receiveCatching() } ?: break
+                if (next.isSuccess) batch += next.getOrThrow() else break
+            }
             try {
                 debug("Writing a batch of {0} {1} log entries", batch.size, username)
                 write(batch)
@@ -57,5 +70,6 @@ class LogWriter<T : Any>(
 
     private companion object {
         const val MAX_BATCH = 200
+        const val COALESCE_NANOS = 150_000_000L
     }
 }

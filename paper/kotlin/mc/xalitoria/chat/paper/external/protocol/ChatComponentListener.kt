@@ -6,6 +6,7 @@ import com.comphenix.protocol.events.PacketAdapter
 import com.comphenix.protocol.events.PacketEvent
 import mc.xalitoria.chat.paper.XaliChat
 
+/** ProtocolLib packet adapter re-coloring system chat, title, subtitle, action bar, and window title packets. */
 class ChatComponentListener(instance: XaliChat) : PacketAdapter(
     instance,
     ListenerPriority.HIGHEST,

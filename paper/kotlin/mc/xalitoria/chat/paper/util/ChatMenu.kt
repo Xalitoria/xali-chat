@@ -9,6 +9,7 @@ import kotlin.math.min
 
 /** Click-through pagination for command output; works for players and console. */
 object ChatMenu {
+    /** Single paginated slice returned by [paginate]. */
     data class Page<T>(val items: List<T>, val page: Int, val totalPages: Int, val totalItems: Int)
 
     fun <T> paginate(items: List<T>, page: Int, pageSize: Int): Page<T> {

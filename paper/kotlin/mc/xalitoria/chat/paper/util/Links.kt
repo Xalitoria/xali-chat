@@ -66,7 +66,21 @@ private fun split(text: String): List<Component>? {
 fun Component.linkified(): Component {
     if (clickEvent() != null) return this
     val own = (this as? TextComponent)?.let { split(it.content()) }
-    val rest = children().map { it.linkified() }
+    val origChildren = children()
+    if (origChildren.isEmpty()) {
+        return if (own == null) this else (this as TextComponent).content("").children(own)
+    }
+    var changed = false
+    val rest = ArrayList<Component>(origChildren.size)
+    for (child in origChildren) {
+        val linked = child.linkified()
+        if (linked !== child) changed = true
+        rest.add(linked)
+    }
     // The parts become children, so the text node keeps its style and hover and they inherit it.
-    return if (own == null) children(rest) else this.content("").children(own + rest)
+    return when {
+        own != null -> (this as TextComponent).content("").children(own + rest)
+        changed -> children(rest)
+        else -> this
+    }
 }

@@ -53,12 +53,38 @@ private fun Component.mapClicks(transform: (ClickEvent<*>) -> ClickEvent<*>): Co
     return result
 }
 
+/** Returns a cloned [ItemStack] with its custom display name and lore colorized via [protocolor], or [this] when unchanged. */
 internal fun ItemStack.protocolor(): ItemStack {
     if (type.isAir || !hasItemMeta()) return this
-    return clone().apply {
-        val meta = itemMeta ?: return@apply
-        if (meta.hasCustomName()) meta.customName(meta.customName()?.protocolor())
-        if (meta.hasLore()) meta.lore(meta.lore()?.map { it.protocolor() })
-        itemMeta = meta
+    val meta = itemMeta ?: return this
+    val hasName = meta.hasCustomName()
+    val hasLore = meta.hasLore()
+    if (!hasName && !hasLore) return this
+    var changed = false
+    if (hasName) {
+        val oldName = meta.customName()
+        val newName = oldName?.protocolor()
+        if (newName != oldName) {
+            meta.customName(newName)
+            changed = true
+        }
     }
+    if (hasLore) {
+        val oldLore = meta.lore()
+        if (!oldLore.isNullOrEmpty()) {
+            val newLore = ArrayList<Component>(oldLore.size)
+            var loreChanged = false
+            for (line in oldLore) {
+                val colored = line.protocolor()
+                if (colored != line) loreChanged = true
+                newLore.add(colored)
+            }
+            if (loreChanged) {
+                meta.lore(newLore)
+                changed = true
+            }
+        }
+    }
+    if (!changed) return this
+    return clone().apply { itemMeta = meta }
 }

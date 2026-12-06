@@ -59,6 +59,25 @@ object StaffHook {
         if (message != null) send(target, channel, INFO_COLOR + message)
     }
 
+    /** Pre-renders a spy/info line once so it can be delivered to multiple viewers without re-parsing MiniMessage. */
+    fun renderInfo(message: String): Component = (INFO_COLOR + message).render()
+
+    /** Sends an already-rendered [component] to [target], routing into [channel] when [target] has the XaliStaff mod. */
+    fun sendComponent(target: CommandSender, channel: String, component: Component) {
+        val player = target as? Player
+        val channels = if (player != null) channels() else null
+        val hasMod = channels != null && try { channels.hasMod(player!!) } catch (e: LinkageError) { warnIncompatible(e); false }
+        if (hasMod) {
+            try {
+                channels.post(player!!.uniqueId, channel, component)
+                return
+            } catch (e: LinkageError) {
+                warnIncompatible(e)
+            }
+        }
+        target.sendMessage(component)
+    }
+
     /**
      * Tells XaliStaff what XaliChat calls the channels it sends to (from the language file), so every player's mod updates at once on start and reload.
      * Permissions written in XaliStaff's `channels.yml` are never loosened.

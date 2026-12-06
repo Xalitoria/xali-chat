@@ -35,6 +35,7 @@ import net.xalitoria.staff.StaffChannel
 import org.bukkit.entity.Player
 import java.util.UUID
 
+/** Brigadier command (`/xmessage` / `/msg` / `/tell`) sending local and cross-server private messages. */
 object MessageCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Private message command"
     override val mainCommand = "xmessage"
@@ -160,12 +161,18 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 // Placeholders always describe the *other* party, as seen by the reader.
                 // Whether the addresses in the text are links is the sender's permission, for both of them.
                 val links = sender.mayLink(Permissions.FORMAT_MESSAGE)
-                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, target.name, message) {
+                val senderName = sender.name
+                val targetName = target.name
+                val senderPlayer = sender as? Player
+                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(senderName, targetName, message) {
                     it.resolvePlaceholders(target, sender)
                 }, links)
-                StaffHook.send(target, StaffChannel.SOCIAL_SPY, msg.player.target(sender.name, target.name, message) {
-                    it.resolvePlaceholders(sender as? Player, target)
-                }, links)
+                target.scheduler.run(plugin, {
+                    if (!target.isOnline) return@run
+                    StaffHook.send(target, StaffChannel.SOCIAL_SPY, msg.player.target(senderName, targetName, message) {
+                        it.resolvePlaceholders(senderPlayer, target)
+                    }, links)
+                }, null)
                 ReplyTracker.remember(sender, target.name)
                 ReplyTracker.remember(target, sender.name)
                 val priority = SpyPriorities.of(sender, target, SpyPriority.Kind.SOCIAL)

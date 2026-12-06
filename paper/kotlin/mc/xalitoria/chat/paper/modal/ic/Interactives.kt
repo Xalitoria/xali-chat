@@ -3,6 +3,7 @@ package mc.xalitoria.chat.paper.modal.ic
 import com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent
 import com.xalitoria.util.message.PLAIN
 import com.xalitoria.util.message.toComponent
+import io.papermc.paper.datacomponent.DataComponentTypes
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
@@ -16,10 +17,12 @@ import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.NamespacedKey
 import org.bukkit.block.Container
+import org.bukkit.block.Crafter
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
+import org.bukkit.event.block.BlockDispenseEvent
 import org.bukkit.event.block.BlockPlaceEvent
 import org.bukkit.event.block.CrafterCraftEvent
 import org.bukkit.event.enchantment.EnchantItemEvent
@@ -27,14 +30,18 @@ import org.bukkit.event.enchantment.PrepareItemEnchantEvent
 import org.bukkit.event.entity.EntityPickupItemEvent
 import org.bukkit.event.entity.ItemMergeEvent
 import org.bukkit.event.entity.PlayerDeathEvent
+import org.bukkit.event.inventory.BrewEvent
 import org.bukkit.event.inventory.ClickType
 import org.bukkit.event.inventory.CraftItemEvent
+import org.bukkit.event.inventory.FurnaceBurnEvent
+import org.bukkit.event.inventory.FurnaceSmeltEvent
 import org.bukkit.event.inventory.InventoryClickEvent
 import org.bukkit.event.inventory.InventoryCloseEvent
 import org.bukkit.event.inventory.InventoryCreativeEvent
 import org.bukkit.event.inventory.InventoryDragEvent
 import org.bukkit.event.inventory.InventoryMoveItemEvent
 import org.bukkit.event.inventory.InventoryPickupItemEvent
+import org.bukkit.event.inventory.InventoryType
 import org.bukkit.event.inventory.PrepareAnvilEvent
 import org.bukkit.event.inventory.PrepareGrindstoneEvent
 import org.bukkit.event.inventory.PrepareItemCraftEvent
@@ -44,13 +51,20 @@ import org.bukkit.event.player.PlayerArmorStandManipulateEvent
 import org.bukkit.event.player.PlayerDropItemEvent
 import org.bukkit.event.player.PlayerInteractEntityEvent
 import org.bukkit.event.player.PlayerInteractEvent
+import org.bukkit.event.player.PlayerItemConsumeEvent
 import org.bukkit.event.player.PlayerJoinEvent
 import org.bukkit.event.player.PlayerQuitEvent
 import org.bukkit.event.player.PlayerSwapHandItemsEvent
+import org.bukkit.event.player.PlayerTakeLecternBookEvent
+import org.bukkit.inventory.BeaconInventory
+import org.bukkit.inventory.CartographyInventory
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.Inventory
 import org.bukkit.inventory.InventoryHolder
 import org.bukkit.inventory.ItemStack
+import org.bukkit.inventory.LoomInventory
+import org.bukkit.inventory.MerchantInventory
+import org.bukkit.inventory.StonecutterInventory
 import org.bukkit.inventory.meta.BlockStateMeta
 import org.bukkit.inventory.meta.BundleMeta
 import org.bukkit.persistence.PersistentDataType
@@ -66,6 +80,7 @@ import kotlin.uuid.Uuid
  * Inventory tokens store a snapshot that `/xview <id>` opens read-only; the newest [MAX_SNAPSHOTS] are kept.
  */
 class Interactives(private val plugin: XaliChat) : Listener {
+    /** Built-in interactive chat placeholder tokens and their required permissions. */
     enum class Token(val text: String, val permission: String) {
         ITEM("[item]", Permissions.INTERACTIVE_ITEM),
         INVENTORY("[inv]", Permissions.INTERACTIVE_INVENTORY),
@@ -82,17 +97,29 @@ class Interactives(private val plugin: XaliChat) : Listener {
     }
 
     private val openViewers = ConcurrentHashMap<UUID, SnapshotHolder>()
-    private val resyncPending = ConcurrentHashMap.newKeySet<UUID>()
+    private val resyncPending = ConcurrentHashMap<UUID, Boolean>()
 
     private fun scheduleResync(player: Player, sweep: Boolean = true) {
         val id = player.uniqueId
-        if (!resyncPending.add(id)) return
-        player.scheduler.runDelayed(plugin, {
-            resyncPending.remove(id)
-            if (!player.isOnline) return@runDelayed
-            if (sweep || player.gameMode == GameMode.CREATIVE) sweepSnapshotItems(player)
-            player.updateInventory()
-        }, { resyncPending.remove(id) }, 1)
+        var scheduled = false
+        resyncPending.compute(id) { _, existing ->
+            if (existing == null) {
+                scheduled = true
+                sweep
+            } else {
+                existing || sweep
+            }
+        }
+        if (!scheduled) return
+        val task = runCatching {
+            player.scheduler.runDelayed(plugin, {
+                val shouldSweep = resyncPending.remove(id) ?: false
+                if (!player.isOnline || !player.isConnected) return@runDelayed
+                if (shouldSweep || player.gameMode == GameMode.CREATIVE) sweepSnapshotItems(player)
+                player.updateInventory()
+            }, { resyncPending.remove(id) }, 1)
+        }.getOrNull()
+        if (task == null) resyncPending.remove(id)
     }
 
     private val snapshots = object : LinkedHashMap<String, Snapshot>() {
@@ -240,7 +267,7 @@ class Interactives(private val plugin: XaliChat) : Listener {
         }
         event.isCancelled = true
         val player = event.whoClicked as? Player ?: return
-        if (!player.isOnline || player.isDead || player.uniqueId != holder.viewerId || openViewers[player.uniqueId] !== holder) {
+        if (!player.isOnline || !player.isConnected || player.isDead || player.uniqueId != holder.viewerId || openViewers[player.uniqueId] !== holder) {
             scheduleResync(player, sweep = true)
             player.scheduler.run(plugin, {
                 if (player.isOnline && player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory()
@@ -299,9 +326,79 @@ class Interactives(private val plugin: XaliChat) : Listener {
         (event.whoClicked as? Player)?.let { scheduleResync(it, sweep = true) }
     }
 
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onClickMonitor(event: InventoryClickEvent) {
+        if (event.isCancelled || event.view.topInventory.getHolder(false) !is SnapshotHolder) return
+        val player = event.whoClicked as? Player ?: return
+        plugin.logger.warning("Another plugin un-cancelled a ${event.click} click in a XaliChat /xview inventory for ${player.name}; resyncing inventory.")
+        scheduleResync(player, sweep = true)
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    fun onDragMonitor(event: InventoryDragEvent) {
+        if (event.isCancelled || event.view.topInventory.getHolder(false) !is SnapshotHolder) return
+        val player = event.whoClicked as? Player ?: return
+        plugin.logger.warning("Another plugin un-cancelled an inventory drag in a XaliChat /xview inventory for ${player.name}; resyncing inventory.")
+        scheduleResync(player, sweep = true)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onWorkstationClick(event: InventoryClickEvent) {
+        val top = event.view.topInventory
+        val isResultWorkstation = top is MerchantInventory || top is StonecutterInventory || top is CartographyInventory || top is LoomInventory
+        if (isResultWorkstation && event.slotType == InventoryType.SlotType.RESULT) {
+            if (top.contents.any(::isSnapshotItem)) {
+                event.isCancelled = true
+                (event.whoClicked as? Player)?.let { scheduleResync(it, sweep = true) }
+            }
+            return
+        }
+        if (top is BeaconInventory && (top.contents.any(::isSnapshotItem) || hasMarkedInClick(event))) {
+            event.isCancelled = true
+            (event.whoClicked as? Player)?.let { scheduleResync(it, sweep = true) }
+        }
+    }
+
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onCrafterCraft(event: CrafterCraftEvent) {
-        if (isSnapshotItem(event.result)) event.isCancelled = true
+        val crafter = event.block.getState(false) as? Crafter
+        if (isSnapshotItem(event.result) || crafter?.inventory?.contents?.any(::isSnapshotItem) == true) {
+            event.isCancelled = true
+        }
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onFurnaceSmelt(event: FurnaceSmeltEvent) {
+        if (isSnapshotItem(event.source)) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onFurnaceBurn(event: FurnaceBurnEvent) {
+        if (isSnapshotItem(event.fuel)) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onBrew(event: BrewEvent) {
+        if (event.contents.contents.any(::isSnapshotItem)) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onDispense(event: BlockDispenseEvent) {
+        if (isSnapshotItem(event.item)) event.isCancelled = true
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onConsume(event: PlayerItemConsumeEvent) {
+        if (!isSnapshotItem(event.item)) return
+        event.isCancelled = true
+        scheduleResync(event.player, sweep = true)
+    }
+
+    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+    fun onTakeLecternBook(event: PlayerTakeLecternBookEvent) {
+        if (!openViewers.containsKey(event.player.uniqueId) && !isSnapshotItem(event.book)) return
+        event.isCancelled = true
+        scheduleResync(event.player, sweep = true)
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -515,15 +612,20 @@ class Interactives(private val plugin: XaliChat) : Listener {
         fun isSnapshotItem(stack: ItemStack?): Boolean = containsSnapshotMark(stack, depth = 0)
 
         private fun containsSnapshotMark(stack: ItemStack?, depth: Int): Boolean {
-            if (stack == null || stack.isEmpty || depth > 4 || !stack.hasItemMeta()) return false
-            val meta = stack.itemMeta ?: return false
-            if (meta.persistentDataContainer.has(SNAPSHOT_ITEM_MARK, PersistentDataType.BYTE)) return true
-            if (meta is BundleMeta && meta.hasItems()) {
-                if (meta.items.any { containsSnapshotMark(it, depth + 1) }) return true
+            if (stack == null || stack.isEmpty || depth > 4) return false
+            // Zero-copy PDC view on Paper: avoids cloning ItemMeta on every click/move/craft/pickup event.
+            if (stack.persistentDataContainer.has(SNAPSHOT_ITEM_MARK, PersistentDataType.BYTE)) return true
+            val bundle = stack.getData(DataComponentTypes.BUNDLE_CONTENTS)
+            if (bundle != null) {
+                for (inner in bundle.contents()) {
+                    if (containsSnapshotMark(inner, depth + 1)) return true
+                }
             }
-            if (meta is BlockStateMeta && meta.hasBlockState()) {
-                val state = runCatching { meta.blockState }.getOrNull()
-                if (state is Container && state.inventory.contents.any { containsSnapshotMark(it, depth + 1) }) return true
+            val container = stack.getData(DataComponentTypes.CONTAINER)
+            if (container != null) {
+                for (inner in container.contents()) {
+                    if (containsSnapshotMark(inner, depth + 1)) return true
+                }
             }
             return false
         }

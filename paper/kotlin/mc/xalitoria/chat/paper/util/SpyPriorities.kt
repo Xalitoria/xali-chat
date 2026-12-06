@@ -16,8 +16,23 @@ import java.util.UUID
  */
 object SpyPriorities {
     /** The [kind] priority of [who]: [SpyPriority.OPERATOR] for an operator (and the console), else the highest `xalichat.admin.spy.<kind>.<n>`, else 0. */
-    fun of(who: Permissible, kind: Kind): Int =
-        SpyPriority.of(who.isOp, who.effectivePermissions.asSequence().filter { it.value }.map { it.permission }.asIterable(), kind)
+    fun of(who: Permissible, kind: Kind): Int {
+        if (who.isOp) return SpyPriority.OPERATOR
+        val prefix = kind.node
+        val prefixLen = prefix.length
+        var best = SpyPriority.NONE
+        for (info in who.effectivePermissions) {
+            if (!info.value) continue
+            val node = info.permission
+            if (!node.startsWith(SpyPriority.ALL, ignoreCase = true)) continue
+            if (node.equals("${SpyPriority.ALL}*", ignoreCase = true)) return SpyPriority.OPERATOR
+            if (node.length <= prefixLen || !node.startsWith(prefix, ignoreCase = true)) continue
+            if (node.length == prefixLen + 1 && node[prefixLen] == '*') return SpyPriority.OPERATOR
+            val number = node.substring(prefixLen).toLongOrNull()?.takeIf { it >= 0 } ?: continue
+            best = maxOf(best, number.coerceAtMost((SpyPriority.OPERATOR - 1).toLong()).toInt())
+        }
+        return best
+    }
 
     /** The [kind] priority of the player with [id] when they are on this server, else 0. */
     fun of(plugin: XaliChat, id: UUID?, kind: Kind): Int = id?.let { plugin.server.getPlayer(it) }?.let { of(it, kind) } ?: SpyPriority.NONE

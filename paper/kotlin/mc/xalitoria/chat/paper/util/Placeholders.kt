@@ -16,16 +16,19 @@ import org.bukkit.entity.Player
  * PlaceholderAPI player placeholders, all as [subject].
  */
 fun String.withPlaceholders(subject: Player): String {
-    val vault = if ("{vault_" in this) VaultChat.info(subject) else null
-    return replace("{vault_prefix}", vault?.prefix.orEmpty())
-        .replace("{vault_suffix}", vault?.suffix.orEmpty())
-        .replace("{vault_group}", vault?.group.orEmpty())
-        .let { PlaceholderAPI.setPlaceholders(subject, it) }
+    var result = this
+    if ("{vault_" in result) {
+        val vault = VaultChat.info(subject)
+        result = result.replace("{vault_prefix}", vault?.prefix.orEmpty())
+            .replace("{vault_suffix}", vault?.suffix.orEmpty())
+            .replace("{vault_group}", vault?.group.orEmpty())
+    }
+    return if ('%' in result) PlaceholderAPI.setPlaceholders(subject, result) else result
 }
 
 /** Expands PlaceholderAPI relational placeholders (`%rel_...%`) between [viewer] and [subject]; console has no relation. */
 fun String.withRelationalPlaceholders(viewer: CommandSender?, subject: Player): String =
-    if (viewer is Player) PlaceholderAPI.setRelationalPlaceholders(viewer, subject, this) else this
+    if (viewer is Player && "%rel_" in this) PlaceholderAPI.setRelationalPlaceholders(viewer, subject, this) else this
 
 /**
  * Both of the above, for a message about [subject] shown to [viewer]. A `null` subject (console,

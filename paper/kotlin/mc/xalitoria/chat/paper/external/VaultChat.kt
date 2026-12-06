@@ -14,6 +14,7 @@ import java.util.concurrent.ConcurrentHashMap
  * touched after checking its class exists, and providers register late, so it's looked up per call.
  */
 object VaultChat {
+    /** Resolved Vault/VaultUnlocked chat metadata ([prefix], [suffix], and primary [group]) for a player. */
     data class Info(val prefix: String, val suffix: String, val group: String)
 
     private val unlockedPresent = classExists("net.milkbowl.vault2.chat.ChatUnlocked")

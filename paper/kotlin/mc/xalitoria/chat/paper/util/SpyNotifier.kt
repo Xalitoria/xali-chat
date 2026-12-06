@@ -22,11 +22,15 @@ object SpyNotifier {
         subject: SenderPlayer? = null,
         exclude: (Player) -> Boolean = { false },
     ) {
+        if (SpyState.socialSpies.isEmpty()) return
         val msg = plugin.messageConfig.data.commands.socialSpy
+        val hasRelational = subject != null && msg.hasRelationalPlaceholders
+        val shared = if (hasRelational) null else StaffHook.renderInfo(msg.format(senderName, targetName, message) { it.resolvePlaceholders(subject, null) })
         SpyState.socialSpies.forEach { id ->
             val viewer = plugin.server.getPlayer(id) ?: return@forEach
             if (!viewer.hasPermission(Permissions.CMD_ADMIN_SPY_SOCIAL) || exclude(viewer) || !SpyPriorities.mayRead(viewer, SpyPriority.Kind.SOCIAL, priority)) return@forEach
-            StaffHook.info(viewer, StaffChannel.SOCIAL_SPY, msg.format(senderName, targetName, message) { it.resolvePlaceholders(subject, viewer) })
+            if (shared != null) StaffHook.sendComponent(viewer, StaffChannel.SOCIAL_SPY, shared)
+            else StaffHook.info(viewer, StaffChannel.SOCIAL_SPY, msg.format(senderName, targetName, message) { it.resolvePlaceholders(subject, viewer) })
         }
     }
 }

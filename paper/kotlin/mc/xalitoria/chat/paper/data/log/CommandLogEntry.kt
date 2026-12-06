@@ -3,6 +3,7 @@ package mc.xalitoria.chat.paper.data.log
 import com.xalitoria.util.serial.UniqueId
 import kotlinx.serialization.Serializable
 
+/** One buffered or queried player command execution log record. */
 @Serializable
 data class CommandLogEntry(
     val timestampMillis: Long,

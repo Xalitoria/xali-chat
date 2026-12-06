@@ -6,6 +6,7 @@ import com.comphenix.protocol.events.PacketAdapter
 import com.comphenix.protocol.events.PacketEvent
 import mc.xalitoria.chat.paper.XaliChat
 
+/** ProtocolLib packet adapter re-coloring boss bar titles with XaliChat formatting. */
 class BossBarListener(plugin: XaliChat) : PacketAdapter(
     plugin,
     ListenerPriority.HIGHEST,

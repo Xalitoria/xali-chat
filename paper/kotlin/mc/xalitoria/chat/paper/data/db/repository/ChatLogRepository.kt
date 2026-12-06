@@ -22,6 +22,7 @@ import java.util.UUID
 import kotlin.uuid.toJavaUuid
 import kotlin.uuid.toKotlinUuid
 
+/** Database persistence and search queries for global chat log entries. */
 object ChatLogRepository {
     suspend fun insertAll(entries: List<ChatLogEntry>) {
         dbTransaction {
@@ -57,8 +58,11 @@ object ChatLogRepository {
             conditions += if (server == DatabaseManager.serverName) onServer or ChatLogTable.server.isNull() else onServer
         }
         if (player != null) {
-            val byName = ChatLogTable.username.lowerCase() eq player.lowercase()
-            conditions += if (playerId != null) (ChatLogTable.uniqueId eq playerId.toKotlinUuid()) or byName else byName
+            conditions += if (playerId != null) {
+                ChatLogTable.uniqueId eq playerId.toKotlinUuid()
+            } else {
+                ChatLogTable.username.lowerCase() eq player.lowercase()
+            }
         }
         if (sinceMillis != null) conditions += ChatLogTable.timestamp greaterEq sinceMillis
         if (textFilter != null) {
@@ -82,20 +86,29 @@ object ChatLogRepository {
 
     /** How many messages [playerId] sent on this server (everyone when null), since [sinceMillis] if given. */
     suspend fun count(playerId: UUID?, sinceMillis: Long?): Long = dbTransaction {
-        val conditions = mutableListOf<Op<Boolean>>(ChatLogTable.server eq DatabaseManager.serverId or ChatLogTable.server.isNull())
-        if (playerId != null) conditions += ChatLogTable.uniqueId eq playerId.toKotlinUuid()
-        if (sinceMillis != null) conditions += ChatLogTable.timestamp greaterEq sinceMillis
-        ChatLogTable.selectAll().where { conditions.compoundAnd() }.count()
+        // Split `server = ?` and `server IS NULL` into two indexed queries instead of an index-defeating OR.
+        fun countWith(serverCond: Op<Boolean>): Long {
+            val conditions = mutableListOf<Op<Boolean>>(serverCond)
+            if (playerId != null) conditions += ChatLogTable.uniqueId eq playerId.toKotlinUuid()
+            if (sinceMillis != null) conditions += ChatLogTable.timestamp greaterEq sinceMillis
+            return ChatLogTable.selectAll().where { conditions.compoundAnd() }.count()
+        }
+        countWith(ChatLogTable.server eq DatabaseManager.serverId) + countWith(ChatLogTable.server.isNull())
     }
 
     /** [playerId]'s newest messages on this server, newest first. */
     suspend fun recent(playerId: UUID, limit: Int): List<ChatLogEntry> = dbTransaction {
-        ChatLogTable.selectAll()
-            .where { (ChatLogTable.uniqueId eq playerId.toKotlinUuid()) and (ChatLogTable.server eq DatabaseManager.serverId or ChatLogTable.server.isNull()) }
+        val kUuid = playerId.toKotlinUuid()
+        fun fetch(serverCond: Op<Boolean>): List<ChatLogEntry> = ChatLogTable.selectAll()
+            .where { (ChatLogTable.uniqueId eq kUuid) and serverCond }
             .orderBy(ChatLogTable.timestamp to SortOrder.DESC, ChatLogTable.id to SortOrder.DESC)
             .limit(limit)
             .map {
                 ChatLogEntry(it[ChatLogTable.timestamp], it[ChatLogTable.uniqueId].toJavaUuid(), it[ChatLogTable.username], it[ChatLogTable.message])
             }
+        val current = fetch(ChatLogTable.server eq DatabaseManager.serverId)
+        val legacy = fetch(ChatLogTable.server.isNull())
+        if (legacy.isEmpty()) current
+        else (current + legacy).sortedByDescending { it.timestampMillis }.take(limit)
     }
 }

@@ -36,6 +36,7 @@ class AnnouncementSync(
     /** Called when a sync with Redis has finished, [apply] included: the pull that follows a start, a reload or a lost connection. */
     private val synced: () -> Unit = {},
 ) : AutoCloseable {
+    /** Logging callback interface forwarded to [RedisLink] during announcement sync. */
     interface Log : RedisLog
 
     private val shared = VersionedHash("${settings.prefix}:announcements", "${settings.prefix}:announcements:changed")

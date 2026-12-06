@@ -33,6 +33,7 @@ import java.nio.file.Path
 import kotlin.io.path.isRegularFile
 import kotlin.time.Duration.Companion.minutes
 
+/** Paper/Folia entry point for XaliChat: manages chat formatting, private messages, nicknames, announcements, logging, ProtocolLib hooks, and proxy messaging. */
 class XaliChat : JavaPlugin() {
     lateinit var config: YamlFile<MainConfig>
         private set

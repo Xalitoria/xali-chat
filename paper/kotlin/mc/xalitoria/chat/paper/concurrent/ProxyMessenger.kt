@@ -36,6 +36,7 @@ import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.milliseconds
 
+/** HMAC-signed Velocity plugin-messaging bridge for cross-server whispers, global announcements, player lists, and reloads. */
 class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
     private val pending = ConcurrentHashMap<UUID, CompletableDeferred<Message.WhisperAck>>()
     private val announcing = ConcurrentHashMap<UUID, CompletableDeferred<Message.AnnounceAck>>()
@@ -168,31 +169,41 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
     /** A private message the proxy found one of this server's players for; says how it went, to be passed back. */
     private fun receiveWhisper(whisper: Message.Whisper) {
         val target = plugin.server.getPlayerExact(whisper.to)
-        val localSender = whisper.fromUuid?.let(plugin.server::getPlayer)
-        val hidden = if (target == null) true
-        else if (localSender != null) !VanishAPI.canSee(localSender, target)
-        else !whisper.seesVanished && VanishAPI.isVanished(target)
-        val ack = when {
-            !plugin.config.data.crossServerMessages || target == null || hidden ->
-                Message.WhisperAck(whisper.id, Message.WhisperAck.Status.NOT_FOUND, null)
-            !whisper.bypassIgnore && whisper.fromUuid?.let { IgnoreCache.isIgnoring(target.uniqueId, it) } == true ->
-                Message.WhisperAck(whisper.id, Message.WhisperAck.Status.IGNORED, target.name)
-            !whisper.bypassIgnore && SettingCache.isEnabled(target.uniqueId, Setting.MUTE_MESSAGES) ->
-                Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
-            !whisper.bypassIgnore && !PrivateMessageGates.allows(whisper.fromUuid, target) ->
-                Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
-            else -> {
-                StaffHook.send(target, StaffChannel.SOCIAL_SPY, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
-                    it.resolvePlaceholders(null, target)
-                }, whisper.links)
-                ReplyTracker.remember(target, whisper.from)
-                val priority = SpyPriorities.of(target, SpyPriority.Kind.SOCIAL)
-                SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text, maxOf(whisper.priority, priority)) { it.uniqueId == target.uniqueId }
-                Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DELIVERED, target.name, priority)
-            }
+        if (!plugin.config.data.crossServerMessages || target == null) {
+            val ack = Message.WhisperAck(whisper.id, Message.WhisperAck.Status.NOT_FOUND, null)
+            debug("Whisper {0} from {1} to {2}: {3}", whisper.id, whisper.from, whisper.to, ack.status)
+            send(ack)
+            return
         }
-        debug("Whisper {0} from {1} to {2}: {3}", whisper.id, whisper.from, whisper.to, ack.status)
-        send(ack)
+        // Hop to the target's owning Folia entity thread before touching VanishAPI, gates, or PlaceholderAPI.
+        target.scheduler.run(plugin, {
+            val localSender = whisper.fromUuid?.let(plugin.server::getPlayer)
+            val hidden = if (!target.isOnline) true
+            else if (localSender != null) !VanishAPI.canSee(localSender, target)
+            else !whisper.seesVanished && VanishAPI.isVanished(target)
+            val ack = when {
+                hidden -> Message.WhisperAck(whisper.id, Message.WhisperAck.Status.NOT_FOUND, null)
+                !whisper.bypassIgnore && whisper.fromUuid?.let { IgnoreCache.isIgnoring(target.uniqueId, it) } == true ->
+                    Message.WhisperAck(whisper.id, Message.WhisperAck.Status.IGNORED, target.name)
+                !whisper.bypassIgnore && SettingCache.isEnabled(target.uniqueId, Setting.MUTE_MESSAGES) ->
+                    Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
+                !whisper.bypassIgnore && !PrivateMessageGates.allows(whisper.fromUuid, target) ->
+                    Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
+                else -> {
+                    StaffHook.send(target, StaffChannel.SOCIAL_SPY, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
+                        it.resolvePlaceholders(null, target)
+                    }, whisper.links)
+                    ReplyTracker.remember(target, whisper.from)
+                    val priority = SpyPriorities.of(target, SpyPriority.Kind.SOCIAL)
+                    SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text, maxOf(whisper.priority, priority)) { it.uniqueId == target.uniqueId }
+                    Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DELIVERED, target.name, priority)
+                }
+            }
+            debug("Whisper {0} from {1} to {2}: {3}", whisper.id, whisper.from, whisper.to, ack.status)
+            send(ack)
+        }, {
+            send(Message.WhisperAck(whisper.id, Message.WhisperAck.Status.NOT_FOUND, null))
+        })
     }
 
     /**

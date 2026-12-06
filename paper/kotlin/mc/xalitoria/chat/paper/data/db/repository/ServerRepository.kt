@@ -6,6 +6,7 @@ import org.jetbrains.exposed.v1.jdbc.insertIgnore
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import org.jetbrains.exposed.v1.jdbc.update
 
+/** Database registration and heartbeat updates for servers sharing the XaliChat log tables. */
 object ServerRepository {
     /** The id for [name], created if missing. Call inside a transaction; safe if servers register at once. */
     fun register(name: String): Int {

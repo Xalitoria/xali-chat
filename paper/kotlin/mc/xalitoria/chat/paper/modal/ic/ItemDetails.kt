@@ -12,6 +12,7 @@ import java.awt.Color
  * region thread so Discord rendering and interactive callbacks never touch live Bukkit state off-thread.
  */
 object ItemDetails {
+    /** Immutable display and metadata snapshot of one [org.bukkit.inventory.ItemStack]. */
     data class ItemSnapshot(
         val materialKey: String,
         val itemModelKey: String,
@@ -29,18 +30,21 @@ object ItemDetails {
         val book: BookSnapshot? = null,
     )
 
+    /** Immutable snapshot of a nested container (shulker box or bundle) stored inside an item. */
     data class ContainerSnapshot(
         val title: Component,
         val rows: Int,
         val slots: Map<Int, ItemSnapshot>,
     )
 
+    /** Immutable snapshot of a written or writable book's title, author, and pages. */
     data class BookSnapshot(
         val title: String?,
         val author: String?,
         val pages: List<Component>,
     )
 
+    /** Immutable snapshot of a player's storage, hotbar, armor, offhand, and XP level. */
     data class InventorySnapshot(
         val title: String,
         val playerName: String,

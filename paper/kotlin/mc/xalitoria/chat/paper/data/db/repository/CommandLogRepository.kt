@@ -18,6 +18,7 @@ import java.util.UUID
 import kotlin.uuid.toJavaUuid
 import kotlin.uuid.toKotlinUuid
 
+/** Database persistence and search queries for command log entries. */
 object CommandLogRepository {
     suspend fun insertAll(entries: List<CommandLogEntry>) {
         dbTransaction {
@@ -34,20 +35,28 @@ object CommandLogRepository {
 
     /** How many commands [playerId] ran on this server (everyone when null), since [sinceMillis] if given. */
     suspend fun count(playerId: UUID?, sinceMillis: Long?): Long = dbTransaction {
-        val conditions = mutableListOf<Op<Boolean>>(CommandLogTable.server eq DatabaseManager.serverId or CommandLogTable.server.isNull())
-        if (playerId != null) conditions += CommandLogTable.uniqueId eq playerId.toKotlinUuid()
-        if (sinceMillis != null) conditions += CommandLogTable.timestamp greaterEq sinceMillis
-        CommandLogTable.selectAll().where { conditions.compoundAnd() }.count()
+        fun countWith(serverCond: Op<Boolean>): Long {
+            val conditions = mutableListOf<Op<Boolean>>(serverCond)
+            if (playerId != null) conditions += CommandLogTable.uniqueId eq playerId.toKotlinUuid()
+            if (sinceMillis != null) conditions += CommandLogTable.timestamp greaterEq sinceMillis
+            return CommandLogTable.selectAll().where { conditions.compoundAnd() }.count()
+        }
+        countWith(CommandLogTable.server eq DatabaseManager.serverId) + countWith(CommandLogTable.server.isNull())
     }
 
     /** [playerId]'s newest commands on this server, newest first. */
     suspend fun recent(playerId: UUID, limit: Int): List<CommandLogEntry> = dbTransaction {
-        CommandLogTable.selectAll()
-            .where { (CommandLogTable.uniqueId eq playerId.toKotlinUuid()) and (CommandLogTable.server eq DatabaseManager.serverId or CommandLogTable.server.isNull()) }
+        val kUuid = playerId.toKotlinUuid()
+        fun fetch(serverCond: Op<Boolean>): List<CommandLogEntry> = CommandLogTable.selectAll()
+            .where { (CommandLogTable.uniqueId eq kUuid) and serverCond }
             .orderBy(CommandLogTable.timestamp to SortOrder.DESC, CommandLogTable.id to SortOrder.DESC)
             .limit(limit)
             .map {
                 CommandLogEntry(it[CommandLogTable.timestamp], it[CommandLogTable.uniqueId].toJavaUuid(), it[CommandLogTable.username], it[CommandLogTable.command])
             }
+        val current = fetch(CommandLogTable.server eq DatabaseManager.serverId)
+        val legacy = fetch(CommandLogTable.server.isNull())
+        if (legacy.isEmpty()) current
+        else (current + legacy).sortedByDescending { it.timestampMillis }.take(limit)
     }
 }

@@ -8,6 +8,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
+/** Root `config.yml` model for XaliChat on Paper. */
 @Serializable
 data class MainConfig(
     val debug: Boolean = false,
@@ -55,23 +56,27 @@ data class MainConfig(
     )
     val logging: Logging = Logging(),
 ) {
+    /** Database and console logging toggles for public chat, commands, and private messages. */
     @Serializable
     data class Logging(
         val chat: Chat = Chat(),
         val commands: Commands = Commands(),
         val messages: Messages = Messages(),
     ) {
+        /** Public chat logging destination toggle. */
         @Serializable
         data class Chat(
             val database: Boolean = true,
         )
 
+        /** Private message logging toggle. */
         @Serializable
         data class Messages(
             @YamlComment("Records /msg and /reply between players (and the console) in the database, on the sender's server. Off by default: it stores private conversations.")
             val enable: Boolean = false,
         )
 
+        /** Command logging toggle and excluded sensitive command labels. */
         @Serializable
         data class Commands(
             val database: Boolean = true,
@@ -89,6 +94,7 @@ data class MainConfig(
         }
     }
 
+    /** DiscordSRV-Ascension interactive item/inventory PNG embed and asset settings. */
     @Serializable
     data class Discord(
         @YamlComment("Attach rendered Minecraft PNG embeds and interactive slot/book controls to Discord messages for [item], [inv] and [ender].")
@@ -105,6 +111,7 @@ data class MainConfig(
         val resourcePack: String = "",
     )
 
+    /** Plan (Player Analytics) player-table and searchable log-page settings. */
     @Serializable
     data class Plan(
         val enable: Boolean = true,
@@ -118,6 +125,7 @@ data class MainConfig(
         val page: Boolean = true,
     )
 
+    /** Non-ASCII character filtering mode and extra allow-list settings. */
     @Serializable
     data class Characters(
         @YamlComment(
@@ -134,6 +142,7 @@ data class MainConfig(
         @YamlComment("Characters allowed on top of the basic ones, written together: \"éñü\" for accents.")
         val allow: String = "",
     ) {
+        /** Enforcement action taken when disallowed characters are detected. */
         enum class Action { ALLOW, ALERT, STRIP, BLOCK }
 
         /** [mode] as an [Action]; allow when it isn't one of the four (reload says so). */
@@ -141,6 +150,7 @@ data class MainConfig(
         val known: Boolean get() = Action.entries.any { it.name.equals(mode.trim(), ignoreCase = true) }
     }
 
+    /** Nickname storage, length limit, and uniqueness settings. */
     @Serializable
     data class Nickname(
         @YamlComment("Turns /nickname and the stored nicknames off. Command registration applies on restart.")

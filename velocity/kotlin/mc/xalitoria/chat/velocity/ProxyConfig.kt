@@ -37,6 +37,7 @@ data class ProxyConfig(
     )
     val database: Database = Database(),
 ) {
+    /** Plan web-dashboard log page toggles on Velocity. */
     @Serializable
     data class Plan(
         @YamlComment("Serves the searchable log page at /xalichat on Plan's web server and puts it in XaliChat's card on Plan's plugin pages. Plan's login must be on, and a Plan user needs the xalichat.log permission.")
@@ -45,6 +46,7 @@ data class ProxyConfig(
         val messages: Boolean = true,
     )
 
+    /** XaliStaff chat-history search provider toggles on Velocity. */
     @Serializable
     data class Staff(
         @YamlComment("Lets staff with the staff tools search the chat and command log from the mod's chat search (the same database as the log page). They need xalichat.log on the proxy to be shown it.")
@@ -53,6 +55,7 @@ data class ProxyConfig(
         val messages: Boolean = true,
     )
 
+    /** Read-only database connection settings for querying shared chat/command/message logs from Velocity. */
     @Serializable
     data class Database(
         @YamlComment("Database types: sqlite, mariadb or mysql. Use mariadb for MariaDB: it has its own driver. Servers sharing a network use one of the two server types; sqlite is a file next to the proxy.")
@@ -64,9 +67,11 @@ data class ProxyConfig(
         @YamlComment("MariaDB/MySQL connection settings")
         val mysql: Mysql = Mysql(),
     ) {
+        /** SQLite database file settings. */
         @Serializable
         data class Sqlite(val filename: String = "xalichat.db")
 
+        /** MariaDB/MySQL connection settings. */
         @Serializable
         data class Mysql(
             val host: String = "localhost",
@@ -82,6 +87,7 @@ data class ProxyConfig(
         )
     }
 
+    /** Cross-server `/msg` and `/reply` relay rules. */
     @Serializable
     data class CrossServerMessages(
         @YamlComment("false stops them for every server. A server's own config.yml can switch them off for just that server.")
@@ -93,6 +99,7 @@ data class ProxyConfig(
         val servers: List<String> = [],
     )
 
+    /** Proxy-wide player-list broadcast and debounce settings for `/msg` tab completion. */
     @Serializable
     data class TabCompletion(
         @YamlComment("false stops sending the player list.")

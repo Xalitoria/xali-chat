@@ -72,6 +72,7 @@ object NicknameFormatting {
         return false
     }
 
+    /** Player identity tuple (UUID, username, and optional nickname) scanned when checking nickname collisions. */
     data class UserIdentity(val uuid: UUID, val name: String?, val nickname: String?)
 }
 
@@ -101,10 +102,15 @@ interface NicknameBackend {
 
     suspend fun clear(sender: CommandSender, target: OfflinePlayer): WriteResult
 
+    /** Outcome of writing or clearing a player's nickname through a [NicknameBackend]. */
     sealed interface WriteResult {
         /** Saved; [applied] is the nickname text to apply if `!managesDisplayName`, or `null` when reset. */
         data class Saved(val applied: String?) : WriteResult
+
+        /** An external plugin event canceled the nickname change. */
         data object Cancelled : WriteResult
+
+        /** The backend could not resolve the target player record. */
         data object UnknownTarget : WriteResult
     }
 }

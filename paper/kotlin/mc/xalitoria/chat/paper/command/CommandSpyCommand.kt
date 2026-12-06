@@ -15,6 +15,7 @@ import mc.xalitoria.chat.paper.util.SpyState
 import net.xalitoria.staff.StaffChannel
 import org.bukkit.entity.Player
 
+/** Brigadier command (`/xcommandspy`) toggling staff command-spy notifications. */
 object CommandSpyCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Command spy toggle"
     override val mainCommand = "xcommandspy"

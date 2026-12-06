@@ -245,12 +245,21 @@ class Announcements(private val plugin: XaliChat) {
 
         // Runs on the global region (the main thread on Paper), or on a viewer's own thread for their lines: PlaceholderAPI expansions read live server state.
         fun expand(text: String, viewer: Player?): String {
+            var result = text
+            val hasBrace = '{' in result
+            val hasPct = '%' in result
+            if (!hasBrace && !hasPct) return result
             val player: OfflinePlayer? = subject ?: viewer
             val playerName = name ?: player?.name
-            var result = text
-            (uuid ?: player?.uniqueId)?.let { result = result.replace("{uuid}", it.toString()) }
-            if (playerName != null) result = result.replace("{name}", playerName).replace("%player_name%", playerName)
-            return PlaceholderAPI.setPlaceholders(player, result)
+            if (hasBrace) {
+                (uuid ?: player?.uniqueId)?.let { if ("{uuid}" in result) result = result.replace("{uuid}", it.toString()) }
+                if (playerName != null && "{name}" in result) result = result.replace("{name}", playerName)
+            }
+            if (hasPct) {
+                if (playerName != null && "%player_name%" in result) result = result.replace("%player_name%", playerName)
+                if ('%' in result) result = PlaceholderAPI.setPlaceholders(player, result)
+            }
+            return result
         }
 
         // Runs a list in order. Messages and commands are handed to the server's threads and not waited for; a condition is
@@ -259,7 +268,11 @@ class Announcements(private val plugin: XaliChat) {
             for (action in actions) when (action) {
                 is Action.Delay -> delay(action.duration)
                 is Action.Message -> {
-                    if (subject != null) {
+                    val isDynamic = action.lines.any { "{uuid}" in it || "{name}" in it || '%' in it }
+                    if (!isDynamic) {
+                        val rendered = action.lines.map { Colorizer.parse(it) }
+                        plugin.runGlobal { send(false, console = false) { rendered } }
+                    } else if (subject != null) {
                         val onlineSubject = plugin.server.getPlayer(subject.uniqueId)
                         if (onlineSubject != null) {
                             onlineSubject.runOwned(plugin) {
@@ -273,7 +286,14 @@ class Announcements(private val plugin: XaliChat) {
                             }
                         }
                     } else {
-                        plugin.runGlobal { send(false, console = false) { viewer -> action.lines.map { Colorizer.parse(expand(it, viewer)) } } }
+                        val preParsed = action.lines.map { line ->
+                            if ("{uuid}" !in line && "{name}" !in line && '%' !in line) Colorizer.parse(line) else null
+                        }
+                        plugin.runGlobal {
+                            send(false, console = false) { viewer ->
+                                action.lines.mapIndexed { idx, line -> preParsed[idx] ?: Colorizer.parse(expand(line, viewer)) }
+                            }
+                        }
                     }
                 }
                 is Action.Command -> plugin.runGlobal {

@@ -57,12 +57,9 @@ class CommandLogEvent(private val plugin: XaliChat) : Listener {
             val owner = (map.getCommand(label) as? PluginIdentifiableCommand)?.plugin
             val entries = map.knownCommands.entries.filter { it.key.length > label.length && it.key.endsWith(":$label", ignoreCase = true) }
             val resolved = (entries.firstOrNull { owner != null && (it.value as? PluginIdentifiableCommand)?.plugin == owner } ?: entries.firstOrNull())?.key
-            if (resolved != null) {
-                if (namespaceCache.size < 2048) namespaceCache[key] = resolved
-                resolved
-            } else {
-                label
-            }
+            val result = resolved ?: label
+            if (namespaceCache.size < 2048) namespaceCache[key] = result
+            result
         } catch (e: Exception) {
             debug("Could not find the namespace of /{0}: {1}", label, e)
             label

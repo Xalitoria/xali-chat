@@ -24,6 +24,7 @@ import org.bukkit.event.EventHandler
 import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 
+/** Paper [AsyncChatEvent] listener enforcing character rules, expanding interactive chat tokens, applying formatting, and filtering ignored recipients. */
 class ChatEvent(private val plugin: XaliChat) : Listener {
 
     @EventHandler(priority = EventPriority.NORMAL, ignoreCancelled = true)
@@ -43,7 +44,7 @@ class ChatEvent(private val plugin: XaliChat) : Listener {
         fun render(viewer: CommandSender?) = ChatFormat.fill(template.withRelationalPlaceholders(viewer, player), player.name, typed)
             .toComponent()
             .let { if (links) it.linkified() else it }
-            .let { with(plugin.interactive) { it.expandTokens(tokens) } }
+            .let { if (tokens.isEmpty()) it else with(plugin.interactive) { it.expandTokens(tokens) } }
 
         // Only relational placeholders differ per viewer; otherwise one component serves everyone.
         val shared = if ("%rel_" in template) null else render(null)
@@ -72,7 +73,8 @@ class ChatEvent(private val plugin: XaliChat) : Listener {
      */
     private fun limitCharacters(event: AsyncChatEvent, player: Player, current: String): String? {
         val messages = plugin.messageConfig.data.commands.characters
-        when (val check = plugin.checkCharacters(player, PLAIN.serialize(event.originalMessage()).trim(), privateMessage = false)) {
+        val original = if (event.message() === event.originalMessage()) current else PLAIN.serialize(event.originalMessage()).trim()
+        when (val check = plugin.checkCharacters(player, original, privateMessage = false)) {
             CharacterCheck.Allowed, is CharacterCheck.Alerted -> return current
             is CharacterCheck.Strip -> {
                 // On the component, so that what other plugins put in the message keeps its colors and events.

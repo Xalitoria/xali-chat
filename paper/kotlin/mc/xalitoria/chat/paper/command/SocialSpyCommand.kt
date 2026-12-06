@@ -15,6 +15,7 @@ import mc.xalitoria.chat.paper.util.SpyState
 import net.xalitoria.staff.StaffChannel
 import org.bukkit.entity.Player
 
+/** Brigadier command (`/xsocialspy`) toggling staff social-spy visibility for private messages. */
 object SocialSpyCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Social spy toggle"
     override val mainCommand = "xsocialspy"

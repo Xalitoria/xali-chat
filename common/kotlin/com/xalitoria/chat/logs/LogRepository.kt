@@ -91,6 +91,7 @@ class LogHistogram(val from: Long, val to: Long, val bucketMillis: Long, val cou
 /** A server as the logs know it: the plugin [version] it last reported at [seen] (milliseconds), null when it never has. */
 class ServerInfo(val name: String, val version: String?, val seen: Long?)
 
+/** Cross-platform database queries for chat, command, and private-message logs shared by Paper, Velocity, and Plan. */
 object LogRepository {
     /** The oldest first, whatever a search's order is, so a window reads top to bottom. */
     val chronological: Comparator<LogRow> = compareBy<LogRow>({ it.timestampMillis }, { it.kind.ordinal }, { it.id })
@@ -106,6 +107,12 @@ object LogRepository {
         val serverId = resolveServerId(filter.server)
         if (filter.server != null && serverId == null) return@transaction 0L
         sources.filter { it.kind in filter.kinds }.sumOf { it.total(filter, serverId) }
+    }
+
+    /** Fast existence check (`LIMIT 1`) for whether any row of [kind] exists in the database. */
+    suspend fun hasAny(kind: LogKind): Boolean = LogStorage.transaction {
+        val source = sources.first { it.kind == kind }
+        source.table.select(source.id).limit(1).any()
     }
 
     /**
@@ -230,10 +237,19 @@ object LogRepository {
 
         /** The first and the last time of a matching row, null when none match. */
         fun bounds(filter: LogFilter, serverId: Int?): Pair<Long, Long>? {
+            val conditions = conditions(filter, serverId)
+            val pred = if (conditions.isEmpty()) Op.TRUE else conditions.compoundAnd()
+            // Use indexed LIMIT 1 lookups instead of MIN/MAX full scans when no substring scan is requested.
+            if (filter.text == null && !filter.playerContains) {
+                val first = table.select(timestamp).where { pred }.orderBy(timestamp to SortOrder.ASC).limit(1).singleOrNull()?.get(timestamp)
+                    ?: return null
+                val last = table.select(timestamp).where { pred }.orderBy(timestamp to SortOrder.DESC).limit(1).singleOrNull()?.get(timestamp)
+                    ?: first
+                return first to last
+            }
             val first = timestamp.min()
             val last = timestamp.max()
-            val conditions = conditions(filter, serverId)
-            val row = table.select(first, last).where { if (conditions.isEmpty()) Op.TRUE else conditions.compoundAnd() }.single()
+            val row = table.select(first, last).where { pred }.single()
             val a = row[first] ?: return null
             return a to (row[last] ?: a)
         }

@@ -20,11 +20,12 @@ object SpyPriority {
         SOCIAL("social");
 
         /** The permission of the spy's command with a dot, which its priority's number follows: `xalichat.admin.spy.command.50`. */
-        val node: String get() = "$ALL$word."
+        val node: String = "$ALL$word."
     }
 
     /** `xalichat.admin.spy.`: the permission of both spy commands up to the kind; `*` after it is every kind at once. */
     const val ALL = "xalichat.admin.spy."
+    private const val ALL_WILDCARD = "${ALL}*"
 
     /** The priority of an operator and of the wildcards: above every number a node can give. */
     const val OPERATOR = Int.MAX_VALUE
@@ -39,13 +40,15 @@ object SpyPriority {
     @JvmStatic
     fun of(isOperator: Boolean, nodes: Iterable<String>, kind: Kind): Int {
         if (isOperator) return OPERATOR
+        val prefix = kind.node
+        val prefixLen = prefix.length
         var best = NONE
         for (node in nodes) {
-            val lower = node.lowercase()
-            if (lower == "$ALL*") return OPERATOR
-            val tail = lower.takeIf { it.startsWith(kind.node) }?.substring(kind.node.length) ?: continue
-            if (tail == "*") return OPERATOR
-            val number = tail.toLongOrNull()?.takeIf { it >= 0 } ?: continue
+            if (!node.startsWith(ALL, ignoreCase = true)) continue
+            if (node.equals(ALL_WILDCARD, ignoreCase = true)) return OPERATOR
+            if (node.length <= prefixLen || !node.startsWith(prefix, ignoreCase = true)) continue
+            if (node.length == prefixLen + 1 && node[prefixLen] == '*') return OPERATOR
+            val number = node.substring(prefixLen).toLongOrNull()?.takeIf { it >= 0 } ?: continue
             best = maxOf(best, number.coerceAtMost((OPERATOR - 1).toLong()).toInt())
         }
         return best

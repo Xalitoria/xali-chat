@@ -11,6 +11,7 @@ import org.jetbrains.exposed.v1.jdbc.upsert
 import java.util.UUID
 import kotlin.uuid.toKotlinUuid
 
+/** Database persistence for per-player XaliChat settings (toggles, spy state, etc.). */
 object SettingRepository {
     /** Every stored setting of [owner]; rows whose name is no longer a [Setting] are skipped. */
     suspend fun load(owner: UUID): Map<Setting, String> =

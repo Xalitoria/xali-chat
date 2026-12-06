@@ -23,6 +23,7 @@ class MinecraftFont(
     private val cellSize: Int = asciiSheet?.let { it.width / 16 } ?: 8
     private val glyphWidths: IntArray = IntArray(256) { index -> measureAsciiGlyph(index) }
 
+    /** Contiguous span of characters sharing a single color and decoration style for bitmap rendering. */
     data class StyledRun(
         val text: String,
         val color: Color,

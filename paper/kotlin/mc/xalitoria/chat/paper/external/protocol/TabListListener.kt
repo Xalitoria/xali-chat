@@ -9,6 +9,7 @@ import com.comphenix.protocol.wrappers.PlayerInfoData
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 
+/** ProtocolLib packet adapter re-coloring tab list headers, footers, and player list display names. */
 class TabListListener(instance: XaliChat) : PacketAdapter(
     instance,
     ListenerPriority.HIGHEST,

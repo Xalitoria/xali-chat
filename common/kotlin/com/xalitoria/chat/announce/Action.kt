@@ -143,6 +143,7 @@ private class Step(
     @SerialName("false") @EncodeDefault(NEVER) val no: List<Action>? = null,
 )
 
+/** Custom [KSerializer] encoding [Action] variants as flat single-key YAML/JSON step objects. */
 object ActionSerializer : KSerializer<Action> {
     override val descriptor: SerialDescriptor = Step.serializer().descriptor
 

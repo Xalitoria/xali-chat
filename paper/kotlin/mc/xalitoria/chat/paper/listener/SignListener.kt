@@ -10,6 +10,7 @@ import org.bukkit.event.EventPriority
 import org.bukkit.event.Listener
 import org.bukkit.event.block.SignChangeEvent
 
+/** Paper [SignChangeEvent] listener applying permission-checked XaliChat color formatting to sign lines. */
 class SignListener(plugin: XaliChat) : Listener {
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     fun onSignChange(event: SignChangeEvent) {

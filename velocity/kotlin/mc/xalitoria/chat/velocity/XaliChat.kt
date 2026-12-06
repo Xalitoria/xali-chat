@@ -259,6 +259,7 @@ class XaliChat(
         connect()
         connectLogs()
         refreshPlayers()
+        sendKeys()
         logger.info("Reloaded the proxy's XaliChat")
         return read
     }
@@ -272,10 +273,11 @@ class XaliChat(
      */
     fun reloadAll(): Reached {
         reload()
+        val frames = seal(Reload())
         val asked = ArrayList<String>()
         val missed = ArrayList<String>()
         proxy.allServers.sortedBy { it.serverInfo.name }.forEach { server ->
-            (if (deliver(server, Reload())) asked else missed) += server.serverInfo.name
+            (if (frames != null && deliverFrames(server, frames)) asked else missed) += server.serverInfo.name
         }
         logger.info("Asked {} of {} servers to reload{}", asked.size, asked.size + missed.size, if (missed.isEmpty()) "" else "; nobody on " + missed.joinToString(", "))
         return Reached(asked, missed)
@@ -285,7 +287,14 @@ class XaliChat(
     val canSign: Boolean get() = !secret.isNullOrEmpty()
 
     @Subscribe
-    fun onServerPostConnect(event: ServerPostConnectEvent) = refreshPlayers()
+    fun onServerPostConnect(event: ServerPostConnectEvent) {
+        refreshPlayers()
+        // When a server goes from 0 -> 1 player, push current announcement keys to it once.
+        val server = event.player.currentServer.orElse(null)?.server
+        if (server != null && server.playersConnected.size <= 1) {
+            sendKeysTo(server)
+        }
+    }
 
     @Subscribe
     fun onDisconnect(event: DisconnectEvent) {
@@ -343,7 +352,8 @@ class XaliChat(
         val frame = reassemblers.getOrPut(origin.serverInfo.name) { Reassembler() }.accept(event.data) ?: return
         when (val message = Protocol.open(secret, frame)) {
             is Broadcast -> {
-                val reached = proxy.allServers.count { deliver(it, message) }
+                val frames = seal(message)
+                val reached = if (frames == null) 0 else proxy.allServers.count { deliverFrames(it, frames) }
                 // Who it came from and how far it went, not the text.
                 logger.info("Broadcast from {}", origin.serverInfo.name)
                 debug("Relayed Broadcast from {} to {} of {} servers", origin.serverInfo.name, reached, proxy.allServers.size)
@@ -375,17 +385,31 @@ class XaliChat(
      * found, the answer is given here.
      */
     private fun whisper(origin: RegisteredServer, message: Whisper) {
+        val viewer = message.fromUuid?.let { proxy.getPlayer(it).orElse(null) } ?: proxy.getPlayer(message.from).orElse(null)
+        if (message.fromUuid != null) {
+            val viewerServer = viewer?.currentServer?.map { it.server }?.orElse(null)
+            if (viewerServer != origin) {
+                logger.warn("Dropped a whisper from {}: sender {} is not on that server", origin.serverInfo.name, message.from)
+                return
+            }
+        }
         val target = proxy.getPlayer(message.to).orElse(null)
             ?: proxy.allPlayers.filter { it.username.startsWith(message.to, ignoreCase = true) }.minByOrNull { it.username.length }
         val server = target?.currentServer?.orElse(null)?.server
         // PremiumVanish, when it is here, knows what the sender may see (levels included), so its answer is final;
         // otherwise the receiving server checks the sender's flag.
-        val viewer = message.fromUuid?.let { proxy.getPlayer(it).orElse(null) } ?: proxy.getPlayer(message.from).orElse(null)
         val pv = vanish
-        val pvInvisible = pv != null && target != null && target.uniqueId in pv.invisible()
+        val pvInvisible = pv != null && target != null && try {
+            target.uniqueId in pv.invisible()
+        } catch (_: Throwable) {
+            true
+        }
         val judged = pvInvisible && viewer != null
-        val hidden = if (judged) !pv.canSee(viewer, target)
-        else target != null && target.uniqueId in serverVanished && !message.seesVanished
+        val hidden = when {
+            pvInvisible && viewer == null -> !message.seesVanished
+            judged -> try { !pv!!.canSee(viewer!!, target!!) } catch (_: Throwable) { true }
+            else -> target != null && target.uniqueId in serverVanished && !message.seesVanished
+        }
         if (target == null || server == null || hidden || !participates(origin) || !participates(server)) {
             deliver(origin, WhisperAck(message.id, WhisperAck.Status.NOT_FOUND, null))
             return
@@ -409,7 +433,7 @@ class XaliChat(
             // Always, whatever debug says: this changes the master file.
             if (store.write()) logger.info("Synced announcements.yml from Redis: {}", AnnouncementSync.summarize(taken))
             else debug("announcements.yml can't be written as it is, so the update from Redis waits")
-            refreshPlayers()
+            sendKeys()
         }
     }
 
@@ -422,10 +446,16 @@ class XaliChat(
         false
     }
 
+    /** Signs and frames [message] once so broadcasts can be delivered to many servers without re-signing per server. */
+    private fun seal(message: Message): List<ByteArray>? = secret?.let { Protocol.seal(it, message) }
+
+    private fun deliverFrames(target: RegisteredServer, frames: List<ByteArray>): Boolean =
+        frames.all { target.sendPluginMessage(channel, it) }
+
     /** Sends [message] to [target]; false when it can't be signed or nobody is on [target] to carry it. */
     private fun deliver(target: RegisteredServer, message: Message): Boolean {
-        val secret = secret ?: return false
-        return Protocol.seal(secret, message).map { target.sendPluginMessage(channel, it) }.all { it }
+        val frames = seal(message) ?: return false
+        return deliverFrames(target, frames)
     }
 
     /**
@@ -436,8 +466,11 @@ class XaliChat(
      */
     private fun announce(origin: RegisteredServer, message: Announce) {
         val held = store.announcements[message.key]
-        val relay = Announce(message.key, message.uuid, message.name)
-        val [status, reached] = decideAnnounce(held, message.known, message.id != null, proxy.allServers, { it.serverInfo.name }) { deliver(it, relay) }
+        val frames by lazy { seal(Announce(message.key, message.uuid, message.name)) }
+        val [status, reached] = decideAnnounce(held, message.known, message.id != null, proxy.allServers, { it.serverInfo.name }) { target ->
+            val sealed = frames ?: return@decideAnnounce false
+            deliverFrames(target, sealed)
+        }
         when (status) {
             AnnounceAck.Status.PLAYED -> {
                 logger.info("Announcement {}{}", message.key, (message.name ?: message.uuid)?.let { " for $it" }.orEmpty())
@@ -459,7 +492,7 @@ class XaliChat(
 
     /** Sends every server the player list once nothing has changed for the configured debounce. */
     private fun refreshPlayers() {
-        val next = proxy.scheduler.buildTask(plugin, Runnable { if (config.tabCompletion.enable) sendPlayers(); sendKeys() })
+        val next = proxy.scheduler.buildTask(plugin, Runnable { if (config.tabCompletion.enable) sendPlayers() })
             .delay(config.tabCompletion.debounce, TimeUnit.MILLISECONDS).schedule()
         listTask.getAndSet(next)?.cancel()
     }
@@ -476,14 +509,16 @@ class XaliChat(
         val pvInvisible = try {
             vanish?.invisible().orEmpty()
         } catch (e: Throwable) {
-            logger.warn("Could not ask PremiumVanish who is vanished, so the list is sent unfiltered", e)
-            emptySet()
+            logger.warn("Could not ask PremiumVanish who is vanished; skipping player list publish to avoid leaking vanished players", e)
+            return
         }
         val invisible = pvInvisible + serverVanished
         val vanished = everyone.filter { it.uniqueId in invisible }
+        val sharedFrames = if (vanished.isEmpty()) seal(Players(names, emptyMap())) else null
         val reached = proxy.allServers.count { server ->
             val viewers = server.playersConnected
             if (viewers.isEmpty() || !participates(server)) return@count false
+            if (sharedFrames != null) return@count deliverFrames(server, sharedFrames)
             val hidden = vanished.associate { target ->
                 val blocked = if (vanish != null && target.uniqueId in pvInvisible) {
                     viewers.filter { it != target && vanish?.canSee(it, target) == false }.map { it.username }
@@ -495,13 +530,21 @@ class XaliChat(
         debug("Sent {} players ({} vanished) to {} servers", names.size, vanished.size, reached)
     }
 
+    private fun currentAnnouncementKeys(): List<String> =
+        if (sync == null) emptyList() else store.announcements.filterValues { it.enable }.keys.sorted()
+
     /**
      * Each server with someone on it gets the keys of the master announcements, for `/xgannounce` to complete: a
      * server holds only the keys that name it. None while the master isn't shared, since a key only it holds can't be played then.
      */
     private fun sendKeys() {
-        val keys = if (sync == null) [] else store.announcements.filterValues { it.enable }.keys.sorted()
-        proxy.allServers.filter { it.playersConnected.isNotEmpty() }.forEach { deliver(it, AnnouncementKeys(keys)) }
+        val frames = seal(AnnouncementKeys(currentAnnouncementKeys())) ?: return
+        proxy.allServers.forEach { if (it.playersConnected.isNotEmpty()) deliverFrames(it, frames) }
+    }
+
+    private fun sendKeysTo(server: RegisteredServer) {
+        if (server.playersConnected.isEmpty()) return
+        deliver(server, AnnouncementKeys(currentAnnouncementKeys()))
     }
 
     /** Applies edits made to the master file by hand, the same way a server's save is. */
@@ -528,7 +571,7 @@ class XaliChat(
                             break
                         }
                         synchronized(store) { rescan(); sync?.flush() }
-                        refreshPlayers()
+                        sendKeys()
                     }
                 }
             } catch (e: Exception) {

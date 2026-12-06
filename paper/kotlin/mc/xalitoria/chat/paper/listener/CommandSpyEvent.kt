@@ -34,12 +34,15 @@ class CommandSpyEvent(private val plugin: XaliChat) : Listener {
         debug("Command spy: /{0} by {1} shown to {2} watchers", raw.substringBefore(' '), player.name, SpyState.commandSpies.size)
         val msg = plugin.messageConfig.data.commands.commandSpy
         val priority = SpyPriorities.of(player, SpyPriority.Kind.COMMAND)
+        // Hoist non-relational formatting and component parsing outside the viewer loop.
+        val shared = if (msg.hasRelationalPlaceholders) null else StaffHook.renderInfo(msg.format(player.name, raw) { it.resolvePlaceholders(player, null) })
         SpyState.commandSpies.forEach { id ->
             val viewer = plugin.server.getPlayer(id) ?: return@forEach
             if (viewer.uniqueId == player.uniqueId || !viewer.hasPermission(Permissions.CMD_ADMIN_SPY_COMMAND)) return@forEach
             // A spy reads only players of their own priority or lower; operators read everyone.
             if (!SpyPriorities.mayRead(viewer, SpyPriority.Kind.COMMAND, priority)) return@forEach
-            StaffHook.info(viewer, StaffChannel.COMMAND_SPY, msg.format(player.name, raw) { it.resolvePlaceholders(player, viewer) })
+            if (shared != null) StaffHook.sendComponent(viewer, StaffChannel.COMMAND_SPY, shared)
+            else StaffHook.info(viewer, StaffChannel.COMMAND_SPY, msg.format(player.name, raw) { it.resolvePlaceholders(player, viewer) })
         }
     }
 }

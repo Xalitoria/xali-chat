@@ -11,6 +11,7 @@ import java.util.UUID
 import kotlin.uuid.toJavaUuid
 import kotlin.uuid.toKotlinUuid
 
+/** Database operations for per-player ignore lists. */
 object IgnoreRepository {
     suspend fun isIgnoring(owner: UUID, ignored: UUID): Boolean =
         dbTransaction {

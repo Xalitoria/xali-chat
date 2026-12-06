@@ -52,17 +52,20 @@ class PlayerCacheListener(private val plugin: XaliChat) : Listener {
         if (lastVanished || SpyPriority.Kind.entries.any { SpyPriorities.of(player, it) > 0 }) {
             SpyPriorities.report(plugin, player, lastVanished)
         }
-        player.scheduler.runAtFixedRate(plugin, { task ->
-            if (!player.isOnline) {
-                task.cancel()
-                return@runAtFixedRate
-            }
-            val now = VanishAPI.isVanished(player)
-            if (now != lastVanished) {
-                lastVanished = now
-                SpyPriorities.report(plugin, player, now)
-            }
-        }, null, 10L, 10L)
+        // SuperVanish/PremiumVanish notify via PlayerHideEvent/PlayerShowEvent; only fall back to polling for metadata-only vanish plugins.
+        if (!VanishAPI.isEventDriven) {
+            player.scheduler.runAtFixedRate(plugin, { task ->
+                if (!player.isOnline) {
+                    task.cancel()
+                    return@runAtFixedRate
+                }
+                val now = VanishAPI.isVanished(player)
+                if (now != lastVanished) {
+                    lastVanished = now
+                    SpyPriorities.report(plugin, player, now)
+                }
+            }, null, 40L, 40L)
+        }
 
         plugin.scope.launch(Dispatchers.IO) {
             val backend = if (plugin.config.data.nickname.enable) NicknameStore.active(plugin) else null

@@ -3,6 +3,7 @@ package mc.xalitoria.chat.paper.data.log
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.time.Duration.Companion.minutes
 
+/** Cached `/chatlog` query parameters and result snapshot used to paginate across clicks. */
 data class ChatLogSearch(
     val player: String?,
     val sinceMillis: Long?,

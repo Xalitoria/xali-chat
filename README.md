@@ -1166,6 +1166,7 @@ XaliMenu essentials extension (EssentialsX's own vanish) are not part of this ne
 
 ## See also
 
+- [Public API Wiki](wiki/Public-API.md) — `PrivateMessageGate` and `NetworkPlayers` usage examples
 - [XaliFriends](../friends/README.md) — friend system that limits private messages to friends through the gate API
 - [XaliStaff](../staff/README.md) — client mod with a channel per kind of message; private messages and the spies go to its channels
 - [XaliMenu](../menu/README.md) — inventory menus that use the same text formatting

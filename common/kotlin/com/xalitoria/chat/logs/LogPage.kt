@@ -101,11 +101,16 @@ class LogPage(
         val kinds = query.get("kinds").orElse("")!!.mapNotNullTo(HashSet()) { LogKind.of(it) }.filterTo(HashSet()) { it in allowed }
         return try {
             if (query.get("versions").isPresent) return versions()
-            val servers = runBlocking { LogRepository.servers() }
-            // The servers that have written to the logs, for the picker of a page that shows more than one.
-            if (query.get("servers").isPresent) return Response.builder().setHeader("Cache-Control", "no-store")
-                .setJSONContent(mapOf("servers" to servers.sortedBy { it.lowercase() })).build()
-            val scopeServer = query.get("scopeServer").orElse(null)?.take(64)?.let { name -> servers.firstOrNull { it.equals(name, ignoreCase = true) } }
+            // Only query ServerTable when the request actually asks for the server list or needs to validate scopeServer.
+            if (query.get("servers").isPresent) {
+                val servers = runBlocking { LogRepository.servers() }
+                return Response.builder().setHeader("Cache-Control", "no-store")
+                    .setJSONContent(mapOf("servers" to servers.sortedBy { it.lowercase() })).build()
+            }
+            val scopeServerParam = query.get("scopeServer").orElse(null)?.take(64)
+            val scopeServer = if (scopeServerParam != null && terms.server == null) {
+                runBlocking { LogRepository.servers() }.firstOrNull { it.equals(scopeServerParam, ignoreCase = true) }
+            } else null
             // `since` and `until` are the stretch of time picked on the timeline; a window around an entry ignores them.
             val since = number("since")
             val until = number("until")
@@ -256,13 +261,16 @@ class LogPage(
  * in a message, command or name. A keyword without a value yet, as when it is still being typed, is left out.
  */
 object SearchSyntax {
+    private val WHITESPACE = Regex("\\s+")
+
+    /** Parsed search tokens extracted from the Plan log-page search bar. */
     class Terms(val player: String?, val server: String?, val text: String?)
 
     fun parse(input: String): Terms {
         var player: String? = null
         var server: String? = null
         val words = ArrayList<String>()
-        for (token in input.trim().split(Regex("\\s+"))) {
+        for (token in input.trim().split(WHITESPACE)) {
             val colon = token.indexOf(':')
             val keyword = if (colon > 0) token.substring(0, colon).lowercase() else ""
             val value = if (colon > 0) token.substring(colon + 1) else ""

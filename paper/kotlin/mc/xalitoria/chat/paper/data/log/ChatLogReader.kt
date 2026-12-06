@@ -20,14 +20,14 @@ object ChatLogReader {
         textFilter: String? = null,
         limit: Int = HARD_LIMIT,
     ): List<ChatLogEntry> =
-        entries()
+        entries(sinceMillis)
             .filter { player == null || it.uniqueId == playerId || it.username.equals(player, ignoreCase = true) }
             .filter { sinceMillis == null || it.timestampMillis >= sinceMillis }
             .filter { textFilter == null || it.message.contains(textFilter, ignoreCase = true) }
             .take(limit)
             .toList()
 
-    private fun entries(): Sequence<ChatLogEntry> = sequence {
+    private fun entries(sinceMillis: Long?): Sequence<ChatLogEntry> = sequence {
         val logsDir = File("logs")
         if (!logsDir.isDirectory) return@sequence
 
@@ -39,6 +39,8 @@ object ChatLogReader {
             ?: emptyList()
 
         for (file in rotated) {
+            // Skip rotated archives whose last modification predates the requested window (with a 60s skew margin).
+            if (sinceMillis != null && file.lastModified() + 60_000L < sinceMillis) break
             val lines = runCatching {
                 GZIPInputStream(file.inputStream()).bufferedReader().use { it.readLines() }
             }.getOrNull() ?: continue

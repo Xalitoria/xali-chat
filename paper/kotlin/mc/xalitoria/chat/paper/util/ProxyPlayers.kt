@@ -14,12 +14,16 @@ object ProxyPlayers {
     @Volatile
     private var names: List<String> = []
 
+    @Volatile
+    private var byLower: Map<String, String> = emptyMap()
+
     /** A vanished player's name to the names of the players on this server who can't see them. */
     @Volatile
     private var hidden: Map<String, Set<String>> = emptyMap()
 
     fun update(players: Message.Players) {
         names = players.names
+        byLower = players.names.associateBy { it.lowercase() }
         hidden = players.hidden.mapValues { it.value.toSet() }
     }
 
@@ -38,7 +42,7 @@ object ProxyPlayers {
         val local = XaliChat.INSTANCE.server.getPlayerExact(name)
         if (local != null) return if (viewer != null) VanishAPI.canSee(viewer, local) else !VanishAPI.isVanished(local)
         if (!XaliChat.INSTANCE.config.data.crossServerMessages) return false
-        val key = names.firstOrNull { it.equals(name, ignoreCase = true) } ?: return false
+        val key = byLower[name.lowercase()] ?: return false
         return if (viewer == null) key !in hidden else canSeePlayer(viewer, VanishAPI.seesVanished(viewer), key)
     }
 

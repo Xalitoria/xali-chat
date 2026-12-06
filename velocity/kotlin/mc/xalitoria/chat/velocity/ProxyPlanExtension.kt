@@ -36,7 +36,12 @@ class ProxyPlanExtension(
 
     /** Private messages are only logged by servers that were asked to, so they are counted only once there are some. */
     @BooleanProvider(text = "Private messages shown", conditionName = MESSAGES, hidden = true)
-    fun messagesShown(): Boolean = messagesWanted() && count(LogKind.MESSAGE, null) > 0
+    fun messagesShown(): Boolean = messagesWanted() && try {
+        runBlocking { LogRepository.hasAny(LogKind.MESSAGE) }
+    } catch (e: Exception) {
+        debug("Plan could not check private message logs: $e")
+        false
+    }
 
     @NumberProvider(text = "Chat messages (24 h)", description = "Sent on every server in the last day", iconName = "comment", iconFamily = Family.SOLID, iconColor = Color.LIGHT_BLUE, priority = 20)
     fun chatToday(): Long = count(LogKind.CHAT, since())

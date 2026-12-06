@@ -22,6 +22,7 @@ import org.bukkit.entity.Player
 import java.util.*
 import java.util.concurrent.ConcurrentHashMap
 
+/** Brigadier command (`/xspam`) scheduling or stopping repeating broadcast messages for staff. */
 object SpamCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Repeating chat command"
     override val mainCommand = "xspam"

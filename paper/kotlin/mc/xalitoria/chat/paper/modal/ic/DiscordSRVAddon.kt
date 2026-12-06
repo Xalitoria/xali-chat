@@ -100,7 +100,13 @@ class DiscordSRVAddon(
             ?.let { interactive.capture(it, plainIn) }
         val tokens = capture?.descriptions.orEmpty()
         val result = message.mapText { text ->
-            tokens.entries.fold(MINI.stripTags(text).stripColors()) { plain, entry ->
+            var stripped = text
+            repeat(8) {
+                val next = MINI.stripTags(stripped).stripColors()
+                if (next == stripped) return@repeat
+                stripped = next
+            }
+            tokens.entries.fold(stripped) { plain, entry ->
                 plain.replace(entry.key.text, entry.value)
             }
         }

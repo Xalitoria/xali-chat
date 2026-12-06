@@ -8,9 +8,12 @@ import kotlin.time.Duration.Companion.seconds
 
 private val PATTERN = Regex("^(\\d+)([smhd])$", RegexOption.IGNORE_CASE)
 
+/** Outcome of parsing a human-readable duration string in [DurationParser.parse]. */
 sealed interface DurationParseResult {
-    /** null = permanent (no expiry) */
+    /** Parsed duration, or `null` for permanent (no expiry). */
     data class Ok(val duration: Duration?) : DurationParseResult
+
+    /** Input did not match a recognized duration token. */
     data object Invalid : DurationParseResult
 }
 

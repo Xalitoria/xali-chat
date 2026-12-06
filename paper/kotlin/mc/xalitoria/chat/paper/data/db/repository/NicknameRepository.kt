@@ -11,6 +11,7 @@ import org.jetbrains.exposed.v1.jdbc.upsert
 import java.util.UUID
 import kotlin.uuid.toKotlinUuid
 
+/** Database operations for XaliChat's local nickname table. */
 object NicknameRepository {
     suspend fun get(owner: UUID): String? =
         nicknameTransaction {
