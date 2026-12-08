@@ -63,6 +63,13 @@ data class MainConfig(
     @SerialName("log-pings")
     val logPings: Boolean = true,
     val nickname: Nickname = Nickname(),
+    @YamlComment(
+        "Controls whether XaliChat claims and registers plain (non-x) command aliases such as /msg, /reply and /nick.",
+        "Setting a command to false leaves its plain aliases to vanilla or other plugins; XaliChat's x-prefixed command",
+        "(for example /xnickname, /xnick) and /xalichat <subcommand> still work. Needs a restart.",
+    )
+    @SerialName("command-overrides")
+    val commandOverrides: CommandOverrides = CommandOverrides(),
     @YamlComment("Limits what players may type in chat to basic characters. Applies on reload.")
     val characters: Characters = Characters(),
     @YamlComment("Shows the chat and command log on Plan's player and server pages when Plan is installed. Needs a restart.")
@@ -183,6 +190,60 @@ data class MainConfig(
         @YamlComment("Reject nicknames already used by another player's nickname or real name.")
         val unique: Boolean = true,
     )
+
+    /** Per-command toggles controlling whether XaliChat claims and registers plain (non-`x`) command aliases. */
+    @Serializable
+    data class CommandOverrides(
+        @YamlComment("/chat")
+        val chat: Boolean = true,
+        @YamlComment("/message, /msg, /pm, /tell, /t, /whisper, /w")
+        val message: Boolean = true,
+        @YamlComment("/reply, /r")
+        val reply: Boolean = true,
+        @YamlComment("/spam")
+        val spam: Boolean = true,
+        @YamlComment("/ignore")
+        val ignore: Boolean = true,
+        @YamlComment("/silence")
+        val silence: Boolean = true,
+        @YamlComment("/msgtoggle, /pmtoggle, /togglemsg, /togglepm")
+        val msgtoggle: Boolean = true,
+        @YamlComment("/commandspy")
+        val commandspy: Boolean = true,
+        @YamlComment("/socialspy")
+        val socialspy: Boolean = true,
+        @YamlComment("/chatlog")
+        val chatlog: Boolean = true,
+        @YamlComment("/broadcast, /bcast, /bc")
+        val broadcast: Boolean = true,
+        @YamlComment("/gbroadcast, /gbcast, /gbc")
+        val gbroadcast: Boolean = true,
+        @YamlComment("/announce, /ann")
+        val announce: Boolean = true,
+        @YamlComment("/gannounce, /gann")
+        val gannounce: Boolean = true,
+        @YamlComment("/nickname, /nick")
+        val nickname: Boolean = true,
+    ) {
+        fun isEnabled(overrideKey: String): Boolean = when (overrideKey) {
+            "chat" -> chat
+            "message" -> message
+            "reply" -> reply
+            "spam" -> spam
+            "ignore" -> ignore
+            "silence" -> silence
+            "msgtoggle" -> msgtoggle
+            "commandspy" -> commandspy
+            "socialspy" -> socialspy
+            "chatlog" -> chatlog
+            "broadcast" -> broadcast
+            "gbroadcast" -> gbroadcast
+            "announce" -> announce
+            "gannounce" -> gannounce
+            "nickname" -> nickname
+            else -> true
+        }
+    }
 
     /** The shared database settings, plus the name this server goes by in the servers table. */
     @Serializable

@@ -15,15 +15,22 @@ abstract class XCommand(val plugin: XaliChat) {
     abstract val mainCommand: String
     open val aliases: List<String> = []
     open val exposeAsSubcommand: Boolean = true
+    /** Key in `command-overrides` controlling whether this command claims and registers its plain (non-`x`) aliases. */
+    open val overrideKey: String? get() = if (aliases.isEmpty()) null else subcommandName
     abstract fun builder(): LiteralArgumentBuilder<CommandSourceStack>
 
     /** The canonical name this runs under inside `/xalichat`: the main command without its leading `x`. */
     val subcommandName: String get() = mainCommand.removePrefix("x")
 
     fun register(registrar: Commands) {
-        val labels = aliases.flatMap { alias -> alias.removePrefix("x").let { if (it.length > 1) [it, "x$it"] else [it] } }
-        val aliasLabels = (labels - mainCommand).distinct()
-        claim(listOf(mainCommand) + aliasLabels)
+        val key = overrideKey
+        val overridePlain = key != null && plugin.config.data.commandOverrides.isEnabled(key)
+        val aliasLabels = resolveAliases(mainCommand, aliases, overridePlain)
+        if (overridePlain) {
+            claim(listOf(mainCommand) + aliasLabels)
+        } else if (key != null) {
+            XaliChat.debug("Skipping plain command overrides for /{0} (command-overrides.{1} is false)", mainCommand, key)
+        }
         val registered = registrar.register(builder().build(), description, aliasLabels)
         // Only a label that could not be taken over is left out of what comes back.
         val lost = (listOf(mainCommand) + aliasLabels).filter { it !in registered }
@@ -51,5 +58,27 @@ abstract class XCommand(val plugin: XaliChat) {
         val node = builder().build()
         return Commands.literal(name).requires(node.requirement).executes(node.command)
             .also { sub -> node.children.forEach { sub.then(it) } }
+    }
+
+    companion object {
+        /**
+         * Computes the alias labels to register for [mainCommand] from [aliases].
+         *
+         * When [overridePlain] is `true`, every alias is registered bare and with a leading `x` (except one-letter
+         * aliases, which have no `x` form). When `false`, only `x`-prefixed aliases are registered so bare labels
+         * stay with vanilla or other plugins.
+         */
+        internal fun resolveAliases(mainCommand: String, aliases: List<String>, overridePlain: Boolean): List<String> {
+            val labels = aliases.flatMap { alias ->
+                val bare = alias.removePrefix("x")
+                when {
+                    overridePlain && bare.length > 1 -> [bare, "x$bare"]
+                    overridePlain -> [bare]
+                    bare.length > 1 -> ["x$bare"]
+                    else -> []
+                }
+            }
+            return (labels - mainCommand).distinct()
+        }
     }
 }

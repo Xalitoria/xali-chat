@@ -15,6 +15,7 @@ object XaliChatCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Main command for XaliChat"
     override val mainCommand = "xalichat"
     override val aliases = ["chat"]
+    override val overrideKey = "chat"
 
     private val all: List<XCommand> = [
         MessageCommand,

@@ -122,6 +122,7 @@ reloads the proxy's own plugin and `/xalichatv greload` the proxy and every serv
 | `redis` | off | Announcement sharing, see [Redis](#redis). |
 | `log-pings` | on | Tells the other servers and the proxy when logs were written, see [Redis](#redis). Needs `redis.enable`. |
 | `nickname` | on | `enable`, `remote` (keep nicknames in the shared database when using XaliChat's own table), `max-length` (16, at most 64), `unique`. When EssentialsX or CMI is enabled, `/nickname` reads and changes that plugin's nickname data instead. |
+| `command-overrides` | all `true` | Per-command toggles (`chat`, `message`, `reply`, `spam`, `ignore`, `silence`, `msgtoggle`, `commandspy`, `socialspy`, `chatlog`, `broadcast`, `gbroadcast`, `announce`, `gannounce`, `nickname`) controlling whether XaliChat claims and registers plain (non-`x`) aliases. Setting one to `false` leaves those plain aliases to vanilla or other plugins while keeping `/x<command>`, `/x<alias>` and `/xalichat <subcommand>`. Needs a restart. |
 | `characters` | `allow` | Limits chat to [basic characters](#limiting-characters): `allow`, `alert`, `strip` or `block`. |
 | `plan` | on | See [Plan](#plan). |
 | `discord` | on | DiscordSRV-Ascension interactive embeds: `interactive-embeds` (PNG embeds and interactive controls), `download-assets` (cache vanilla client assets into `plugins/XaliChat/assets/`), `resource-pack` (optional overlay pack zip; empty auto-detects Nexo, Oraxen or ItemsAdder). Applies on reload. |
@@ -174,6 +175,8 @@ Every command's main label starts with `x`. Each alias works with and without th
 
 When another plugin (EssentialsX, for one) already owns a plain label such as `/reply` or `/nickname`, XaliChat takes it
 over at startup and logs which labels it took. `/xsilence` has no `/mute` alias, so punishment plugins keep `/mute`.
+To leave a command's plain aliases to vanilla or another plugin (while keeping XaliChat's `x`-prefixed labels and
+`/xalichat <subcommand>`), set its entry under `command-overrides` in `config.yml` to `false` and restart.
 
 | Command | Aliases | Description | Permission |
 |---|---|---|---|
@@ -1108,6 +1111,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `Messages` | The language file and `chat-format`: values filled by name, files that use positions, and a spied command that cannot run anything. |
 | `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
 | `chat/paper` `InteractiveChatConfigTest` | `interactive-chat` YAML schema (`config-version`, per-type `enable` and `placeholders`, `inventory`/`ender-chest` `replacement`, `custom` entries, blank/null filtering, legacy scalar and `replacements` decoding), single-pass longest-first expansion with tag-injection safety, and comment-preserving `config.yml` v1-to-v2 auto-migration with backups. |
+| `chat/paper` `CommandOverridesTest` | `command-overrides` defaults, partial YAML decoding, serialized comments, and `XCommand.resolveAliases` with plain overrides enabled vs disabled. |
 
 ```console
 user $ ./gradlew :chat:common:test :chat:paper:test
@@ -1127,7 +1131,8 @@ user $ XALI_MARIADB_TEST=127.0.0.1:3307 XALI_MYSQL_TEST=127.0.0.1:3308 XALI_DB_P
 
 1. Add an object built on `XCommand` (`modal/command/XCommand.kt`) in `chat/paper/.../command`, with its main label (it starts
    with `x`) and its Brigadier `builder()`. `XCommand` registers each alias with and without the `x`, takes labels over from
-   other plugins and re-exposes the tree under `/xalichat`.
+   other plugins (unless disabled in `command-overrides`) and re-exposes the tree under `/xalichat`. If the command has plain
+   aliases, add a matching toggle to `MainConfig.CommandOverrides`.
 2. Add it to the `all` list of `XaliChatCommand`, so that `XaliChat` registers it in the `COMMANDS` lifecycle event.
 3. Add its help and messages to `MessageConfig` (the language file gets them on the next start), its permission to the table
    under [Permissions](#permissions), and a row to [Commands](#commands).
