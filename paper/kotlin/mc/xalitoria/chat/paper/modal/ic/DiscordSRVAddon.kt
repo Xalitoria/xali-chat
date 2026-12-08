@@ -106,9 +106,7 @@ class DiscordSRVAddon(
                 if (next == stripped) return@repeat
                 stripped = next
             }
-            tokens.entries.fold(stripped) { plain, entry ->
-                plain.replace(entry.key.text, entry.value)
-            }
+            capture?.replacePlaceholders(stripped) ?: stripped
         }
         if (capture != null && capture.hasVisuals && plugin.config.data.discord.interactiveEmbeds) {
             synchronized(pending) {

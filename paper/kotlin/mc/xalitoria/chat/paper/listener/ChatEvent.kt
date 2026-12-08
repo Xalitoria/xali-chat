@@ -44,7 +44,7 @@ class ChatEvent(private val plugin: XaliChat) : Listener {
         fun render(viewer: CommandSender?) = ChatFormat.fill(template.withRelationalPlaceholders(viewer, player), player.name, typed)
             .toComponent()
             .let { if (links) it.linkified() else it }
-            .let { if (tokens.isEmpty()) it else with(plugin.interactive) { it.expandTokens(tokens) } }
+            .let { if (tokens.isEmpty) it else with(plugin.interactive) { it.expandTokens(tokens) } }
 
         // Only relational placeholders differ per viewer; otherwise one component serves everyone.
         val shared = if ("%rel_" in template) null else render(null)

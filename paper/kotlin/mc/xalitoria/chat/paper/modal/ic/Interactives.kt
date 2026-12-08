@@ -6,6 +6,7 @@ import com.xalitoria.util.message.toComponent
 import io.papermc.paper.datacomponent.DataComponentTypes
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
+import mc.xalitoria.chat.paper.data.config.MainConfig
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextReplacementConfig
@@ -73,6 +74,7 @@ import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.regex.Pattern
 import kotlin.uuid.Uuid
 
 /**
@@ -126,17 +128,62 @@ class Interactives(private val plugin: XaliChat) : Listener {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Snapshot>) = size > MAX_SNAPSHOTS
     }.let(java.util.Collections::synchronizedMap)
 
-    /** The tokens in [text] that [player] may use, each with its replacement. Empty when there are none. */
-    fun expand(player: Player, text: String): Map<Token, Component> {
-        if (!plugin.config.data.interactiveChat || '[' !in text || Token.entries.none { it.text in text }) return emptyMap()
-        val tokens = player.onOwnThread {
+    /** Resolved interactive chat replacements for a single message, applied in a single pass. */
+    class Expansion internal constructor(
+        private val renderers: Map<Token, (matched: String) -> Component>,
+        private val placeholders: Map<String, Token>,
+        private val pattern: Pattern?,
+    ) {
+        val isEmpty: Boolean get() = renderers.isEmpty() || pattern == null
+        val size: Int get() = renderers.size
+        val matchedTokens: Set<Token> get() = renderers.keys
+
+        /** Replaces every matched placeholder in [component] in one pass (longest literal first, never re-scanning replacements). */
+        fun applyTo(component: Component): Component {
+            val regex = pattern ?: return component
+            return component.replaceText(
+                TextReplacementConfig.builder()
+                    .match(regex)
+                    .replacement { match, _ ->
+                        val literal = match.group()
+                        val token = placeholders[literal] ?: return@replacement Component.text(literal)
+                        val renderer = renderers[token] ?: return@replacement Component.text(literal)
+                        renderer(literal)
+                    }
+                    .build()
+            )
+        }
+
+        companion object {
+            val EMPTY = Expansion(emptyMap(), emptyMap(), null)
+
+            internal fun from(
+                matchedPlaceholders: Map<String, Token>,
+                renderers: Map<Token, (matched: String) -> Component>,
+            ): Expansion {
+                if (renderers.isEmpty()) return EMPTY
+                val active = matchedPlaceholders.filterValues { it in renderers }
+                if (active.isEmpty()) return EMPTY
+                return Expansion(renderers, active, MainConfig.InteractiveChat.buildCombinedPattern(active.keys))
+            }
+        }
+    }
+
+    /** The tokens in [text] that [player] may use, ready for single-pass replacement. [Expansion.EMPTY] when there are none. */
+    fun expand(player: Player, text: String): Expansion {
+        val cfg = plugin.config.data.interactiveChat
+        val matched = findMatches(cfg, text)
+        if (matched.isEmpty()) return Expansion.EMPTY
+        val matchedTokens = matched.values.toSet()
+        val renderers = player.onOwnThread {
             Token.entries
-                .filter { it.text in text && player.hasPermission(it.permission) }
+                .filter { it in matchedTokens && player.hasPermission(it.permission) }
                 .mapNotNull { token -> render(token, player)?.let { token to it } }
                 .toMap()
         }.orEmpty()
-        debug("Interactive tokens for {0}: {1}", player.name, tokens.keys)
-        return tokens
+        val expansion = Expansion.from(matched, renderers)
+        debug("Interactive tokens for {0}: {1}", player.name, expansion.matchedTokens)
+        return expansion
     }
 
     /**
@@ -150,11 +197,14 @@ class Interactives(private val plugin: XaliChat) : Listener {
      * player's owning region thread so DiscordSRV can render PNG embeds and handle interactive slot inspection off-thread.
      */
     fun capture(player: Player, text: String): ItemDetails.InteractiveCapture {
-        if (!plugin.config.data.interactiveChat || '[' !in text || Token.entries.none { it.text in text }) {
-            return ItemDetails.InteractiveCapture(player.name, emptyMap())
+        val cfg = plugin.config.data.interactiveChat
+        val matched = findMatches(cfg, text)
+        if (matched.isEmpty()) {
+            return ItemDetails.InteractiveCapture(player.name, emptyMap(), replacements = emptyMap())
         }
+        val matchedTokens = matched.values.toSet()
         return player.onOwnThread {
-            val allowed = Token.entries.filter { it.text in text && player.hasPermission(it.permission) }
+            val allowed = Token.entries.filter { it in matchedTokens && player.hasPermission(it.permission) }
             val descriptions = LinkedHashMap<Token, String>()
             var itemSnap: ItemDetails.ItemSnapshot? = null
             var invSnap: ItemDetails.InventorySnapshot? = null
@@ -214,14 +264,16 @@ class Interactives(private val plugin: XaliChat) : Listener {
                     }
                 }
             }
-            ItemDetails.InteractiveCapture(player.name, descriptions, itemSnap, invSnap, enderSnap, pingVal)
-        } ?: ItemDetails.InteractiveCapture(player.name, emptyMap())
+            val replacements = LinkedHashMap<String, String>()
+            for ([literal, token] in matched) {
+                val desc = descriptions[token] ?: continue
+                replacements[literal] = desc
+            }
+            ItemDetails.InteractiveCapture(player.name, descriptions, itemSnap, invSnap, enderSnap, pingVal, replacements)
+        } ?: ItemDetails.InteractiveCapture(player.name, emptyMap(), replacements = emptyMap())
     }
 
-    fun Component.expandTokens(tokens: Map<Token, Component>): Component =
-        tokens.entries.fold(this) { message, entry ->
-            message.replaceText(TextReplacementConfig.builder().matchLiteral(entry.key.text).replacement(entry.value).build())
-        }
+    fun Component.expandTokens(expansion: Expansion): Component = expansion.applyTo(this)
 
     /** Opens snapshot [id] for [viewer]; false when it has expired or [viewer] cannot open it. */
     fun view(viewer: Player, id: String): Boolean {
@@ -531,16 +583,16 @@ class Interactives(private val plugin: XaliChat) : Listener {
         openViewers.remove(id)?.view?.clear()
     }
 
-    private fun render(token: Token, player: Player): Component? = when (token) {
-        Token.ITEM -> player.inventory.itemInMainHand.takeUnless { it.isEmpty }?.let(::itemComponent)
-        Token.INVENTORY -> snapshotComponent(
+    private fun render(token: Token, player: Player): ((String) -> Component)? = when (token) {
+        Token.ITEM -> player.inventory.itemInMainHand.takeUnless { it.isEmpty }?.let(::itemComponent)?.let { comp -> { comp } }
+        Token.INVENTORY -> snapshotRenderer(
             token, player, msg.inventoryTitle(player.name), size = 54, slots = inventorySlots(player),
         )
-        Token.ENDER -> snapshotComponent(
+        Token.ENDER -> snapshotRenderer(
             token, player, msg.enderTitle(player.name), size = 27,
             slots = player.enderChest.contents.withIndex().associate { (slot = index, item = value) -> slot to item },
         )
-        Token.PING -> Component.text("[${player.ping}ms]", NamedTextColor.GREEN)
+        Token.PING -> Component.text("[${player.ping}ms]", NamedTextColor.GREEN).let { comp -> { comp } }
     }
 
     private fun itemComponent(item: ItemStack): Component = Component.text("[")
@@ -549,7 +601,13 @@ class Interactives(private val plugin: XaliChat) : Listener {
         .append(Component.text("]"))
         .hoverEvent(item)
 
-    private fun snapshotComponent(token: Token, player: Player, title: String, size: Int, slots: Map<Int, ItemStack?>): Component {
+    private fun snapshotRenderer(
+        token: Token,
+        player: Player,
+        title: String,
+        size: Int,
+        slots: Map<Int, ItemStack?>,
+    ): (String) -> Component {
         val id = Uuid.random().toHexString().take(ID_LENGTH)
         snapshots[id] = Snapshot(
             title.toComponent(),
@@ -557,9 +615,13 @@ class Interactives(private val plugin: XaliChat) : Listener {
             slots.mapNotNull { (slot = key, item = value) -> item?.takeUnless { it.isEmpty }?.let { slot to it.clone() } }.toMap(),
         )
         debug("Stored snapshot {0} ({1}) for {2}, {3} of {4} snapshots kept", id, token, player.name, snapshots.size, MAX_SNAPSHOTS)
-        return Component.text(token.text, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
-            .hoverEvent(msg.hover(player.name).toComponent())
-            .clickEvent(ClickEvent.runCommand("/xview $id"))
+        val hover = msg.hover(player.name).toComponent()
+        val click = ClickEvent.runCommand("/xview $id")
+        return { matched ->
+            Component.text(matched, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
+                .hoverEvent(hover)
+                .clickEvent(click)
+        }
     }
 
     /** Storage rows first, then the hotbar, armor (helmet first) and offhand, laid out on a double chest. */
@@ -585,6 +647,23 @@ class Interactives(private val plugin: XaliChat) : Listener {
 
     companion object {
         val SNAPSHOT_ITEM_MARK = NamespacedKey("xalichat", "snapshot_item")
+
+        /**
+         * Finds every configured active placeholder occurring in [text], mapped to its [Token], using a single
+         * longest-first scan so overlapping literals resolve deterministically.
+         */
+        internal fun findMatches(config: MainConfig.InteractiveChat, text: String): Map<String, Token> {
+            val pattern = config.combinedPattern ?: return emptyMap()
+            val matcher = pattern.matcher(text)
+            if (!matcher.find()) return emptyMap()
+            val matched = LinkedHashMap<String, Token>()
+            do {
+                val literal = matcher.group()
+                val token = config.placeholderMap[literal] ?: continue
+                matched[literal] = token
+            } while (matcher.find())
+            return matched
+        }
 
         internal val RESYNC_CLICKS: Set<ClickType> = setOf(
             ClickType.NUMBER_KEY,

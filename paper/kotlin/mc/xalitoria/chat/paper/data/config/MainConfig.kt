@@ -1,16 +1,33 @@
 package mc.xalitoria.chat.paper.data.config
 
 import com.charleskorn.kaml.YamlComment
+import com.charleskorn.kaml.YamlInput
+import com.charleskorn.kaml.YamlMap
+import com.charleskorn.kaml.YamlNull
+import com.charleskorn.kaml.YamlScalar
 import com.xalitoria.util.config.DatabaseConfig
 import com.xalitoria.util.config.DatabaseSettings
 import com.xalitoria.util.redis.RedisConfig
+import kotlinx.serialization.InternalSerializationApi
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.Transient
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.descriptors.SerialKind
+import kotlinx.serialization.descriptors.buildSerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import mc.xalitoria.chat.paper.modal.ic.Interactives
+import java.util.regex.Pattern
 
 /** Root `config.yml` model for XaliChat on Paper. */
 @Serializable
 data class MainConfig(
+    @YamlComment("Internal config schema version used for automatic migrations. Do not edit manually.")
+    @SerialName("config-version")
+    val configVersion: Int = CURRENT_CONFIG_VERSION,
     val debug: Boolean = false,
     val language: String = "en-us",
     @YamlComment(
@@ -19,9 +36,12 @@ data class MainConfig(
     )
     @SerialName("chat-format")
     val chatFormat: String = "<{player}> {message}",
-    @YamlComment("Expands [item], [inv], [ender] and [ping] in chat into hoverable or clickable components. Applies on reload.")
+    @YamlComment(
+        "Expands configured placeholders for held item, inventory, ender chest and ping into hoverable or clickable components.",
+        "Blank entries in replacements are ignored; an empty list disables that type. Applies on reload.",
+    )
     @SerialName("interactive-chat")
-    val interactiveChat: Boolean = true,
+    val interactiveChat: InteractiveChat = InteractiveChat(),
     @YamlComment(
         "ProtocolLib packet listeners: chat signing, colored tab list/scoreboard/signs/etc. Applies on reload.",
         "Disable if a ProtocolLib conflict or bug needs ruling out without removing the plugin.",
@@ -179,4 +199,195 @@ data class MainConfig(
         @YamlComment("MariaDB/MySQL connection settings")
         override val mysql: DatabaseConfig.Mysql = DatabaseConfig.Mysql(database = "xalichat"),
     ) : DatabaseSettings
+
+    /** Interactive chat token toggles and configurable placeholder lists. */
+    @Serializable(with = InteractiveChatSerializer::class)
+    data class InteractiveChat(
+        val enable: Boolean = true,
+        val item: TokenEntry = defaultItem(),
+        val inventory: TokenEntry = defaultInventory(),
+        @SerialName("ender-chest")
+        val enderChest: TokenEntry = defaultEnderChest(),
+        val ping: TokenEntry = defaultPing(),
+    ) {
+        /** Settings for a single interactive chat token type. */
+        @Serializable
+        data class TokenEntry(
+            val enable: Boolean = true,
+            val replacements: List<String> = [],
+        ) {
+            /** Active non-blank, deduplicated placeholders when enabled, or empty when disabled. */
+            @Transient
+            val activeReplacements: List<String> =
+                if (!enable) [] else replacements.filter { it.isNotBlank() }.distinct()
+
+            /** Whether this token type is enabled and has at least one non-blank placeholder. */
+            val isActive: Boolean get() = activeReplacements.isNotEmpty()
+        }
+
+        /** Returns the [TokenEntry] for [token]. */
+        operator fun get(token: Interactives.Token): TokenEntry = when (token) {
+            Interactives.Token.ITEM -> item
+            Interactives.Token.INVENTORY -> inventory
+            Interactives.Token.ENDER -> enderChest
+            Interactives.Token.PING -> ping
+        }
+
+        /** Whether both the master switch and [token]'s entry are enabled with at least one non-blank placeholder. */
+        fun isEnabled(token: Interactives.Token): Boolean = enable && get(token).isActive
+
+        /** Whether interactive chat is enabled and at least one token type has active placeholders. */
+        val anyEnabled: Boolean
+            get() = enable && (item.isActive || inventory.isActive || enderChest.isActive || ping.isActive)
+
+        /** Whether any of the Discord-renderable visual tokens (item, inventory, ender chest) is active. */
+        val anyVisualEnabled: Boolean
+            get() = enable && (item.isActive || inventory.isActive || enderChest.isActive)
+
+        /**
+         * Compiled placeholder-to-token lookup ordered longest-placeholder-first so overlapping placeholders
+         * always match the longest literal in a single pass. When the same literal is configured under more than
+         * one enabled type, the first type in [Interactives.Token.entries] order wins.
+         */
+        @Transient
+        val placeholderMap: LinkedHashMap<String, Interactives.Token> = buildPlaceholderMap()
+
+        /** Duplicate placeholders configured across multiple enabled token types. */
+        @Transient
+        val duplicatePlaceholders: List<String> = findDuplicatePlaceholders()
+
+        /** Single-pass regex matching any active placeholder across all enabled token types, or null when none are active. */
+        @Transient
+        val combinedPattern: Pattern? = if (placeholderMap.isEmpty()) null else buildCombinedPattern(placeholderMap.keys)
+
+        private fun buildPlaceholderMap(): LinkedHashMap<String, Interactives.Token> {
+            val map = LinkedHashMap<String, Interactives.Token>()
+            if (!enable) return map
+            val unique = LinkedHashMap<String, Interactives.Token>()
+            for (token in Interactives.Token.entries) {
+                for (placeholder in get(token).activeReplacements) {
+                    unique.putIfAbsent(placeholder, token)
+                }
+            }
+            unique.entries
+                .sortedByDescending { it.key.length }
+                .forEach { [placeholder, token] -> map[placeholder] = token }
+            return map
+        }
+
+        private fun findDuplicatePlaceholders(): List<String> {
+            if (!enable) return []
+            val seen = HashSet<String>()
+            val dupes = LinkedHashSet<String>()
+            for (token in Interactives.Token.entries) {
+                for (placeholder in get(token).activeReplacements) {
+                    if (!seen.add(placeholder)) dupes.add(placeholder)
+                }
+            }
+            return dupes.toList()
+        }
+
+        companion object {
+            val DEFAULT_ITEM_REPLACEMENTS: List<String> = ["[item]", "[i]", "[hand]"]
+            val DEFAULT_INVENTORY_REPLACEMENTS: List<String> = ["[inv]", "[inventory]"]
+            val DEFAULT_ENDER_CHEST_REPLACEMENTS: List<String> = ["[ender]", "[ec]", "[enderchest]"]
+            val DEFAULT_PING_REPLACEMENTS: List<String> = ["[ping]"]
+
+            fun defaultItem(): TokenEntry = TokenEntry(enable = true, replacements = DEFAULT_ITEM_REPLACEMENTS)
+            fun defaultInventory(): TokenEntry = TokenEntry(enable = true, replacements = DEFAULT_INVENTORY_REPLACEMENTS)
+            fun defaultEnderChest(): TokenEntry = TokenEntry(enable = true, replacements = DEFAULT_ENDER_CHEST_REPLACEMENTS)
+            fun defaultPing(): TokenEntry = TokenEntry(enable = true, replacements = DEFAULT_PING_REPLACEMENTS)
+
+            /** Builds a single-pass alternation [Pattern] matching any of [placeholders] literally, longest-first. */
+            fun buildCombinedPattern(placeholders: Collection<String>): Pattern {
+                val sorted = placeholders.sortedByDescending { it.length }
+                val expr = sorted.joinToString("|") { Pattern.quote(it) }
+                return Pattern.compile(expr)
+            }
+        }
+    }
+
+    companion object {
+        /** Current `config.yml` schema version. Bump when adding a new step to [ConfigMigration]. */
+        const val CURRENT_CONFIG_VERSION = 2
+    }
+}
+
+@Serializable
+private data class InteractiveChatEncode(
+    @YamlComment("Master switch for all interactive chat tokens. Individual types can also be toggled below.")
+    val enable: Boolean = true,
+    @YamlComment("Shows the item in the player's main hand (permission: xalichat.interactive.item).")
+    val item: MainConfig.InteractiveChat.TokenEntry = MainConfig.InteractiveChat.defaultItem(),
+    @YamlComment("Opens a read-only snapshot of the player's inventory (permission: xalichat.interactive.inventory).")
+    val inventory: MainConfig.InteractiveChat.TokenEntry = MainConfig.InteractiveChat.defaultInventory(),
+    @YamlComment("Opens a read-only snapshot of the player's ender chest (permission: xalichat.interactive.ender).")
+    @SerialName("ender-chest")
+    val enderChest: MainConfig.InteractiveChat.TokenEntry = MainConfig.InteractiveChat.defaultEnderChest(),
+    @YamlComment("Shows the player's latency in milliseconds (permission: xalichat.interactive.ping).")
+    val ping: MainConfig.InteractiveChat.TokenEntry = MainConfig.InteractiveChat.defaultPing(),
+)
+
+@Serializable
+private data class InteractiveChatDecode(
+    val enable: Boolean = true,
+    val item: TokenEntryDecode? = null,
+    val inventory: TokenEntryDecode? = null,
+    @SerialName("ender-chest")
+    val enderChest: TokenEntryDecode? = null,
+    val ping: TokenEntryDecode? = null,
+) {
+    @Serializable
+    data class TokenEntryDecode(
+        val enable: Boolean = true,
+        val replacements: List<String?>? = null,
+    ) {
+        fun resolve(defaultReplacements: List<String>): MainConfig.InteractiveChat.TokenEntry =
+            MainConfig.InteractiveChat.TokenEntry(
+                enable = enable,
+                replacements = replacements?.map { it.orEmpty() } ?: defaultReplacements,
+            )
+    }
+}
+
+/**
+ * Serializer for [MainConfig.InteractiveChat] that emits the structured YAML mapping with comments on encode,
+ * while accepting both the structured mapping and the legacy `interactive-chat: true|false` boolean scalar on decode.
+ */
+@OptIn(InternalSerializationApi::class)
+object InteractiveChatSerializer : KSerializer<MainConfig.InteractiveChat> {
+    private val encodeSerializer = InteractiveChatEncode.serializer()
+    private val decodeSerializer = InteractiveChatDecode.serializer()
+    override val descriptor: SerialDescriptor = buildSerialDescriptor("InteractiveChat", SerialKind.CONTEXTUAL)
+
+    override fun serialize(encoder: Encoder, value: MainConfig.InteractiveChat) {
+        encodeSerializer.serialize(
+            encoder,
+            InteractiveChatEncode(
+                enable = value.enable,
+                item = value.item,
+                inventory = value.inventory,
+                enderChest = value.enderChest,
+                ping = value.ping,
+            ),
+        )
+    }
+
+    override fun deserialize(decoder: Decoder): MainConfig.InteractiveChat = when (decoder) {
+        is YamlInput -> when (val node = decoder.node) {
+            is YamlScalar -> MainConfig.InteractiveChat(enable = node.toBoolean())
+            is YamlNull -> MainConfig.InteractiveChat()
+            is YamlMap -> fromDecode(decoder.yaml.decodeFromYamlNode(decodeSerializer, node))
+            else -> throw SerializationException("interactive-chat must be a boolean or a mapping of token settings")
+        }
+        else -> fromDecode(decodeSerializer.deserialize(decoder))
+    }
+
+    private fun fromDecode(decoded: InteractiveChatDecode): MainConfig.InteractiveChat = MainConfig.InteractiveChat(
+        enable = decoded.enable,
+        item = decoded.item?.resolve(MainConfig.InteractiveChat.DEFAULT_ITEM_REPLACEMENTS) ?: MainConfig.InteractiveChat.defaultItem(),
+        inventory = decoded.inventory?.resolve(MainConfig.InteractiveChat.DEFAULT_INVENTORY_REPLACEMENTS) ?: MainConfig.InteractiveChat.defaultInventory(),
+        enderChest = decoded.enderChest?.resolve(MainConfig.InteractiveChat.DEFAULT_ENDER_CHEST_REPLACEMENTS) ?: MainConfig.InteractiveChat.defaultEnderChest(),
+        ping = decoded.ping?.resolve(MainConfig.InteractiveChat.DEFAULT_PING_REPLACEMENTS) ?: MainConfig.InteractiveChat.defaultPing(),
+    )
 }

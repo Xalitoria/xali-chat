@@ -135,7 +135,7 @@ class XaliChat : JavaPlugin() {
         pm.registerEvents(CommandSpyEvent(INSTANCE), INSTANCE)
         commandLog = CommandLogEvent(INSTANCE).also { pm.registerEvents(it, INSTANCE) }
         pm.registerEvents(SignListener(INSTANCE), INSTANCE)
-        debug("Enabled: interactive chat={0}, DiscordSRV addon={1}", config.data.interactiveChat, discordSrv != null)
+        debug("Enabled: interactive chat={0}, DiscordSRV addon={1}", config.data.interactiveChat.anyEnabled, discordSrv != null)
     }
 
     override fun onDisable() {
@@ -214,7 +214,7 @@ class XaliChat : JavaPlugin() {
     private fun loadInteractiveAssets() {
         if (!::assets.isInitialized) return
         val discord = config.data.discord
-        if (!config.data.interactiveChat || !discord.interactiveEmbeds) return
+        if (!config.data.interactiveChat.anyVisualEnabled || !discord.interactiveEmbeds) return
         val overlay = resolveResourcePack(discord.resourcePack)
         val mcVersion = server.minecraftVersion
         val download = discord.downloadAssets
@@ -258,7 +258,17 @@ class XaliChat : JavaPlugin() {
     }
 
     fun reload() {
-        val nextConfig = YamlFile(dataPath.resolve("config.yml"), MainConfig.serializer(), ::MainConfig).also { it.load() }
+        val configPath = dataPath.resolve("config.yml")
+        runCatching { ConfigMigration.migrateFile(configPath) }
+            .onSuccess { result ->
+                result.warning?.let { logger.warning(it) }
+                if (result.migrated) {
+                    val backupNote = result.backupPath?.let { " (backup saved to ${it.fileName})" }.orEmpty()
+                    logger.info("Migrated config.yml from version ${result.fromVersion} to ${result.toVersion}$backupNote.")
+                }
+            }
+            .onFailure { logger.warning("Could not migrate config.yml: ${it.message}") }
+        val nextConfig = YamlFile(configPath, MainConfig.serializer(), ::MainConfig).also { it.load() }
         val language = nextConfig.data.language
         val nextMessages = YamlFile(languageFile(language), MessageConfig.serializer(), ::MessageConfig).also { it.load() }
         config = nextConfig
@@ -267,7 +277,11 @@ class XaliChat : JavaPlugin() {
         debugger =
             if (config.data.debug) { message: String, args: Array<out Any?> -> logger.info(message.formatArgs(*args)) }
             else { message: String, args: Array<out Any?> -> }
-        debug("Reloaded: language={0}, interactive-chat={1}, database={2}", config.data.language, config.data.interactiveChat, config.data.database.type)
+        debug("Reloaded: language={0}, interactive-chat={1}, database={2}", config.data.language, config.data.interactiveChat.anyEnabled, config.data.database.type)
+        val duplicateTokens = config.data.interactiveChat.duplicatePlaceholders
+        if (duplicateTokens.isNotEmpty()) {
+            logger.warning("Duplicate interactive-chat placeholders configured across multiple types (${duplicateTokens.joinToString(", ")}); the first enabled type wins.")
+        }
         debugNicknameBackend()
         // The database is only connected after the first load, so a reload before that is a no-op here.
         if (::logs.isInitialized) applyPacketListeners()

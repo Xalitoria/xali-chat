@@ -1,6 +1,7 @@
 package mc.xalitoria.chat.paper.modal.ic
 
 import io.papermc.paper.datacomponent.DataComponentTypes
+import mc.xalitoria.chat.paper.data.config.MainConfig
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -73,8 +74,16 @@ object ItemDetails {
         val inventory: InventorySnapshot? = null,
         val ender: ContainerSnapshot? = null,
         val ping: Int? = null,
+        val replacements: Map<String, String> = descriptions.entries.associate { [token, desc] -> token.text to desc },
     ) {
         val hasVisuals: Boolean get() = item != null || inventory != null || ender != null
+
+        /** Replaces every matched interactive placeholder in [text] with its plain-text stand-in in a single pass. */
+        fun replacePlaceholders(text: String): String {
+            if (replacements.isEmpty()) return text
+            val pattern = MainConfig.InteractiveChat.buildCombinedPattern(replacements.keys)
+            return pattern.toRegex().replace(text) { match -> replacements[match.value] ?: match.value }
+        }
     }
 
     /** Captures a full [ItemSnapshot] from a live Paper [ItemStack] (must be called on the owning region thread). */

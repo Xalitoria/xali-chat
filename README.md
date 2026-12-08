@@ -95,8 +95,10 @@ treat it as optional, see [Working with other plugins](#working-with-other-plugi
 | `plugins/xalichat/announcements.yml`, `announcements.state.json`, `libraries/` (proxy) | The master announcements with their save times, and the libraries the proxy plugin downloaded. |
 
 A YAML file the plugin writes (the configuration, the language; on the proxy too) is written with its defaults when it is missing and
-**never rewritten after**, so your comments and layout stay. A setting or message that a later version adds takes its default
-until you add it yourself; to get a fresh file with everything in it, rename yours and reload.
+not rewritten on ordinary starts or reloads, so your comments and layout stay. A setting or message that a later version adds takes its default
+until you add it yourself; to get a fresh file with everything in it, rename yours and reload. When `config.yml`'s `config-version`
+is older than the plugin's schema (for instance, an earlier file with `interactive-chat: true` and no `config-version`), XaliChat saves a
+backup (`config.yml.v<n>.bak`) and migrates only the changed section in place while keeping your other settings and comments intact.
 
 A message of the language file names its values: `{player} is offline.` The comment above it lists the names it takes, and a
 translation can use them in any order, more than once, or not at all. Files written before 1.6 filled them by position (`{0}`,
@@ -109,10 +111,11 @@ reloads the proxy's own plugin and `/xalichatv greload` the proxy and every serv
 
 | Key | Default | Meaning |
 |---|---|---|
+| `config-version` | `2` | Internal schema version used to migrate older `config.yml` files automatically. Leave as set by the plugin. |
 | `debug` | `false` | Verbose logging. |
 | `language` | `en-us` | Name of the language file. |
 | `chat-format` | `<{player}> {message}` | `{player}` is the name, `{message}` the message. `{vault_prefix}`, `{vault_suffix}`, `{vault_group}` and PlaceholderAPI placeholders work. |
-| `interactive-chat` | `true` | Expand [`[item]`, `[inv]`, `[ender]` and `[ping]`](#interactive-chat). Applies on reload. |
+| `interactive-chat` | on | Master `enable` plus per-type `enable` and `replacements` lists for `item`, `inventory`, `ender-chest` and `ping`, see [Interactive chat](#interactive-chat). Legacy `true`/`false` configs migrate automatically. Applies on reload. |
 | `protocolor` | `true` | ProtocolLib packet listeners. Turn off to rule out a ProtocolLib conflict without removing the plugin. Applies on reload. |
 | `cross-server-messages` | `true` | Private messages to and from other servers behind the proxy, see [Velocity relay](#velocity-relay). |
 | `database` | SQLite | `type` (`sqlite`, `mysql` or `mariadb`), `table-prefix` (`xalichat_`; a new prefix means new, empty tables), `server-name`, and the `sqlite` and `mysql` connection settings. Servers that share a database need different `server-name` values. |
@@ -219,15 +222,49 @@ numbers, `.`, `_` and `-`, so they always stay inside the `exports` folder.
 
 ### Interactive chat
 
-Typed tokens in chat are replaced with hoverable, clickable components. `interactive-chat: false` in `config.yml`
-disables the feature.
+Configured placeholders typed in chat are replaced in a single pass (longest match first) with hoverable, clickable components.
+`interactive-chat.enable: false` switches the whole feature off, and each type (`item`, `inventory`, `ender-chest`, `ping`) has its
+own `enable` toggle and `replacements` list. Blank entries in `replacements` (such as `""`) are ignored, and an empty list disables
+that type even when `enable` is `true`.
 
-| Token | Shows | Permission |
-|---|---|---|
-| `[item]` | The item in the main hand. | `xalichat.interactive.item` |
-| `[inv]` | A snapshot of the inventory (`/xview`). | `xalichat.interactive.inventory` |
-| `[ender]` | A snapshot of the ender chest (`/xview`). | `xalichat.interactive.ender` |
-| `[ping]` | The latency. | `xalichat.interactive.ping` |
+**File** `config.yml`
+
+```yaml
+interactive-chat:
+  enable: true
+  item:
+    enable: true
+    replacements:
+    - "[item]"
+    - "[i]"
+    - "[hand]"
+  inventory:
+    enable: true
+    replacements:
+    - "[inv]"
+    - "[inventory]"
+  ender-chest:
+    enable: true
+    replacements:
+    - "[ender]"
+    - "[ec]"
+    - "[enderchest]"
+  ping:
+    enable: true
+    replacements:
+    - "[ping]"
+```
+
+| Type | Default replacements | Shows | Permission |
+|---|---|---|---|
+| `item` | `[item]`, `[i]`, `[hand]` | The item in the main hand. | `xalichat.interactive.item` |
+| `inventory` | `[inv]`, `[inventory]` | A snapshot of the inventory (`/xview`). | `xalichat.interactive.inventory` |
+| `ender-chest` | `[ender]`, `[ec]`, `[enderchest]` | A snapshot of the ender chest (`/xview`). | `xalichat.interactive.ender` |
+| `ping` | `[ping]` | The latency. | `xalichat.interactive.ping` |
+
+Older `config.yml` files with `interactive-chat: true` or `interactive-chat: false` (schema version 1) are automatically
+migrated on startup or `/xalichat reload` with a backup saved to `config.yml.v1.bak`, preserving unrelated settings and
+comments. Legacy scalar values also continue to decode if the config file is read-only.
 
 With DiscordSRV-Ascension installed, outgoing messages strip formatting tags and replace tokens with readable
 stand-ins. When `discord.interactive-embeds` is on (the default), XaliChat also attaches rendered Minecraft PNG
@@ -1053,6 +1090,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `Injection` | Text from a player without the permissions never becomes a tag that clicks, hovers or inserts, in chat, private messages or broadcasts, with random mixes of the pieces. |
 | `chat/paper` `Messages` | The language file and `chat-format`: values filled by name, files that use positions, and a spied command that cannot run anything. |
 | `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
+| `chat/paper` `InteractiveChatConfigTest` | `interactive-chat` YAML schema (`config-version`, per-type `enable` and `replacements`, blank/null filtering, legacy boolean decoding), single-pass longest-first expansion without double-replacement, and comment-preserving `config.yml` v1-to-v2 auto-migration with backups. |
 
 ```console
 user $ ./gradlew :chat:common:test :chat:paper:test
