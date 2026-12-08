@@ -1,8 +1,11 @@
 import com.xalitoria.util.message.PLAIN
+import com.xalitoria.util.message.toComponent
+import mc.xalitoria.chat.paper.util.ChatFormat
 import mc.xalitoria.chat.paper.util.Colorizer
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.Style
 import net.kyori.adventure.text.format.TextDecoration
@@ -127,5 +130,17 @@ class Colorizer {
             val plain = component.styled().first { (it.first as? TextComponent)?.content() == "plain" }
             assertTrue(plain.second.decoration(TextDecoration.BOLD) != TextDecoration.State.TRUE, code)
         }
+    }
+
+    @Test
+    fun legacyResetInsideHoverAndClickKeepsTagsOpen() {
+        val nick = "\u00a7atest\u00a7r"
+        val format = "&#FFB58Bᴀᴅᴍɪɴ &r<click:suggest_command:'/msg {0} '><hover:show_text:\"ᴀᴅᴍɪɴ $nick<newline>&8&m   &r<newline>&7click\">$nick</hover></click>&7: &r{1}"
+        val component = ChatFormat.fill(format, "audizian", "a").toComponent()
+        assertEquals("ᴀᴅᴍɪɴ test: a", PLAIN.serialize(component))
+        val namePart = component.styled().first { (it.first as? TextComponent)?.content() == "test" }
+        assertEquals(NamedTextColor.GREEN, namePart.second.color())
+        assertEquals(ClickEvent.Action.SUGGEST_COMMAND, namePart.second.clickEvent()?.action())
+        assertEquals(HoverEvent.Action.SHOW_TEXT, namePart.second.hoverEvent()?.action())
     }
 }

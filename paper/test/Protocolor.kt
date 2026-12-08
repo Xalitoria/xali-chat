@@ -22,6 +22,7 @@ import mc.xalitoria.chat.paper.external.protocol.selectProtocolBackend
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.TextDecoration
 import java.util.Optional
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -64,6 +65,19 @@ class Protocolor {
         val click = result.flatten().firstNotNullOf { it.clickEvent() }
         assertEquals(ClickEvent.Action.CHANGE_PAGE, click.action())
         assertEquals(3, (click.payload() as ClickEvent.Payload.Int).integer())
+    }
+
+    @Test
+    fun legacyResetInsideStyledComponentDoesNotLeakClosingTags() {
+        val styled = Component.text("\"&atest&r\"", NamedTextColor.WHITE)
+            .decoration(TextDecoration.OBFUSCATED, false)
+            .decoration(TextDecoration.BOLD, false)
+            .decoration(TextDecoration.STRIKETHROUGH, false)
+            .decoration(TextDecoration.UNDERLINED, false)
+            .decoration(TextDecoration.ITALIC, false)
+        val result = styled.protocolor()
+        assertEquals("\"test\"", PLAIN.serialize(result))
+        assertTrue(result.flatten().any { it.color() == NamedTextColor.GREEN })
     }
 
     @Test
