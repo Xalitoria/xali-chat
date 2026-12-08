@@ -42,6 +42,7 @@ paper {
         register("CMI") { required = false }
         register("SignedVelocity")
         register("PlaceholderAPI")
+        register("packetevents") { load = RelativeLoad.BEFORE; required = false }
         register("ProtocolLib") { load = RelativeLoad.BEFORE; required = false }
         register("Vault") { required = false }
         // Loaded first: it registers the tabs service while it enables, and chat asks for it when it sends.

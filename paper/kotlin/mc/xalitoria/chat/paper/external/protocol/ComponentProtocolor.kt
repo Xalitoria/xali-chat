@@ -11,12 +11,31 @@ import org.bukkit.inventory.ItemStack
 
 private const val CLICK_TOKEN = "xalicolorclick"
 
+/** Packet interception backend selected for `protocolor`. */
+internal enum class ProtocolBackend(val displayName: String) {
+    PACKET_EVENTS("PacketEvents"),
+    PROTOCOL_LIB("ProtocolLib"),
+    NONE("none"),
+}
+
+/** Auto-detects the packet backend to use for `protocolor`, preferring PacketEvents over ProtocolLib. */
+internal fun selectProtocolBackend(
+    enabled: Boolean,
+    packetEventsAvailable: Boolean,
+    protocolLibAvailable: Boolean,
+): ProtocolBackend = when {
+    !enabled -> ProtocolBackend.NONE
+    packetEventsAvailable -> ProtocolBackend.PACKET_EVENTS
+    protocolLibAvailable -> ProtocolBackend.PROTOCOL_LIB
+    else -> ProtocolBackend.NONE
+}
+
 /**
  * Colors the component by a round trip through MiniMessage. Click values are not text to color: a copied or suggested
  * command must reach the player as it was, so they leave the component for the round trip and come back after it.
  *
- * Kept separate from the ProtocolLib helpers in [Utils.kt] so callers that only use Adventure (such as `/chatlog`)
- * never load a class that references ProtocolLib.
+ * Kept separate from the ProtocolLib helpers in [Utils.kt] and the PacketEvents hook in [PacketEventsHook.kt] so
+ * callers that only use Adventure (such as `/chatlog`) never load classes from either optional packet plugin.
  */
 internal fun Component.protocolor(): Component {
     val clicks = ArrayList<ClickEvent<*>>()

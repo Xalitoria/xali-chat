@@ -17,7 +17,10 @@ import mc.xalitoria.chat.paper.data.log.LogService
 import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.external.plan.PlanHook
+import mc.xalitoria.chat.paper.external.protocol.PacketEventsHook
+import mc.xalitoria.chat.paper.external.protocol.ProtocolBackend
 import mc.xalitoria.chat.paper.external.protocol.ProtocolHook
+import mc.xalitoria.chat.paper.external.protocol.selectProtocolBackend
 import mc.xalitoria.chat.paper.listener.*
 import mc.xalitoria.chat.paper.modal.announce.Announcements
 import mc.xalitoria.chat.paper.modal.ic.*
@@ -77,6 +80,9 @@ class XaliChat : JavaPlugin() {
 
     private var discordSrv: DiscordSRVAddon? = null
 
+    @Volatile
+    private var protocolBackend: ProtocolBackend = ProtocolBackend.NONE
+
     override fun onEnable() {
         INSTANCE = this
         //chatProvider = INSTANCE.server.servicesManager.getRegistration(XaliChat::class.java)!!.getProvider()
@@ -135,14 +141,14 @@ class XaliChat : JavaPlugin() {
         pm.registerEvents(CommandSpyEvent(INSTANCE), INSTANCE)
         commandLog = CommandLogEvent(INSTANCE).also { pm.registerEvents(it, INSTANCE) }
         pm.registerEvents(SignListener(INSTANCE), INSTANCE)
-        debug("Enabled: interactive chat={0}, DiscordSRV addon={1}", config.data.interactiveChat.anyEnabled, discordSrv != null)
+        debug("Enabled: interactive chat={0}, protocolor={1}, DiscordSRV addon={2}", config.data.interactiveChat.anyEnabled, protocolBackend.displayName, discordSrv != null)
     }
 
     override fun onDisable() {
         debug("Disabling: flushing logs and closing the database")
         if (::interactive.isInitialized) interactive.closeAll()
         SpamCommand.stopAll()
-        if (server.pluginManager.isPluginEnabled("ProtocolLib")) try { ProtocolHook.clear(this) } catch (_: LinkageError) {}
+        clearPacketListeners()
         // Flush queued log entries while the database is still open, before canceling the scope they run in.
         if (::logs.isInitialized) runBlocking { logs.close() }
         logPings?.close()
@@ -303,17 +309,63 @@ class XaliChat : JavaPlugin() {
         backend.conflictWarning?.let { debug("{0}", it) }
     }
 
-    /** Registers or unregisters the ProtocolLib listeners to match `protocolor`, so a reload can flip it live. */
+    /** Registers or unregisters packet listeners to match `protocolor`, preferring PacketEvents over ProtocolLib. */
     private fun applyPacketListeners() {
-        if (!server.pluginManager.isPluginEnabled("ProtocolLib")) {
-            if (config.data.protocolor) logger.warning("ProtocolLib is not installed; packet listeners (protocolor) are off.")
-            return
+        clearPacketListeners()
+        val pm = server.pluginManager
+        val hasPacketEvents = pm.isPluginEnabled("packetevents")
+        val hasProtocolLib = pm.isPluginEnabled("ProtocolLib")
+        when (selectProtocolBackend(config.data.protocolor, hasPacketEvents, hasProtocolLib)) {
+            ProtocolBackend.NONE -> {
+                if (config.data.protocolor) {
+                    logger.warning("Neither PacketEvents nor ProtocolLib is installed; packet listeners (protocolor) are off.")
+                } else {
+                    debug("Packet listeners (protocolor) disabled by config")
+                }
+            }
+            ProtocolBackend.PACKET_EVENTS -> {
+                val registered = try {
+                    PacketEventsHook.apply(this)
+                } catch (e: LinkageError) {
+                    logger.warning("PacketEvents API could not be used: $e")
+                    false
+                }
+                if (registered) {
+                    protocolBackend = ProtocolBackend.PACKET_EVENTS
+                    return
+                }
+                if (hasProtocolLib) {
+                    logger.warning("PacketEvents was not ready; falling back to ProtocolLib for packet listeners (protocolor).")
+                    tryProtocolLib()
+                } else {
+                    logger.warning("PacketEvents API is not ready; packet listeners (protocolor) are off.")
+                }
+            }
+            ProtocolBackend.PROTOCOL_LIB -> tryProtocolLib()
         }
+    }
+
+    private fun tryProtocolLib() {
         try {
-            ProtocolHook.apply(this)
+            if (ProtocolHook.apply(this)) {
+                protocolBackend = ProtocolBackend.PROTOCOL_LIB
+            } else {
+                logger.warning("ProtocolLib manager is not ready; packet listeners (protocolor) are off.")
+            }
         } catch (e: LinkageError) {
             logger.warning("ProtocolLib's API could not be used; packet listeners (protocolor) are off: $e")
         }
+    }
+
+    private fun clearPacketListeners() {
+        val pm = server.pluginManager
+        if (pm.isPluginEnabled("packetevents")) {
+            try { PacketEventsHook.clear() } catch (_: LinkageError) {}
+        }
+        if (pm.isPluginEnabled("ProtocolLib")) {
+            try { ProtocolHook.clear(this) } catch (_: LinkageError) {}
+        }
+        protocolBackend = ProtocolBackend.NONE
     }
 
     companion object {

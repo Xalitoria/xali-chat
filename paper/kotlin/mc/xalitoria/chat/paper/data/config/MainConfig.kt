@@ -43,8 +43,8 @@ data class MainConfig(
     @SerialName("interactive-chat")
     val interactiveChat: InteractiveChat = InteractiveChat(),
     @YamlComment(
-        "ProtocolLib packet listeners: chat signing, colored tab list/scoreboard/signs/etc. Applies on reload.",
-        "Disable if a ProtocolLib conflict or bug needs ruling out without removing the plugin.",
+        "Packet listeners (PacketEvents preferred, ProtocolLib fallback): colored tab list, scoreboard, boss bars, items, titles and chat signing diagnostics. Applies on reload.",
+        "Disable if a packet plugin conflict or bug needs ruling out without removing the plugin.",
     )
     val protocolor: Boolean = true,
     @YamlComment(

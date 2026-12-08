@@ -23,12 +23,14 @@ dependencies {
     compileOnly(libs.discordsrv)
     compileOnly(libs.placeholderapi)
     compileOnly(libs.plan)
+    compileOnly(libs.packetevents)
     compileOnly(libs.protocollib)
     compileOnly(libs.vanish.api)
     compileOnly(libs.xali.staff.api)
     compileOnly(libs.vaultunlocked)
     testImplementation(libs.xalicraft.util.paper)
     testImplementation(libs.paper.api)
+    testImplementation(libs.packetevents)
     testImplementation(libs.plan)
 }
 

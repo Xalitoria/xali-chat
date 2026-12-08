@@ -27,7 +27,7 @@ optional DiscordSRV 3.0 (Ascension) integration. A small Velocity plugin relays 
 |---|---|---|
 | PlaceholderAPI | Yes | Placeholders in chat, messages and announcements. |
 | SignedVelocity | Yes | Keeps signed chat working behind Velocity. |
-| ProtocolLib | No | Colored tab list, scoreboard and signs, and chat signing (`protocolor` in `config.yml`). |
+| PacketEvents, ProtocolLib | No | Colored tab list, scoreboard, boss bars, titles, items and entity names, plus chat-session debug logging (`protocolor` in `config.yml`). Auto-detected; PacketEvents is preferred when both are installed. |
 | Vault, VaultUnlocked | No | Prefix, suffix and group for the chat format. |
 | DiscordSRV-Ascension | No | Chat bridge to Discord. |
 | Plan | No | Chat, command and private message log on Plan's pages, see [Plan](#plan). On a network, Plan on the proxy serves it. |
@@ -116,7 +116,7 @@ reloads the proxy's own plugin and `/xalichatv greload` the proxy and every serv
 | `language` | `en-us` | Name of the language file. |
 | `chat-format` | `<{player}> {message}` | `{player}` is the name, `{message}` the message. `{vault_prefix}`, `{vault_suffix}`, `{vault_group}` and PlaceholderAPI placeholders work. |
 | `interactive-chat` | on | Master `enable` plus per-type `enable` and `replacements` lists for `item`, `inventory`, `ender-chest` and `ping`, see [Interactive chat](#interactive-chat). Legacy `true`/`false` configs migrate automatically. Applies on reload. |
-| `protocolor` | `true` | ProtocolLib packet listeners. Turn off to rule out a ProtocolLib conflict without removing the plugin. Applies on reload. |
+| `protocolor` | `true` | Packet listeners (auto-detects PacketEvents first, falling back to ProtocolLib). Turn off to rule out a packet plugin conflict without removing it. Applies on reload. |
 | `cross-server-messages` | `true` | Private messages to and from other servers behind the proxy, see [Velocity relay](#velocity-relay). |
 | `database` | SQLite | `type` (`sqlite`, `mysql` or `mariadb`), `table-prefix` (`xalichat_`; a new prefix means new, empty tables), `server-name`, and the `sqlite` and `mysql` connection settings. Servers that share a database need different `server-name` values. |
 | `redis` | off | Announcement sharing, see [Redis](#redis). |
@@ -977,8 +977,8 @@ chat/common ──────▶ chat/paper  (shades common and api; libraries 
 
 `XaliChat.onEnable` runs in this order, and a failure in the database connection disables the plugin: coroutine scope;
 the configuration files; the database (Hikari pool, Exposed, schema statements generated
-by `MigrationUtils`, this server's row in `servers`). After those: log writers and pings, ProtocolLib listeners (when
-ProtocolLib is enabled and `protocolor` is on),
+by `MigrationUtils`, this server's row in `servers`). After those: log writers and pings, packet listeners (auto-detecting
+PacketEvents first and falling back to ProtocolLib when `protocolor` is on),
 Brigadier commands (registered in the `COMMANDS` lifecycle event), the proxy messenger, announcements, vanish
 support, the Plan hook (whenever Plan enables, whichever loads first), the services other plugins use, interactive chat,
 DiscordSRV, and the event listeners.
@@ -991,7 +991,7 @@ DiscordSRV, and the event listeners.
 | `data/db` | `DatabaseManager` (the pool and the schema), repositories, and `IgnoreCache` / `SettingCache`: in-memory, loaded on join, written through by their commands, so chat never waits on the database. |
 | `data/log`, `concurrent` | `LogService` and `LogWriter`: entries are queued, written in batches of up to 200 off the main thread, and a failed or timed-out write falls back to `CHATLOG\|` / `CMDLOG\|` lines in the server log, which `/chatlog` can read back. Private messages have no such fallback. |
 | `modal/announce`, `modal/ic` | The [announcement](#announcements) runner and [interactive chat](#interactive-chat) (item, inventory and ender chest snapshots, at most 200 kept, read on the thread that owns the player). |
-| `external` | Everything that names another plugin's classes: ProtocolLib, Vault, vanish plugins, DiscordSRV, Plan, EssentialsX and CMI. Each is touched only when that plugin is present. |
+| `external` | Everything that names another plugin's classes: PacketEvents, ProtocolLib, Vault, vanish plugins, DiscordSRV, Plan, EssentialsX and CMI. Each is touched only when that plugin is present. |
 | `concurrent/ProxyMessenger` | The server end of `xalichat:main`: signs and sends, reassembles chunks, and acts on what the proxy sends. |
 
 **Threads.** Chat events arrive asynchronously. Database work runs on a coroutine scope (`Dispatchers.IO`), and results
@@ -1083,7 +1083,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/velocity` `ProxyAnnounce` | Proxy `/xgannounce` routing: disabled, unknown, relayed to matching servers, and `NOBODY_ONLINE` when no matching server has a player online. |
 | `chat/common` `SpyPriorities` | Spy priority: what the nodes give for each spy (the highest, bad numbers ignored, the wildcards and operators above any number, one spy's nodes not counting for the other) and who may read whom. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
-| `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): the value of a click event stays as written. |
+| `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): click values stay as written, backend auto-detection prefers PacketEvents over ProtocolLib, and PacketEvents item/entity-metadata re-coloring. |
 | `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders) and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
 | `chat/paper` `Announce` | Whether an announcement starts (unknown, disabled, server filter, nobody online) and default language messages for empty servers. |
