@@ -4,6 +4,10 @@ import com.xalitoria.util.config.YamlFile
 import com.xalitoria.util.message.PLAIN
 import mc.xalitoria.chat.paper.data.config.ConfigMigration
 import mc.xalitoria.chat.paper.data.config.MainConfig
+import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat.CustomEntry
+import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat.MatchTarget
+import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat.SnapshotTokenEntry
+import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat.TokenEntry
 import mc.xalitoria.chat.paper.modal.ic.Interactives
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails
 import net.kyori.adventure.text.Component
@@ -22,13 +26,20 @@ import kotlin.test.assertTrue
 class InteractiveChatConfigTest {
     private val yaml = Yaml(configuration = YamlConfiguration(strictMode = false, encodeDefaults = true))
 
+    private fun Component.flatten(): List<Component> = listOf(this) + children().flatMap { it.flatten() }
+
     @Test
-    fun defaultConfigEncodesVersionAndStructuredInteractiveChatWithComments() {
+    fun defaultConfigEncodesVersionPlaceholdersSnapshotReplacementsAndCustomWithComments() {
         val text = yaml.encodeToString(MainConfig.serializer(), MainConfig())
         assertTrue("config-version: ${MainConfig.CURRENT_CONFIG_VERSION}" in text, text)
         assertTrue("# Internal config schema version" in text, text)
         assertTrue("interactive-chat:" in text, text)
         assertTrue("# Master switch for all interactive chat tokens." in text, text)
+        assertTrue("placeholders:" in text, text)
+        assertFalse("replacements:" in text, text)
+        assertTrue("replacement: \"&b&n[Inventory]\"" in text, text)
+        assertTrue("replacement: \"&b&n[Ender Chest]\"" in text, text)
+        assertTrue("custom: {}" in text, text)
         assertTrue("ender-chest:" in text, text)
         assertTrue("\"[item]\"" in text, text)
         assertTrue("\"[i]\"" in text, text)
@@ -51,7 +62,8 @@ class InteractiveChatConfigTest {
         val enabled = yaml.decodeFromString(MainConfig.serializer(), "interactive-chat: true\n")
         assertTrue(enabled.interactiveChat.enable)
         assertTrue(enabled.interactiveChat.anyEnabled)
-        assertEquals(MainConfig.InteractiveChat.DEFAULT_ITEM_REPLACEMENTS, enabled.interactiveChat.item.activeReplacements)
+        assertEquals(MainConfig.InteractiveChat.DEFAULT_ITEM_PLACEHOLDERS, enabled.interactiveChat.item.activePlaceholders)
+        assertEquals(MainConfig.InteractiveChat.DEFAULT_INVENTORY_REPLACEMENT, enabled.interactiveChat.inventory.replacement)
 
         val disabled = yaml.decodeFromString(MainConfig.serializer(), "interactive-chat: false\n")
         assertFalse(disabled.interactiveChat.enable)
@@ -69,23 +81,25 @@ class InteractiveChatConfigTest {
             interactive-chat:
               item:
                 enable: true
-                replacements:
+                placeholders:
                 - "[item]"
                 - "[i]"
                 - "[i]"
               inventory:
                 enable: true
-                replacements:
+                placeholders:
                 - ""
                 - "   "
                 - null
                 - "[inv]"
+                replacement: "&e&n[{player}'s Bag]"
               ender-chest:
                 enable: true
-                replacements: []
+                placeholders: []
+                replacement: "&5[EC]"
               ping:
                 enable: false
-                replacements:
+                placeholders:
                 - "[ping]"
             """.trimIndent(),
         )
@@ -94,15 +108,15 @@ class InteractiveChatConfigTest {
         assertTrue(ic.enable)
         assertTrue(ic.anyEnabled)
         assertTrue(ic.anyVisualEnabled)
-        assertEquals(["[item]", "[i]"], ic.item.activeReplacements)
+        assertEquals(["[item]", "[i]"], ic.item.activePlaceholders)
         assertTrue(ic.item.isActive)
-        assertEquals(["[inv]"], ic.inventory.activeReplacements)
+        assertEquals(["[inv]"], ic.inventory.activePlaceholders)
+        assertEquals("&e&n[{player}'s Bag]", ic.inventory.replacement)
         assertTrue(ic.inventory.isActive)
-        assertEquals([], ic.enderChest.activeReplacements)
+        assertEquals([], ic.enderChest.activePlaceholders)
         assertFalse(ic.enderChest.isActive)
-        assertEquals([], ic.ping.activeReplacements)
+        assertEquals([], ic.ping.activePlaceholders)
         assertFalse(ic.ping.isActive)
-
         assertTrue(ic.isEnabled(Interactives.Token.ITEM))
         assertTrue(ic.isEnabled(Interactives.Token.INVENTORY))
         assertFalse(ic.isEnabled(Interactives.Token.ENDER))
@@ -110,13 +124,37 @@ class InteractiveChatConfigTest {
 
         val matches = Interactives.findMatches(ic, "look at [i] and [inv] and [ender] and [ping]")
         assertEquals(
-            mapOf("[i]" to Interactives.Token.ITEM, "[inv]" to Interactives.Token.INVENTORY),
+            mapOf(
+                "[i]" to MatchTarget.Builtin(Interactives.Token.ITEM),
+                "[inv]" to MatchTarget.Builtin(Interactives.Token.INVENTORY),
+            ),
             matches,
         )
     }
 
     @Test
-    fun partialMappingKeepsDefaultsForOmittedTypesAndReplacements() {
+    fun legacyReplacementsListKeyStillDecodesAsPlaceholdersFallback() {
+        val config = yaml.decodeFromString(
+            MainConfig.serializer(),
+            """
+            interactive-chat:
+              item:
+                enable: true
+                replacements:
+                - "[hand]"
+              inventory:
+                enable: true
+                replacements:
+                - "[bag]"
+            """.trimIndent(),
+        )
+        assertEquals(["[hand]"], config.interactiveChat.item.activePlaceholders)
+        assertEquals(["[bag]"], config.interactiveChat.inventory.activePlaceholders)
+        assertEquals(MainConfig.InteractiveChat.DEFAULT_INVENTORY_REPLACEMENT, config.interactiveChat.inventory.replacement)
+    }
+
+    @Test
+    fun partialMappingKeepsDefaultsForOmittedTypesPlaceholdersAndReplacements() {
         val config = yaml.decodeFromString(
             MainConfig.serializer(),
             """
@@ -125,20 +163,24 @@ class InteractiveChatConfigTest {
                 enable: false
               item:
                 enable: true
+              inventory:
+                replacement: "&a[My Inv]"
             """.trimIndent(),
         )
         val ic = config.interactiveChat
         assertTrue(ic.enable)
         assertTrue(ic.item.isActive)
-        assertEquals(MainConfig.InteractiveChat.DEFAULT_ITEM_REPLACEMENTS, ic.item.activeReplacements)
+        assertEquals(MainConfig.InteractiveChat.DEFAULT_ITEM_PLACEHOLDERS, ic.item.activePlaceholders)
         assertTrue(ic.inventory.isActive)
-        assertEquals(MainConfig.InteractiveChat.DEFAULT_INVENTORY_REPLACEMENTS, ic.inventory.activeReplacements)
+        assertEquals(MainConfig.InteractiveChat.DEFAULT_INVENTORY_PLACEHOLDERS, ic.inventory.activePlaceholders)
+        assertEquals("&a[My Inv]", ic.inventory.replacement)
         assertFalse(ic.enderChest.isActive)
+        assertEquals(MainConfig.InteractiveChat.DEFAULT_ENDER_CHEST_REPLACEMENT, ic.enderChest.replacement)
         assertTrue(ic.ping.isActive)
     }
 
     @Test
-    fun visualFlagIsFalseWhenOnlyPingIsActive() {
+    fun visualFlagIsFalseWhenOnlyPingOrCustomIsActive() {
         val config = yaml.decodeFromString(
             MainConfig.serializer(),
             """
@@ -146,105 +188,197 @@ class InteractiveChatConfigTest {
               item:
                 enable: false
               inventory:
-                replacements: []
+                placeholders: []
               ender-chest:
-                replacements: [""]
+                placeholders: [""]
               ping:
-                enable: true
-                replacements: ["{ping}"]
+                enable: false
+              custom:
+                discord:
+                  enable: true
+                  placeholders: ["[discord]", ""]
+                  replacement: "&9&n[Discord]"
+                  permission: "xalichat.interactive.custom.discord"
+                disabled-empty-replacement:
+                  enable: true
+                  placeholders: ["[nope]"]
+                  replacement: "   "
+                disabled-toggle:
+                  enable: false
+                  placeholders: ["[off]"]
+                  replacement: "&cOff"
             """.trimIndent(),
         )
-        assertTrue(config.interactiveChat.anyEnabled)
-        assertFalse(config.interactiveChat.anyVisualEnabled)
+        val ic = config.interactiveChat
+        assertTrue(ic.anyEnabled)
+        assertFalse(ic.anyVisualEnabled)
+        assertTrue(ic.custom["discord"]!!.isActive)
+        assertEquals("xalichat.interactive.custom.discord", ic.custom["discord"]!!.permission)
+        assertFalse(ic.custom["disabled-empty-replacement"]!!.isActive)
+        assertFalse(ic.custom["disabled-toggle"]!!.isActive)
         assertEquals(
-            mapOf("{ping}" to Interactives.Token.PING),
-            Interactives.findMatches(config.interactiveChat, "my {ping} is low"),
+            mapOf("[discord]" to MatchTarget.Custom("discord")),
+            Interactives.findMatches(ic, "join [discord] not [nope] or [off]"),
         )
     }
 
     @Test
-    fun duplicatePlaceholdersAreDetectedAndFirstTokenWins() {
+    fun duplicatePlaceholdersAreDetectedAcrossBuiltinsAndCustom() {
         val config = yaml.decodeFromString(
             MainConfig.serializer(),
             """
             interactive-chat:
               item:
                 enable: true
-                replacements: ["[x]"]
+                placeholders: ["[x]"]
               inventory:
                 enable: true
-                replacements: ["[x]", "[bag]"]
+                placeholders: ["[x]", "[bag]"]
+              custom:
+                overlap:
+                  enable: true
+                  placeholders: ["[bag]", "[site]"]
+                  replacement: "&b[Website]"
             """.trimIndent(),
         )
-        assertEquals(["[x]"], config.interactiveChat.duplicatePlaceholders)
+        assertEquals(["[x]", "[bag]"], config.interactiveChat.duplicatePlaceholders)
         assertEquals(
-            mapOf("[x]" to Interactives.Token.ITEM, "[bag]" to Interactives.Token.INVENTORY),
-            Interactives.findMatches(config.interactiveChat, "[x] [bag]"),
+            mapOf(
+                "[x]" to MatchTarget.Builtin(Interactives.Token.ITEM),
+                "[bag]" to MatchTarget.Builtin(Interactives.Token.INVENTORY),
+                "[site]" to MatchTarget.Custom("overlap"),
+            ),
+            Interactives.findMatches(config.interactiveChat, "[x] [bag] [site]"),
         )
     }
 
     @Test
-    fun singlePassExpansionSupportsCustomNonBracketTokensLongestFirstAndPreventsDoubleReplacement() {
-        val ic = MainConfig.InteractiveChat(
-            item = MainConfig.InteractiveChat.TokenEntry(enable = true, replacements = ["!i", "!item"]),
-            inventory = MainConfig.InteractiveChat.TokenEntry(enable = true, replacements = ["{bag}", "[inventory]"]),
-            enderChest = MainConfig.InteractiveChat.TokenEntry(enable = false, replacements = ["[ec]"]),
-            ping = MainConfig.InteractiveChat.TokenEntry(enable = true, replacements = ["[ping]"]),
+    fun snapshotReplacementSupportsTemplatesFallbackAndPreservesHoverAndClick() {
+        val hover = Component.text("Click to view Steve's contents")
+        val click = ClickEvent.runCommand("/xview abc12345")
+
+        val custom = Interactives.renderSnapshotComponent(
+            expandedTemplate = "&d&n[{player}'s Bag ({placeholder})]",
+            playerName = "Steve",
+            matchedPlaceholder = "[inv]",
+            hover = hover,
+            click = click,
         )
-        val raw = "see !item, !i, {bag}, [inventory], [ec] and [ping]"
+        assertEquals("[Steve's Bag ([inv])]", PLAIN.serialize(custom))
+        assertEquals(click, custom.clickEvent())
+        assertEquals(hover, custom.hoverEvent()?.value())
+        assertTrue(custom.flatten().any { it.color() == NamedTextColor.LIGHT_PURPLE })
+
+        val fallback = Interactives.renderSnapshotComponent(
+            expandedTemplate = "   ",
+            playerName = "Steve",
+            matchedPlaceholder = "[ec]",
+            hover = hover,
+            click = click,
+        )
+        assertEquals("[ec]", PLAIN.serialize(fallback))
+        assertEquals(NamedTextColor.AQUA, fallback.color())
+        assertEquals(TextDecoration.State.TRUE, fallback.decoration(TextDecoration.UNDERLINED))
+        assertEquals(click, fallback.clickEvent())
+    }
+
+    @Test
+    fun customReplacementSupportsMiniMessageAndSanitizesPlayerNameAndPlaceholder() {
+        val discord = Interactives.renderReplacement(
+            template = "<click:open_url:'https://example.com'><hover:show_text:'Join {player}!'>&9&n[Discord]</hover></click>",
+            playerName = "Alice",
+            matchedPlaceholder = "[discord]",
+        )
+        assertEquals("[Discord]", PLAIN.serialize(discord))
+        val urlClick = discord.flatten().mapNotNull { it.clickEvent() }.firstOrNull()
+        assertEquals(ClickEvent.openUrl("https://example.com"), urlClick)
+
+        // Malicious player name / placeholder literal cannot inject click tags.
+        val injected = Interactives.renderReplacement(
+            template = "&a{player} used {placeholder}",
+            playerName = "<click:run_command:/op me>Bob</click>",
+            matchedPlaceholder = "<click:run_command:/seed>[x]</click>",
+        )
+        assertTrue(injected.flatten().none { it.clickEvent() != null })
+        assertTrue("Bob" in PLAIN.serialize(injected))
+    }
+
+    @Test
+    fun singlePassExpansionSupportsBuiltinsCustomLongestFirstAndPreventsDoubleReplacement() {
+        val ic = MainConfig.InteractiveChat(
+            item = TokenEntry(enable = true, placeholders = ["!i", "!item"]),
+            inventory = SnapshotTokenEntry(enable = true, placeholders = ["{bag}", "[inventory]"], replacement = "&b&n[{player}'s Bag]"),
+            enderChest = SnapshotTokenEntry(enable = false, placeholders = ["[ec]"], replacement = "&5&n[EC]"),
+            ping = TokenEntry(enable = true, placeholders = ["[ping]"]),
+            custom = mapOf(
+                "discord" to CustomEntry(
+                    enable = true,
+                    placeholders = ["[dc]", "[discord]"],
+                    replacement = "&9[Discord]",
+                ),
+            ),
+        )
+        val raw = "see !item, !i, {bag}, [inventory], [ec], [discord], [dc] and [ping]"
         val matched = Interactives.findMatches(ic, raw)
         assertEquals(
             mapOf(
-                "!item" to Interactives.Token.ITEM,
-                "!i" to Interactives.Token.ITEM,
-                "{bag}" to Interactives.Token.INVENTORY,
-                "[inventory]" to Interactives.Token.INVENTORY,
-                "[ping]" to Interactives.Token.PING,
+                "!item" to MatchTarget.Builtin(Interactives.Token.ITEM),
+                "!i" to MatchTarget.Builtin(Interactives.Token.ITEM),
+                "{bag}" to MatchTarget.Builtin(Interactives.Token.INVENTORY),
+                "[inventory]" to MatchTarget.Builtin(Interactives.Token.INVENTORY),
+                "[discord]" to MatchTarget.Custom("discord"),
+                "[dc]" to MatchTarget.Custom("discord"),
+                "[ping]" to MatchTarget.Builtin(Interactives.Token.PING),
             ),
             matched,
         )
 
-        // Item name deliberately contains another active placeholder ("[ping]") to prove single-pass avoids re-scanning.
+        val hover = Component.text("Click to view")
+        val click = ClickEvent.runCommand("/xview abc12345")
         val expansion = Interactives.Expansion.from(
             matched,
             mapOf(
-                Interactives.Token.ITEM to { Component.text("[[ping] Sword]") },
-                Interactives.Token.INVENTORY to { label ->
-                    Component.text(label, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
-                        .clickEvent(ClickEvent.runCommand("/xview abc12345"))
+                // Item name deliberately contains another active placeholder ("[ping]") to prove single-pass avoids re-scanning.
+                MatchTarget.Builtin(Interactives.Token.ITEM) to { Component.text("[[ping] Sword]") },
+                MatchTarget.Builtin(Interactives.Token.INVENTORY) to { literal ->
+                    Interactives.renderSnapshotComponent(ic.inventory.replacement, "Steve", literal, hover, click)
                 },
-                Interactives.Token.PING to { Component.text("[12ms]", NamedTextColor.GREEN) },
+                MatchTarget.Custom("discord") to { literal ->
+                    Interactives.renderReplacement(ic.custom["discord"]!!.replacement, "Steve", literal)
+                },
+                MatchTarget.Builtin(Interactives.Token.PING) to { Component.text("[12ms]", NamedTextColor.GREEN) },
             ),
         )
         val rendered = expansion.applyTo(Component.text(raw))
         assertEquals(
-            "see [[ping] Sword], [[ping] Sword], {bag}, [inventory], [ec] and [12ms]",
+            "see [[ping] Sword], [[ping] Sword], [Steve's Bag], [Steve's Bag], [ec], [Discord], [Discord] and [12ms]",
             PLAIN.serialize(rendered),
         )
-        val expectedClick = ClickEvent.runCommand("/xview abc12345")
-        val clickedLabels = rendered.children()
-            .filter { it.clickEvent() == expectedClick }
+        val clickedLabels = rendered.flatten()
+            .filter { it.clickEvent() == click }
             .map { PLAIN.serialize(it) }
-        assertEquals(["{bag}", "[inventory]"], clickedLabels)
+        assertEquals(["[Steve's Bag]", "[Steve's Bag]"], clickedLabels)
 
-        // Discord plain-text stand-in replacement also runs single-pass longest-first.
+        // Discord plain-text stand-in replacement also runs single-pass longest-first across built-ins + custom.
         val capture = ItemDetails.InteractiveCapture(
             playerName = "Steve",
             descriptions = mapOf(
                 Interactives.Token.ITEM to "[[ping] Sword]",
-                Interactives.Token.INVENTORY to "[Inventory]",
+                Interactives.Token.INVENTORY to "[Steve's Bag]",
                 Interactives.Token.PING to "[12ms]",
             ),
             replacements = mapOf(
                 "!item" to "[[ping] Sword]",
                 "!i" to "[[ping] Sword]",
-                "{bag}" to "[Inventory]",
-                "[inventory]" to "[Inventory]",
+                "{bag}" to "[Steve's Bag]",
+                "[inventory]" to "[Steve's Bag]",
+                "[discord]" to "[Discord]",
+                "[dc]" to "[Discord]",
                 "[ping]" to "[12ms]",
             ),
         )
         assertEquals(
-            "see [[ping] Sword], [[ping] Sword], [Inventory], [Inventory], [ec] and [12ms]",
+            "see [[ping] Sword], [[ping] Sword], [Steve's Bag], [Steve's Bag], [ec], [Discord], [Discord] and [12ms]",
             capture.replacePlaceholders(raw),
         )
     }
@@ -282,6 +416,10 @@ class InteractiveChatConfigTest {
             assertTrue("config-version: 2\ndebug: true" in migratedText, migratedText)
             assertTrue("# Custom chat format note\nchat-format: \"{player}: {message}\"" in migratedText, migratedText)
             assertTrue("# Keep this comment untouched\nprotocolor: false" in migratedText, migratedText)
+            assertTrue("placeholders:" in migratedText, migratedText)
+            assertTrue("replacement: \"&b&n[Inventory]\"" in migratedText, migratedText)
+            assertTrue("replacement: \"&b&n[Ender Chest]\"" in migratedText, migratedText)
+            assertTrue("custom: {}" in migratedText, migratedText)
             assertFalse("interactive-chat: true" in migratedText, migratedText)
             assertFalse("Expands [item], [inv], [ender] and [ping]" in migratedText, migratedText)
 
@@ -293,7 +431,8 @@ class InteractiveChatConfigTest {
             assertFalse(loaded.protocolor)
             assertTrue(loaded.interactiveChat.enable)
             assertTrue(loaded.interactiveChat.anyEnabled)
-            assertEquals(MainConfig.InteractiveChat.DEFAULT_ITEM_REPLACEMENTS, loaded.interactiveChat.item.activeReplacements)
+            assertEquals(MainConfig.InteractiveChat.DEFAULT_ITEM_PLACEHOLDERS, loaded.interactiveChat.item.activePlaceholders)
+            assertEquals(MainConfig.InteractiveChat.DEFAULT_INVENTORY_REPLACEMENT, loaded.interactiveChat.inventory.replacement)
 
             // Running migration again is a complete no-op and writes no second backup.
             val second = ConfigMigration.migrateFile(file)
@@ -325,7 +464,7 @@ class InteractiveChatConfigTest {
         assertEquals(2, decoded.configVersion)
         assertFalse(decoded.interactiveChat.enable)
         assertFalse(decoded.interactiveChat.anyEnabled)
-        assertEquals(MainConfig.InteractiveChat.DEFAULT_ITEM_REPLACEMENTS, decoded.interactiveChat.item.replacements)
+        assertEquals(MainConfig.InteractiveChat.DEFAULT_ITEM_PLACEHOLDERS, decoded.interactiveChat.item.placeholders)
     }
 
     @Test
@@ -347,14 +486,14 @@ class InteractiveChatConfigTest {
             interactive-chat:
               item:
                 enable: true
-                replacements:
+                placeholders:
                 - "[custom]"
         """.trimIndent() + "\n"
         val r2 = ConfigMigration.migrateText(alreadyMapped)
         assertTrue(r2.changed)
         val d2 = yaml.decodeFromString(MainConfig.serializer(), r2.text)
         assertEquals(2, d2.configVersion)
-        assertEquals(["[custom]"], d2.interactiveChat.item.activeReplacements)
+        assertEquals(["[custom]"], d2.interactiveChat.item.activePlaceholders)
     }
 
     @Test

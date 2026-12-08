@@ -257,8 +257,8 @@ object ConfigMigration {
     @Serializable
     private data class InteractiveChatSection(
         @YamlComment(
-            "Expands configured placeholders for held item, inventory, ender chest and ping into hoverable or clickable components.",
-            "Blank entries in replacements are ignored; an empty list disables that type. Applies on reload.",
+            "Expands configured placeholders in chat into hoverable, clickable, or formatted components.",
+            "Blank entries in placeholders are ignored; an empty list disables that type. Applies on reload.",
         )
         @SerialName("interactive-chat")
         val interactiveChat: MainConfig.InteractiveChat,
