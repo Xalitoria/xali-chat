@@ -25,6 +25,7 @@ class MinecraftFont(
     private val fontLoader: (String) -> Map<Int, Glyph> = { emptyMap() },
     private val allowAwtFallback: Boolean = true,
     private val awtStringDrawer: (Graphics2D, String, Int, Int) -> Unit = { g, text, x, y -> g.drawString(text, x, y) },
+    private val componentPreprocessor: (Component) -> Component = { it },
 ) {
     private val customFonts = ConcurrentHashMap<String, Map<Int, Glyph>>()
 
@@ -55,7 +56,7 @@ class MinecraftFont(
         ) : Glyph
     }
 
-    /** Contiguous span of characters sharing a single color, decoration style, and font key for bitmap rendering. */
+    /** Contiguous span of characters sharing a single color, decoration style, font key, and optional shadow color. */
     data class StyledRun(
         val text: String,
         val color: Color,
@@ -64,12 +65,13 @@ class MinecraftFont(
         val underlined: Boolean,
         val strikethrough: Boolean,
         val font: String = DEFAULT_FONT,
+        val shadowColor: Color? = null,
     )
 
     /** Flattens a [Component] tree into styled text runs, resolving [TranslatableComponent]s via [translator]. */
     fun flatten(component: Component, defaultColor: Color = Color.WHITE): List<StyledRun> {
         val runs = mutableListOf<StyledRun>()
-        collect(component, Style.empty(), defaultColor, runs)
+        collect(componentPreprocessor(component), Style.empty(), defaultColor, runs)
         return runs
     }
 
@@ -81,17 +83,43 @@ class MinecraftFont(
         measureRuns(flatten(component, defaultColor), scale)
 
     fun measureRuns(runs: List<StyledRun>, scale: Int = 2): Int {
-        var total = 0
+        var cursor = 0
+        var maxExtent = 0
         for (run in runs) {
             val text = run.text
             var i = 0
             while (i < text.length) {
                 val cp = text.codePointAt(i)
                 i += Character.charCount(cp)
-                total += glyphAdvance(resolveGlyph(run.font, cp), cp, run.bold) * scale
+                cursor += glyphAdvance(resolveGlyph(run.font, cp), cp, run.bold) * scale
+                if (cursor > maxExtent) maxExtent = cursor
             }
         }
-        return total.coerceAtLeast(0)
+        return maxOf(cursor, maxExtent).coerceAtLeast(0)
+    }
+
+    /**
+     * Vertical bounds `(topOvershoot, bottomExtent)` in pixels relative to a line's `y` at [scale].
+     * Standard 8px glyphs return `(0, 8 * scale)`; tall Nexo bitmap glyphs (`height > 8` or `ascent > 7`) expand
+     * either side so tooltips can add breathing room without clipping them.
+     */
+    fun measureVerticalBounds(runs: List<StyledRun>, scale: Int = 2): Pair<Int, Int> {
+        var topOvershoot = 0
+        var bottomExtent = 8 * scale
+        for (run in runs) {
+            val text = run.text
+            var i = 0
+            while (i < text.length) {
+                val cp = text.codePointAt(i)
+                i += Character.charCount(cp)
+                val glyph = resolveGlyph(run.font, cp) as? Glyph.Bitmap ?: continue
+                val top = (glyph.ascent - 7) * scale
+                val bottom = (glyph.height - glyph.ascent + 7) * scale
+                if (top > topOvershoot) topOvershoot = top
+                if (bottom > bottomExtent) bottomExtent = bottom
+            }
+        }
+        return topOvershoot to bottomExtent
     }
 
     /** Line height in pixels at [scale] (8px glyph + 2px spacing = 10px at scale 1). */
@@ -117,8 +145,13 @@ class MinecraftFont(
         shadow: Boolean = true,
     ): Int {
         var cursorX = x
+        var maxCursor = x
         for (run in runs) {
-            val shadowColor = Color(run.color.red / 4, run.color.green / 4, run.color.blue / 4, run.color.alpha)
+            val effectiveShadow = when {
+                !shadow -> null
+                run.shadowColor != null -> run.shadowColor.takeIf { it.alpha > 0 }
+                else -> Color(run.color.red / 4, run.color.green / 4, run.color.blue / 4, run.color.alpha)
+            }
             val runStart = cursorX
             val text = run.text
             var i = 0
@@ -128,24 +161,27 @@ class MinecraftFont(
                 val glyph = resolveGlyph(run.font, cp)
                 val adv = glyphAdvance(glyph, cp, run.bold) * scale
                 if (glyph !is Glyph.Space && !isZeroWidthCodePoint(cp) && !isWhitespaceCodePoint(cp)) {
-                    if (shadow) drawCodePoint(g, glyph, cp, cursorX + scale, y + scale, scale, shadowColor, run.bold, run.italic)
+                    if (effectiveShadow != null) {
+                        drawCodePoint(g, glyph, cp, cursorX + scale, y + scale, scale, effectiveShadow, run.bold, run.italic)
+                    }
                     drawCodePoint(g, glyph, cp, cursorX, y, scale, run.color, run.bold, run.italic)
                 }
                 cursorX += adv
+                if (cursorX > maxCursor) maxCursor = cursorX
             }
             val span = (cursorX - runStart).coerceAtLeast(0)
             if (span > 0) {
                 if (run.underlined) {
-                    if (shadow) {
-                        g.color = shadowColor
+                    if (effectiveShadow != null) {
+                        g.color = effectiveShadow
                         g.fillRect(runStart + scale, y + 8 * scale + scale, span, scale)
                     }
                     g.color = run.color
                     g.fillRect(runStart, y + 8 * scale, span, scale)
                 }
                 if (run.strikethrough) {
-                    if (shadow) {
-                        g.color = shadowColor
+                    if (effectiveShadow != null) {
+                        g.color = effectiveShadow
                         g.fillRect(runStart + scale, y + 3 * scale + scale, span, scale)
                     }
                     g.color = run.color
@@ -153,7 +189,7 @@ class MinecraftFont(
                 }
             }
         }
-        return (cursorX - x).coerceAtLeast(0)
+        return (maxOf(cursorX, maxCursor) - x).coerceAtLeast(0)
     }
 
     /** Wraps plain/styled text into lines fitting within [maxWidth] pixels at [scale]. */
@@ -191,6 +227,7 @@ class MinecraftFont(
         val underlined = style.decoration(TextDecoration.UNDERLINED) == TextDecoration.State.TRUE
         val strikethrough = style.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE
         val fontKey = style.font()?.asString() ?: DEFAULT_FONT
+        val shadow = style.shadowColor()?.let { Color(it.red(), it.green(), it.blue(), it.alpha()) }
 
         val text = when (component) {
             is TextComponent -> component.content()
@@ -202,7 +239,7 @@ class MinecraftFont(
             else -> ""
         }
         if (text.isNotEmpty()) {
-            out.add(StyledRun(text, color, bold, italic, underlined, strikethrough, fontKey))
+            out.add(StyledRun(text, color, bold, italic, underlined, strikethrough, fontKey, shadow))
         }
         for (child in component.children()) {
             collect(child, style, defaultColor, out)

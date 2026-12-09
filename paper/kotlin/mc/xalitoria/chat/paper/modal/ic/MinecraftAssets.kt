@@ -11,6 +11,9 @@ import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import mc.xalitoria.chat.paper.external.NexoHook
+import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
+import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.net.URI
@@ -28,19 +31,67 @@ import javax.imageio.ImageIO
 import kotlin.io.path.createDirectories
 import kotlin.io.path.exists
 import kotlin.io.path.isRegularFile
+import kotlin.math.roundToInt
 
 /**
- * Reads textures, item/block models, fonts and English translations from a cached Minecraft client jar and an optional
- * server resource pack overlay (such as Nexo, Oraxen or ItemsAdder). Every lookup is safe to call before downloads
- * finish: missing assets return null and callers fall back cleanly.
+ * Reads textures, item/block models, fonts, `pack.mcmeta` overlays, and English translations from a cached Minecraft
+ * client jar, an optional server resource pack zip, and/or Nexo's live in-memory `ResourcePack`. Every lookup is safe
+ * to call before downloads finish: missing assets return null and callers fall back cleanly.
  */
 class MinecraftAssets(
     private val cacheDir: Path? = null,
     private val logInfo: (String) -> Unit = {},
     private val logWarn: (String) -> Unit = {},
 ) : AutoCloseable {
+    private sealed interface AssetSource : AutoCloseable {
+        val label: String
+        val overlays: List<String>
+
+        fun rawBytes(path: String): ByteArray?
+
+        fun bytes(entryPath: String): ByteArray? {
+            for (dir in overlays) {
+                rawBytes("$dir/$entryPath")?.let { return it }
+            }
+            return rawBytes(entryPath)
+        }
+
+        fun allBytes(entryPath: String): List<ByteArray> {
+            val out = mutableListOf<ByteArray>()
+            for (dir in overlays) {
+                rawBytes("$dir/$entryPath")?.let { out.add(it) }
+            }
+            rawBytes(entryPath)?.let { out.add(it) }
+            return out
+        }
+    }
+
+    private class ZipSource(
+        override val label: String,
+        private val zip: ZipFile,
+        override val overlays: List<String>,
+    ) : AssetSource {
+        override fun rawBytes(path: String): ByteArray? {
+            val entry = zip.getEntry(path) ?: return null
+            return runCatching { zip.getInputStream(entry).use { it.readBytes() } }.getOrNull()
+        }
+
+        override fun close() {
+            runCatching { zip.close() }
+        }
+    }
+
+    private class MemorySource(
+        override val label: String,
+        private val entries: Map<String, ByteArray>,
+        override val overlays: List<String>,
+    ) : AssetSource {
+        override fun rawBytes(path: String): ByteArray? = entries[path]
+        override fun close() {}
+    }
+
     private val lock = Any()
-    private val zips = mutableListOf<ZipFile>()
+    private val sources = mutableListOf<AssetSource>()
 
     @Volatile
     private var translations: Map<String, String> = emptyMap()
@@ -60,27 +111,65 @@ class MinecraftAssets(
         }
     )
 
-    /** True once at least one asset archive (vanilla client jar or pack overlay) is open. */
-    val ready: Boolean get() = synchronized(lock) { zips.isNotEmpty() }
+    private val modelCache: MutableMap<String, BakedModel?> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, BakedModel?>(256, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BakedModel?>) = size > MAX_JSON_CACHE
+        }
+    )
+
+    /** True once at least one asset source (live Nexo pack, pack zip, or vanilla client jar) is loaded. */
+    val ready: Boolean get() = synchronized(lock) { sources.isNotEmpty() }
 
     /**
-     * Loads archives in priority order (first wins): e.g. `[overlayPack, vanillaClientJar]`. Closes any previously
+     * Loads zip archives in priority order (first wins): e.g. `[overlayPack, vanillaClientJar]`. Closes any previously
      * opened archives and resets caches so reloads pick up updated packs.
      */
-    fun loadArchives(paths: List<Path>) {
-        val opened = mutableListOf<ZipFile>()
-        for (path in paths) {
+    fun loadArchives(paths: List<Path>, minecraftVersion: String = DEFAULT_VERSION) {
+        loadSources(memoryOverlays = [], archivePaths = paths, minecraftVersion = minecraftVersion)
+    }
+
+    /**
+     * Loads live in-memory pack overlays (such as Nexo's `ResourcePack`) followed by zip [archivePaths] in priority
+     * order, respecting `pack.mcmeta` version overlays for [minecraftVersion].
+     */
+    fun loadSources(
+        memoryOverlays: List<Pair<String, Map<String, ByteArray>>>,
+        archivePaths: List<Path>,
+        minecraftVersion: String = DEFAULT_VERSION,
+    ) {
+        val packFormat = packFormatForVersion(minecraftVersion)
+        val opened = mutableListOf<AssetSource>()
+        for ([label, map] in memoryOverlays) {
+            if (map.isEmpty()) continue
+            val overlays = parseActiveOverlays(map["pack.mcmeta"], packFormat)
+            opened.add(MemorySource(label, map, overlays))
+        }
+        val hasMemoryPack = opened.isNotEmpty()
+        for (path in archivePaths) {
             if (!path.isRegularFile()) continue
-            runCatching { ZipFile(path.toFile()) }
-                .onSuccess { opened.add(it) }
-                .onFailure { logWarn("Could not open asset archive ${path.fileName}: ${it.message}") }
+            runCatching {
+                val zip = ZipFile(path.toFile())
+                val mcmeta = zip.getEntry("pack.mcmeta")?.let { e ->
+                    runCatching { zip.getInputStream(e).use { it.readBytes() } }.getOrNull()
+                }
+                val overlays = parseActiveOverlays(mcmeta, packFormat)
+                ZipSource(path.fileName.toString(), zip, overlays)
+            }.onSuccess {
+                opened.add(it)
+            }.onFailure { err ->
+                // Obfuscated Nexo pack.zip files intentionally corrupt ZIP headers; skip warning if live pack is loaded.
+                if (!hasMemoryPack || !path.toString().contains("Nexo", ignoreCase = true)) {
+                    logWarn("Could not open asset archive ${path.fileName}: ${err.message}")
+                }
+            }
         }
         synchronized(lock) {
-            zips.forEach { runCatching { it.close() } }
-            zips.clear()
-            zips.addAll(opened)
+            sources.forEach { runCatching { it.close() } }
+            sources.clear()
+            sources.addAll(opened)
             imageCache.clear()
             jsonCache.clear()
+            modelCache.clear()
             fontCache = null
             translations = loadTranslationsLocked()
         }
@@ -88,9 +177,15 @@ class MinecraftAssets(
 
     /**
      * Ensures the vanilla client jar for [minecraftVersion] is cached in [cacheDir] (downloading from Mojang's manifest
-     * when [download] is true and not already cached) and mounts [overlayPack] above it if present. Run off the main thread.
+     * when [download] is true and not already cached) and mounts [memoryOverlay] (e.g. live Nexo pack) and [overlayPack]
+     * above it if present. Run off the main thread.
      */
-    fun loadFromCacheOrDownload(minecraftVersion: String, download: Boolean, overlayPack: Path?) {
+    fun loadFromCacheOrDownload(
+        minecraftVersion: String,
+        download: Boolean,
+        overlayPack: Path?,
+        memoryOverlay: Pair<String, Map<String, ByteArray>>? = null,
+    ) {
         val dir = cacheDir ?: return
         val versionJar = dir.resolve("$minecraftVersion-client.jar")
         val vanilla = when {
@@ -98,12 +193,14 @@ class MinecraftAssets(
             download -> downloadClientJar(minecraftVersion, dir)
             else -> findAnyCachedJar(dir)
         }
-        val sources = mutableListOf<Path>()
-        if (overlayPack != null && overlayPack.isRegularFile()) sources.add(overlayPack)
-        if (vanilla != null && vanilla.isRegularFile()) sources.add(vanilla)
-        loadArchives(sources)
-        if (sources.isNotEmpty()) {
-            logInfo("Loaded interactive chat assets from ${sources.joinToString { it.fileName.toString() }} (${translations.size} translations)")
+        val memSources = if (memoryOverlay != null && memoryOverlay.second.isNotEmpty()) [memoryOverlay] else []
+        val archiveSources = mutableListOf<Path>()
+        if (overlayPack != null && overlayPack.isRegularFile()) archiveSources.add(overlayPack)
+        if (vanilla != null && vanilla.isRegularFile()) archiveSources.add(vanilla)
+        loadSources(memSources, archiveSources, minecraftVersion)
+        val labels = synchronized(lock) { sources.map { it.label } }
+        if (labels.isNotEmpty()) {
+            logInfo("Loaded interactive chat assets from ${labels.joinToString()} (${translations.size} translations)")
         }
     }
 
@@ -113,6 +210,7 @@ class MinecraftAssets(
             defaultGlyphs = loadFontGlyphs(MinecraftFont.DEFAULT_FONT),
             translator = ::translate,
             fontLoader = ::loadFontGlyphs,
+            componentPreprocessor = NexoHook::expandComponent,
         ).also { fontCache = it }
     }
 
@@ -132,16 +230,15 @@ class MinecraftAssets(
         }
     }
 
-    /** Reads raw bytes for [entryPath] (e.g. `assets/minecraft/textures/item/diamond_sword.png`) from the highest-priority archive. */
+    /** Reads raw bytes for [entryPath] (e.g. `assets/minecraft/textures/item/diamond_sword.png`) from the highest-priority source. */
     fun bytes(entryPath: String): ByteArray? = synchronized(lock) {
-        for (zip in zips) {
-            val entry = zip.getEntry(entryPath) ?: continue
-            return runCatching { zip.getInputStream(entry).use { it.readBytes() } }.getOrNull()
+        for (src in sources) {
+            src.bytes(entryPath)?.let { return it }
         }
         null
     }
 
-    /** Reads and caches a PNG image from the archives. */
+    /** Reads and caches a PNG image from the sources. */
     fun image(entryPath: String): BufferedImage? {
         if (imageCache.containsKey(entryPath)) return imageCache[entryPath]
         val decoded = bytes(entryPath)?.let { raw ->
@@ -151,25 +248,21 @@ class MinecraftAssets(
         return decoded
     }
 
-    /** Reads and caches a JSON object from the archives. */
+    /** Reads and caches a JSON object from the highest-priority source (tolerating trailing commas). */
     fun json(entryPath: String): JsonObject? {
         if (jsonCache.containsKey(entryPath)) return jsonCache[entryPath]
-        val parsed = bytes(entryPath)?.let { raw ->
-            runCatching { JSON.parseToJsonElement(String(raw, Charsets.UTF_8)).jsonObject }.getOrNull()
-        }
+        val parsed = bytes(entryPath)?.let(::parseJsonObject)
         jsonCache[entryPath] = parsed
         return parsed
     }
 
-    /** Reads [entryPath] from every loaded archive in priority order (overlay packs before vanilla). */
+    /** Reads [entryPath] from every active overlay and root of every loaded source in priority order (overlay packs before vanilla). */
     fun allJsons(entryPath: String): List<JsonObject> = synchronized(lock) {
         val result = mutableListOf<JsonObject>()
-        for (zip in zips) {
-            val entry = zip.getEntry(entryPath) ?: continue
-            runCatching {
-                val text = zip.getInputStream(entry).use { String(it.readBytes(), Charsets.UTF_8) }
-                JSON.parseToJsonElement(text).jsonObject
-            }.onSuccess { result.add(it) }
+        for (src in sources) {
+            for (raw in src.allBytes(entryPath)) {
+                parseJsonObject(raw)?.let { result.add(it) }
+            }
         }
         result
     }
@@ -177,7 +270,8 @@ class MinecraftAssets(
     /** Resolves a namespaced texture id (`minecraft:item/diamond_sword` or `item/diamond_sword`) to its PNG. */
     fun texture(id: String): BufferedImage? {
         val clean = id.removePrefix("#")
-        val [ns, path] = splitKey(clean)
+        val [ns, rawPath] = splitKey(clean)
+        val path = rawPath.removeSuffix(".png")
         return image("assets/$ns/textures/$path.png")
     }
 
@@ -188,7 +282,7 @@ class MinecraftAssets(
         return image("assets/$ns/textures/$path")
     }
 
-    /** Loads all `space` and `bitmap` glyphs for [fontKey], expanding `reference` providers across loaded archives. */
+    /** Loads all `space` and `bitmap` glyphs for [fontKey], expanding `reference` providers across loaded sources. */
     internal fun loadFontGlyphs(fontKey: String): Map<Int, MinecraftFont.Glyph> {
         val normalized = normalizeKey(fontKey)
         val glyphs = HashMap<Int, MinecraftFont.Glyph>()
@@ -225,7 +319,7 @@ class MinecraftAssets(
                         for ([key, value] in advances) {
                             if (key.isEmpty()) continue
                             val cp = key.codePointAt(0)
-                            val adv = (value as? JsonPrimitive)?.doubleOrNull?.toInt() ?: continue
+                            val adv = (value as? JsonPrimitive)?.doubleOrNull?.roundToInt() ?: continue
                             out.putIfAbsent(cp, MinecraftFont.Glyph.Space(adv))
                         }
                     }
@@ -263,47 +357,287 @@ class MinecraftAssets(
     }
 
     /**
-     * Resolves an item's visual model from 1.21.4+/26.x `assets/<ns>/items/<path>.json` and its `models/<path>.json` parent chain.
+     * Resolves all model entries for [item] from 1.21.4+/26.x `assets/<ns>/items/<path>.json` (evaluating `select`,
+     * `condition`, `range_dispatch`, `composite`, `special`, and `tints`), or falls back to legacy
+     * `assets/<ns>/models/item/<path>.json` `overrides` and direct model lookup.
      */
-    fun resolveItemModel(itemModelKey: String, customModelData: Double? = null): ResolvedModel? {
-        val [ns, path] = splitKey(itemModelKey)
+    fun resolveItemModels(item: ItemSnapshot): List<SelectedModel> {
+        val [ns, path] = splitKey(item.itemModelKey)
         val itemDef = json("assets/$ns/items/$path.json")
-        val modelKey = itemDef?.get("model")?.let { pickModel(it, customModelData) }
-            ?: "$ns:item/$path"
-        return resolveModelChain(modelKey)
+        if (itemDef != null) {
+            val selected = mutableListOf<SelectedModel>()
+            walkItemDefinition(itemDef["model"] ?: itemDef, item, selected, depth = 0)
+            if (selected.isNotEmpty()) return selected
+        }
+        // Fallback: legacy models/item/<path>.json with `overrides`, or direct model path (e.g. `nexo:item/foo`).
+        val defaultTints = if (item.tintColor != null) [item.tintColor] else []
+        val directCandidate = if ('/' in path && json("assets/$ns/models/$path.json") != null) "$ns:$path" else "$ns:item/$path"
+        val [mNs, mPath] = splitKey(directCandidate)
+        val modelJson = json("assets/$mNs/models/$mPath.json")
+        val legacyOverride = modelJson?.let { matchLegacyOverrides(it, item) }
+        val chosen = legacyOverride ?: directCandidate
+        return [SelectedModel(chosen, defaultTints)]
     }
 
-    private fun pickModel(element: JsonElement, cmd: Double?): String? {
-        val obj = element as? JsonObject ?: return null
-        val type = obj["type"]?.jsonPrimitive?.content?.removePrefix("minecraft:") ?: return null
-        return when (type) {
-            "model" -> obj["model"]?.jsonPrimitive?.content
-            "special" -> obj["base"]?.jsonPrimitive?.content
-            "range_dispatch" -> {
-                val property = obj["property"]?.jsonPrimitive?.content?.removePrefix("minecraft:")
-                if (property == "custom_model_data" && cmd != null) {
-                    val entries = obj["entries"] as? JsonArray
-                    var bestThreshold = Double.NEGATIVE_INFINITY
-                    var bestModel: JsonElement? = null
-                    entries?.forEach { entry ->
-                        val eObj = entry as? JsonObject ?: return@forEach
-                        val threshold = eObj["threshold"]?.jsonPrimitive?.doubleOrNull ?: return@forEach
-                        if (cmd >= threshold && threshold >= bestThreshold) {
-                            bestThreshold = threshold
-                            bestModel = eObj["model"]
-                        }
-                    }
-                    bestModel?.let { pickModel(it, cmd) } ?: obj["fallback"]?.let { pickModel(it, cmd) }
-                } else {
-                    obj["fallback"]?.let { pickModel(it, cmd) }
+    /**
+     * Loads and folds a Minecraft model and its parent chain (`textures`, `elements`, `display.gui`, `gui_light`,
+     * `builtin/generated`). Cached per asset reload.
+     */
+    fun loadBakedModel(modelKey: String): BakedModel? = loadBakedModelInternal(modelKey, depth = 0)
+
+    private fun loadBakedModelInternal(modelKey: String, depth: Int): BakedModel? {
+        if (depth > 16) return null
+        val [ns, path] = splitKey(modelKey)
+        if (ns == "minecraft" && path == "builtin/generated") return BakedModel(builtin = "generated")
+        if (ns == "minecraft" && (path == "builtin/entity" || path == "builtin/missing")) return BakedModel(builtin = "entity")
+        val canonical = "$ns:$path"
+        if (modelCache.containsKey(canonical)) return modelCache[canonical]
+        val obj = json("assets/$ns/models/$path.json")
+        if (obj == null) {
+            modelCache[canonical] = null
+            return null
+        }
+        val parentKey = obj["parent"]?.jsonPrimitive?.content
+        val parent = if (parentKey != null) loadBakedModelInternal(parentKey, depth + 1) ?: BakedModel() else BakedModel()
+
+        val mergedTextures = LinkedHashMap<String, TextureRef>(parent.textures)
+        (obj["textures"] as? JsonObject)?.forEach { [k, v] ->
+            parseTextureRef(v)?.let { mergedTextures[k] = it }
+        }
+        val elements = (obj["elements"] as? JsonArray) ?: parent.elements
+        val guiDisplay = ((obj["display"] as? JsonObject)?.get("gui") as? JsonObject) ?: parent.guiDisplay
+        val guiLight = obj["gui_light"]?.jsonPrimitive?.content ?: parent.guiLight
+        val builtin = parent.builtin
+
+        val built = BakedModel(
+            textures = mergedTextures,
+            elements = elements,
+            guiDisplay = guiDisplay,
+            guiLight = guiLight,
+            builtin = builtin,
+        )
+        modelCache[canonical] = built
+        return built
+    }
+
+    /**
+     * Legacy helper resolving a single simplified [ResolvedModel] (`Flat` or `Cube`) for callers and tests.
+     */
+    fun resolveItemModel(itemModelKey: String, customModelData: Double? = null): ResolvedModel? {
+        val synthetic = ItemSnapshot(
+            materialKey = itemModelKey,
+            itemModelKey = itemModelKey,
+            customModelData = customModelData,
+            amount = 1,
+            displayName = net.kyori.adventure.text.Component.empty(),
+            tooltipLines = [],
+            hideTooltip = false,
+            accentColor = Color.WHITE,
+            tintColor = null,
+            enchanted = false,
+            damage = 0,
+            maxDamage = 0,
+        )
+        val first = resolveItemModels(synthetic).firstOrNull() ?: return null
+        return resolveModelChain(first.modelKey)
+    }
+
+    private fun walkItemDefinition(node: JsonElement?, item: ItemSnapshot, out: MutableList<SelectedModel>, depth: Int) {
+        if (depth > 32 || node !is JsonObject) return
+        val type = node["type"]?.jsonPrimitive?.content?.removePrefix("minecraft:") ?: "model"
+        when (type) {
+            "model" -> {
+                val model = node["model"]?.jsonPrimitive?.content ?: return
+                val tints = (node["tints"] as? JsonArray)?.map { resolveTint(it, item) }.orEmpty()
+                val transform = node["transformation"] as? JsonObject
+                out.add(SelectedModel(model, tints, transform))
+            }
+            "composite" -> {
+                (node["models"] as? JsonArray)?.forEach { child ->
+                    walkItemDefinition(child, item, out, depth + 1)
                 }
             }
-            "condition" -> obj["on_false"]?.let { pickModel(it, cmd) } ?: obj["on_true"]?.let { pickModel(it, cmd) }
-            "select" -> obj["fallback"]?.let { pickModel(it, cmd) }
-                ?: (obj["cases"] as? JsonArray)?.firstOrNull()?.let { (it as? JsonObject)?.get("model")?.let { m -> pickModel(m, cmd) } }
-            "composite" -> (obj["models"] as? JsonArray)?.firstOrNull()?.let { pickModel(it, cmd) }
-            else -> obj["model"]?.jsonPrimitive?.content ?: obj["fallback"]?.let { pickModel(it, cmd) }
+            "condition" -> {
+                val branch = if (evalCondition(node, item)) node["on_true"] else node["on_false"]
+                walkItemDefinition(branch, item, out, depth + 1)
+            }
+            "select" -> {
+                walkItemDefinition(evalSelect(node, item), item, out, depth + 1)
+            }
+            "range_dispatch" -> {
+                walkItemDefinition(evalRange(node, item), item, out, depth + 1)
+            }
+            "special" -> {
+                val base = node["base"]?.jsonPrimitive?.content ?: return
+                out.add(SelectedModel(base, []))
+            }
+            else -> {
+                val model = node["model"]?.jsonPrimitive?.content
+                if (model != null) out.add(SelectedModel(model, []))
+                else walkItemDefinition(node["fallback"], item, out, depth + 1)
+            }
         }
+    }
+
+    private fun evalCondition(node: JsonObject, item: ItemSnapshot): Boolean {
+        return when (node["property"]?.jsonPrimitive?.content?.removePrefix("minecraft:")) {
+            "custom_model_data" -> {
+                val index = node["index"]?.jsonPrimitive?.intOrNull ?: 0
+                item.customModelDataFull.flags.getOrNull(index) == true
+            }
+            "damaged" -> item.maxDamage > 0 && item.damage > 0
+            "broken" -> item.maxDamage > 0 && item.damage >= item.maxDamage - 1
+            "has_component" -> {
+                val wanted = node["component"]?.jsonPrimitive?.content?.removePrefix("minecraft:") ?: return false
+                item.componentKeys.any { it.removePrefix("minecraft:") == wanted }
+            }
+            else -> false
+        }
+    }
+
+    private fun evalSelect(node: JsonObject, item: ItemSnapshot): JsonElement? {
+        val value: String? = when (node["property"]?.jsonPrimitive?.content?.removePrefix("minecraft:")) {
+            "display_context" -> "gui"
+            "custom_model_data" -> {
+                val index = node["index"]?.jsonPrimitive?.intOrNull ?: 0
+                item.customModelDataFull.strings.getOrNull(index)
+            }
+            "main_hand" -> "right"
+            "trim_material" -> item.trimMaterial
+            else -> null
+        }
+        if (value != null) {
+            val bareVal = value.removePrefix("minecraft:")
+            val cases = node["cases"] as? JsonArray
+            if (cases != null) {
+                for (entry in cases) {
+                    val obj = entry as? JsonObject ?: continue
+                    val whenElem = obj["when"] ?: continue
+                    val matches = when (whenElem) {
+                        is JsonArray -> whenElem.any { (it as? JsonPrimitive)?.content?.removePrefix("minecraft:") == bareVal }
+                        is JsonPrimitive -> whenElem.content.removePrefix("minecraft:") == bareVal
+                        else -> false
+                    }
+                    if (matches) return obj["model"]
+                }
+            }
+        }
+        return node["fallback"]
+    }
+
+    private fun evalRange(node: JsonObject, item: ItemSnapshot): JsonElement? {
+        val value = evalRangeValue(node, item)
+        if (value != null) {
+            val entries = node["entries"] as? JsonArray
+            var bestThreshold = Double.NEGATIVE_INFINITY
+            var bestModel: JsonElement? = null
+            entries?.forEach { entry ->
+                val eObj = entry as? JsonObject ?: return@forEach
+                val threshold = eObj["threshold"]?.jsonPrimitive?.doubleOrNull ?: return@forEach
+                if (value >= threshold && threshold >= bestThreshold) {
+                    bestThreshold = threshold
+                    bestModel = eObj["model"]
+                }
+            }
+            if (bestModel != null) return bestModel
+        }
+        return node["fallback"]
+    }
+
+    private fun evalRangeValue(node: JsonObject, item: ItemSnapshot): Double? {
+        val scale = node["scale"]?.jsonPrimitive?.doubleOrNull ?: 1.0
+        return when (node["property"]?.jsonPrimitive?.content?.removePrefix("minecraft:")) {
+            "custom_model_data" -> {
+                val index = node["index"]?.jsonPrimitive?.intOrNull ?: 0
+                val raw = item.customModelDataFull.floats.getOrNull(index) ?: return null
+                raw * scale
+            }
+            "damage" -> {
+                val normalize = node["normalize"]?.jsonPrimitive?.booleanOrNull ?: true
+                val base = if (normalize) {
+                    if (item.maxDamage > 0) item.damage.toDouble() / item.maxDamage.toDouble() else 0.0
+                } else {
+                    item.damage.toDouble()
+                }
+                base * scale
+            }
+            "count" -> {
+                val normalize = node["normalize"]?.jsonPrimitive?.booleanOrNull ?: true
+                val max = item.maxStackSize.coerceAtLeast(1)
+                val base = if (normalize) item.amount.toDouble() / max.toDouble() else item.amount.toDouble()
+                base * scale
+            }
+            "cooldown", "use_duration", "time", "compass", "crossbow/pull", "bundle/fullness", "use_cycle" -> 0.0
+            else -> null
+        }
+    }
+
+    private fun resolveTint(elem: JsonElement, item: ItemSnapshot): Color? {
+        val obj = elem as? JsonObject ?: return null
+        val fallback = parseTintColor(obj["default"])
+        return when (obj["type"]?.jsonPrimitive?.content?.removePrefix("minecraft:")) {
+            "constant" -> parseTintColor(obj["value"]) ?: Color.WHITE
+            "dye" -> item.dyedColor ?: fallback
+            "potion" -> item.potionColor ?: fallback
+            "firework" -> item.fireworkColor ?: fallback
+            "custom_model_data" -> {
+                val index = obj["index"]?.jsonPrimitive?.intOrNull ?: 0
+                item.customModelDataFull.colors.getOrNull(index) ?: fallback
+            }
+            "grass" -> fallback ?: Color(0x91BD59)
+            "foliage" -> fallback ?: Color(0x77AB2F)
+            else -> fallback
+        }
+    }
+
+    private fun parseTintColor(elem: JsonElement?): Color? = when (elem) {
+        is JsonPrimitive -> elem.intOrNull?.let { Color(it and 0xFFFFFF) }
+        is JsonArray -> if (elem.size >= 3) {
+            val r = ((elem[0].jsonPrimitive.doubleOrNull ?: 1.0) * 255.0).roundToInt().coerceIn(0, 255)
+            val g = ((elem[1].jsonPrimitive.doubleOrNull ?: 1.0) * 255.0).roundToInt().coerceIn(0, 255)
+            val b = ((elem[2].jsonPrimitive.doubleOrNull ?: 1.0) * 255.0).roundToInt().coerceIn(0, 255)
+            Color(r, g, b)
+        } else null
+        else -> null
+    }
+
+    private fun matchLegacyOverrides(modelJson: JsonObject, item: ItemSnapshot): String? {
+        val overrides = modelJson["overrides"] as? JsonArray ?: return null
+        if (overrides.isEmpty()) return null
+        val cmd = item.customModelDataFull.floats.firstOrNull() ?: 0.0
+        val damageRatio = if (item.maxDamage > 0) item.damage.toDouble() / item.maxDamage.toDouble() else 0.0
+        val values = mapOf(
+            "custom_model_data" to cmd,
+            "damaged" to if (item.maxDamage > 0 && item.damage > 0) 1.0 else 0.0,
+            "damage" to damageRatio,
+            "pull" to 0.0,
+            "pulling" to 0.0,
+            "blocking" to 0.0,
+            "cast" to 0.0,
+            "charged" to 0.0,
+            "firework" to 0.0,
+            "lefthanded" to 0.0,
+            "time" to 0.0,
+            "angle" to 0.0,
+            "trim_type" to (item.trimMaterial?.let { LEGACY_TRIMS[it.removePrefix("minecraft:").lowercase()] } ?: 0.0),
+        )
+        var matched: String? = null
+        for (entry in overrides) {
+            val obj = entry as? JsonObject ?: continue
+            val pred = obj["predicate"] as? JsonObject ?: continue
+            val model = obj["model"]?.jsonPrimitive?.content ?: continue
+            var ok = true
+            for ([rawKey, threshElem] in pred) {
+                val threshold = (threshElem as? JsonPrimitive)?.doubleOrNull ?: continue
+                val actual = values[rawKey.removePrefix("minecraft:")]
+                if (actual == null || actual < threshold) {
+                    ok = false
+                    break
+                }
+            }
+            if (ok) matched = model
+        }
+        return matched
     }
 
     private fun resolveModelChain(modelKey: String): ResolvedModel? {
@@ -318,7 +652,8 @@ class MinecraftAssets(
             }
             val obj = json("assets/$ns/models/$path.json") ?: break
             (obj["textures"] as? JsonObject)?.forEach { [k, v] ->
-                if (k !in textures && v is JsonPrimitive) textures[k] = v.content
+                val tex = parseTextureRef(v)?.value
+                if (k !in textures && tex != null) textures[k] = tex
             }
             val parent = obj["parent"]?.jsonPrimitive?.content
             if (parent != null && (parent.removePrefix("minecraft:").startsWith("block/"))) {
@@ -327,7 +662,6 @@ class MinecraftAssets(
             current = parent
         }
         if (textures.isEmpty()) return null
-        // Resolve texture variable references like "#all" -> "minecraft:block/stone".
         val resolved = LinkedHashMap<String, String>()
         for ([k, v] in textures) {
             var value = v
@@ -353,12 +687,10 @@ class MinecraftAssets(
 
     private fun loadTranslationsLocked(): Map<String, String> {
         val merged = HashMap<String, String>(8192)
-        // Load lowest-priority archive first so overlay packs win.
-        for (zip in zips.asReversed()) {
-            val entry = zip.getEntry("assets/minecraft/lang/en_us.json") ?: continue
-            runCatching {
-                val text = zip.getInputStream(entry).use { String(it.readBytes(), Charsets.UTF_8) }
-                JSON.parseToJsonElement(text).jsonObject.forEach { [k, v] ->
+        // Load lowest-priority source first so overlay packs win.
+        for (src in sources.asReversed()) {
+            for (raw in src.allBytes("assets/minecraft/lang/en_us.json").asReversed()) {
+                parseJsonObject(raw)?.forEach { [k, v] ->
                     if (v is JsonPrimitive) merged[k] = v.content
                 }
             }
@@ -427,11 +759,40 @@ class MinecraftAssets(
 
     override fun close() {
         synchronized(lock) {
-            zips.forEach { runCatching { it.close() } }
-            zips.clear()
+            sources.forEach { runCatching { it.close() } }
+            sources.clear()
             imageCache.clear()
             jsonCache.clear()
+            modelCache.clear()
             fontCache = null
+        }
+    }
+
+    /** One selected model entry from `assets/<ns>/items/<path>.json` (or legacy `overrides`). */
+    data class SelectedModel(
+        val modelKey: String,
+        val tints: List<Color?>,
+        val transformation: JsonObject? = null,
+    )
+
+    /** A texture value inside a model's `textures` map (plain string or 1.21.4+ `{ sprite, force_translucent }`). */
+    data class TextureRef(val value: String, val forceTranslucent: Boolean = false)
+
+    /** A model with its full parent chain folded in (`textures`, `elements`, `display.gui`, `gui_light`, `builtin`). */
+    data class BakedModel(
+        val textures: Map<String, TextureRef> = emptyMap(),
+        val elements: JsonArray? = null,
+        val guiDisplay: JsonObject? = null,
+        val guiLight: String? = null,
+        val builtin: String? = null,
+    ) {
+        fun resolveTexture(reference: String): TextureRef? {
+            var current: TextureRef? = TextureRef(reference)
+            var hops = 0
+            while (current != null && current.value.startsWith("#") && hops++ < 12) {
+                current = textures[current.value.substring(1)]
+            }
+            return current?.takeUnless { it.value.startsWith("#") }
         }
     }
 
@@ -445,11 +806,18 @@ class MinecraftAssets(
     }
 
     companion object {
+        private const val DEFAULT_VERSION = "26.3"
         private const val VERSION_MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
         private const val MAX_IMAGE_CACHE = 512
         private const val MAX_JSON_CACHE = 1024
         private val JSON = Json { ignoreUnknownKeys = true }
         private val FORMAT_ARG = Regex("%%|%(\\d+)\\\$s|%s")
+        private val TRAILING_COMMA = Regex(",(\\s*[\\]}])")
+        private val VERSION_PATTERN = Regex("(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
+        private val LEGACY_TRIMS = mapOf(
+            "quartz" to 0.1, "iron" to 0.2, "netherite" to 0.3, "redstone" to 0.4, "copper" to 0.5,
+            "gold" to 0.6, "emerald" to 0.7, "diamond" to 0.8, "lapis" to 0.9, "amethyst" to 1.0,
+        )
 
         fun splitKey(key: String): Pair<String, String> {
             val colon = key.indexOf(':')
@@ -459,6 +827,92 @@ class MinecraftAssets(
         fun normalizeKey(key: String): String {
             val [ns, path] = splitKey(key)
             return "$ns:$path"
+        }
+
+        internal fun packFormatForVersion(mcVersion: String): Int {
+            val match = VERSION_PATTERN.find(mcVersion) ?: return 97
+            val major = match.groupValues[1].toIntOrNull() ?: return 97
+            val minor = match.groupValues[2].toIntOrNull() ?: 0
+            val patch = match.groupValues[3].toIntOrNull() ?: 0
+            return when {
+                major > 26 || (major == 26 && minor >= 3) -> 97
+                major == 26 && minor == 2 -> 90
+                major == 26 -> 84
+                major == 1 && minor == 21 && patch >= 11 -> 75
+                major == 1 && minor == 21 && patch >= 9 -> 69
+                major == 1 && minor == 21 && patch >= 6 -> 63
+                major == 1 && minor == 21 && patch == 5 -> 55
+                major == 1 && minor == 21 && patch == 4 -> 46
+                major == 1 && minor == 21 && patch >= 2 -> 42
+                major == 1 && minor == 21 -> 34
+                major == 1 && minor == 20 && patch >= 5 -> 32
+                major == 1 && minor == 20 && patch >= 2 -> 18
+                else -> 15
+            }
+        }
+
+        internal fun parseActiveOverlays(mcmetaBytes: ByteArray?, packFormat: Int): List<String> {
+            if (mcmetaBytes == null) return []
+            val root = parseJsonObject(mcmetaBytes) ?: return []
+            val entries = (root["overlays"] as? JsonObject)?.get("entries") as? JsonArray ?: return []
+            val active = mutableListOf<String>()
+            for (elem in entries) {
+                val obj = elem as? JsonObject ?: continue
+                val dir = obj["directory"]?.jsonPrimitive?.content?.trim('/')?.takeIf { it.isNotEmpty() } ?: continue
+                if (matchesFormatRange(obj, packFormat)) active.add(dir)
+            }
+            return active.asReversed()
+        }
+
+        private fun matchesFormatRange(spec: JsonObject, packFormat: Int): Boolean {
+            val hasMinMax = "min_format" in spec || "max_format" in spec
+            if (hasMinMax) {
+                val min = parseFormatBound(spec["min_format"]) ?: Double.NEGATIVE_INFINITY
+                val max = parseFormatBound(spec["max_format"]) ?: Double.POSITIVE_INFINITY
+                return packFormat >= min && packFormat <= max
+            }
+            val f = spec["formats"] ?: spec["supported_formats"] ?: return false
+            return when (f) {
+                is JsonPrimitive -> f.doubleOrNull?.let { packFormat.toDouble() == it } == true
+                is JsonArray -> if (f.size >= 2) {
+                    val min = (f[0] as? JsonPrimitive)?.doubleOrNull ?: return false
+                    val max = (f[1] as? JsonPrimitive)?.doubleOrNull ?: return false
+                    packFormat >= min && packFormat <= max
+                } else false
+                is JsonObject -> {
+                    val min = (f["min_inclusive"] as? JsonPrimitive)?.doubleOrNull ?: Double.NEGATIVE_INFINITY
+                    val max = (f["max_inclusive"] as? JsonPrimitive)?.doubleOrNull ?: Double.POSITIVE_INFINITY
+                    packFormat >= min && packFormat <= max
+                }
+            }
+        }
+
+        private fun parseFormatBound(elem: JsonElement?): Double? = when (elem) {
+            is JsonPrimitive -> elem.doubleOrNull
+            is JsonArray -> {
+                val major = (elem.getOrNull(0) as? JsonPrimitive)?.doubleOrNull ?: return null
+                val minor = (elem.getOrNull(1) as? JsonPrimitive)?.doubleOrNull ?: 0.0
+                major + minor / 1000.0
+            }
+            else -> null
+        }
+
+        private fun parseTextureRef(elem: JsonElement): TextureRef? = when (elem) {
+            is JsonPrimitive -> TextureRef(elem.content)
+            is JsonObject -> {
+                val sprite = elem["sprite"]?.jsonPrimitive?.content ?: return null
+                val translucent = elem["force_translucent"]?.jsonPrimitive?.booleanOrNull == true
+                TextureRef(sprite, translucent)
+            }
+            else -> null
+        }
+
+        internal fun parseJsonObject(raw: ByteArray): JsonObject? {
+            val text = String(raw, Charsets.UTF_8)
+            return runCatching { JSON.parseToJsonElement(text).jsonObject }.getOrElse {
+                val repaired = TRAILING_COMMA.replace(text, "$1")
+                if (repaired == text) null else runCatching { JSON.parseToJsonElement(repaired).jsonObject }.getOrNull()
+            }
         }
 
         private fun fallbackTranslation(key: String): String =

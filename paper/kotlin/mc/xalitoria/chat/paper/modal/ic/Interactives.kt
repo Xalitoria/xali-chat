@@ -9,6 +9,7 @@ import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.config.MainConfig
 import mc.xalitoria.chat.paper.data.constants.Permissions
+import mc.xalitoria.chat.paper.external.NexoHook
 import mc.xalitoria.chat.paper.util.withPlaceholders
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextReplacementConfig
@@ -246,7 +247,9 @@ class Interactives(private val plugin: XaliChat) : Listener {
                             Token.ITEM -> {
                                 val held = player.inventory.itemInMainHand.takeUnless { it.isEmpty }
                                 if (held != null) {
-                                    val desc = PLAIN.serialize(GlobalTranslator.render(itemComponent(held), Locale.US))
+                                    val rawDesc = PLAIN.serialize(GlobalTranslator.render(itemComponent(held), Locale.US))
+                                    val clean = NexoHook.sanitizeDiscordText(rawDesc)
+                                    val desc = if (clean == "[]" || clean.isBlank()) "[${held.type.key.key}]" else clean
                                     descriptions[token] = desc
                                     literalResolvers[target] = { desc }
                                     itemSnap = ItemDetails.captureItem(held)
@@ -293,7 +296,7 @@ class Interactives(private val plugin: XaliChat) : Listener {
                                     if (stack != null && !stack.isEmpty) slots[idx] = ItemDetails.captureItem(stack)
                                 }
                                 enderSnap = ItemDetails.ContainerSnapshot(
-                                    title = msg.enderTitle(playerName).toComponent(),
+                                    title = NexoHook.expandTags(msg.enderTitle(playerName)).toComponent(),
                                     rows = ((player.enderChest.size + 8) / 9).coerceIn(1, 6),
                                     slots = slots,
                                 )
@@ -664,12 +667,12 @@ class Interactives(private val plugin: XaliChat) : Listener {
     ): (String) -> Component {
         val id = Uuid.random().toHexString().take(ID_LENGTH)
         snapshots[id] = Snapshot(
-            title.toComponent(),
+            NexoHook.expandTags(title).toComponent(),
             size,
             slots.mapNotNull { (slot = key, item = value) -> item?.takeUnless { it.isEmpty }?.let { slot to it.clone() } }.toMap(),
         )
         debug("Stored snapshot {0} ({1}) for {2}, {3} of {4} snapshots kept", id, token, player.name, snapshots.size, MAX_SNAPSHOTS)
-        val hover = msg.hover(player.name).toComponent()
+        val hover = NexoHook.expandTags(msg.hover(player.name)).toComponent()
         val click = ClickEvent.runCommand("/xview $id")
         val expandedTemplate = if (replacementTemplate.isNotBlank()) replacementTemplate.withPlaceholders(player) else ""
         val playerName = player.name
@@ -723,14 +726,15 @@ class Interactives(private val plugin: XaliChat) : Listener {
 
         /**
          * Renders an admin-configured `replacement` template (after any PlaceholderAPI expansion) into a [Component],
-         * substituting `{player}` and `{placeholder}` via [SafeFiller] so player names or literals cannot inject tags.
+         * expanding Nexo `<glyph:...>` / `<shift:...>` tags on the admin template before substituting `{player}` and
+         * `{placeholder}` via [SafeFiller] so player names or literals cannot inject tags.
          */
         internal fun renderReplacement(template: String, playerName: String, matchedPlaceholder: String): Component =
-            FILLER.fill(template, "player" to playerName, "placeholder" to matchedPlaceholder).toComponent()
+            FILLER.fill(NexoHook.expandTags(template), "player" to playerName, "placeholder" to matchedPlaceholder).toComponent()
 
-        /** Plain-text rendering of [renderReplacement], used for Discord stand-ins. */
+        /** Plain-text rendering of [renderReplacement], used for Discord stand-ins (with PUA glyphs stripped). */
         internal fun plainReplacement(template: String, playerName: String, matchedPlaceholder: String): String =
-            PLAIN.serialize(renderReplacement(template, playerName, matchedPlaceholder))
+            NexoHook.sanitizeDiscordText(PLAIN.serialize(renderReplacement(template, playerName, matchedPlaceholder)))
 
         /**
          * Builds the clickable/hoverable snapshot component using [expandedTemplate] when non-blank, or falling back

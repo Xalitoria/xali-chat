@@ -49,6 +49,7 @@ paper {
         register("XaliStaff") { load = RelativeLoad.BEFORE; required = false }
         register("VaultUnlocked") { required = false }
         register("DiscordSRV-Ascension") { required = false }
+        register("Nexo") { load = RelativeLoad.BEFORE; required = false }
         // Not ordered: Plan soft-depends on Essentials, which this plugin loads before, so BEFORE or AFTER would be a
         // loop. Declared only so its classes can be seen; it is hooked when it enables (see XaliChat.hookPlan).
         register("Plan") { required = false }

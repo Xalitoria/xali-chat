@@ -23,6 +23,7 @@ import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.data.db.IgnoreCache
 import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.tables.Setting
+import mc.xalitoria.chat.paper.external.NexoHook
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.BookSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InteractiveCapture
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
@@ -139,7 +140,7 @@ class DiscordSRVAddon(
                 val file = "inventory.png"
                 attachments[file] = images.renderPlayerInventoryGui(inv)
                 val embed = DiscordMessageEmbed.builder()
-                    .setAuthor(inv.title, null, null)
+                    .setAuthor(NexoHook.sanitizeDiscordText(inv.title).ifBlank { "${inv.playerName}'s Inventory" }, null, null)
                     .setColor(INVENTORY_COLOR)
                     .setImageUrl("attachment://$file")
                     .apply {
@@ -152,7 +153,8 @@ class DiscordSRVAddon(
             capture.ender?.let { ender ->
                 val file = "ender.png"
                 attachments[file] = images.renderContainerGui(ender)
-                val title = assets.font().plainText(ender.title)
+                val title = NexoHook.sanitizeDiscordText(assets.font().plainText(ender.title))
+                    .ifBlank { "${capture.playerName}'s Ender Chest" }
                 val embed = DiscordMessageEmbed.builder()
                     .setAuthor(title, null, null)
                     .setColor(ENDER_COLOR)
@@ -263,7 +265,8 @@ class DiscordSRVAddon(
         rows: MutableList<Array<ActionRowComponent<*>>>,
     ) {
         val font = assets.font()
-        val itemName = font.plainText(item.displayName).ifBlank { item.materialKey.substringAfter(':') }
+        val itemName = NexoHook.sanitizeDiscordText(font.plainText(item.displayName))
+            .ifBlank { item.nexoItemId ?: item.materialKey.substringAfter(':') }
         val title = if (item.amount > 1) "$itemName x${item.amount}" else itemName
         val color = DiscordColor(item.accentColor.red, item.accentColor.green, item.accentColor.blue)
 
@@ -279,7 +282,7 @@ class DiscordSRVAddon(
         val showTooltip = !item.hideTooltip && (item.tooltipLines.size > 1 || item.container != null)
         if (showTooltip) {
             val tipFile = "${prefix}_tooltip.png"
-            attachments[tipFile] = images.renderTooltip(item.tooltipLines, item.container)
+            attachments[tipFile] = images.renderTooltip(item.tooltipLines, item.container, tooltipStyle = item.tooltipStyle)
             embedBuilder.setImageUrl("attachment://$tipFile")
         }
         embeds.add(embedBuilder.build())
@@ -310,7 +313,8 @@ class DiscordSRVAddon(
         slotSessions[key] = SlotSession(owner, slots, System.currentTimeMillis() + SESSION_TTL_MS)
 
         val options = slots.entries.map { [slot, item] ->
-            val name = font.plainText(item.displayName).ifBlank { item.materialKey.substringAfter(':') }
+            val name = NexoHook.sanitizeDiscordText(font.plainText(item.displayName))
+                .ifBlank { item.nexoItemId ?: item.materialKey.substringAfter(':') }
             val qty = if (item.amount > 1) " x${item.amount}" else ""
             val label = "${slot + 1} - $name$qty".take(100)
             DiscordOptionSelectMenu.Option(

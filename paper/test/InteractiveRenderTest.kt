@@ -1,5 +1,7 @@
+import mc.xalitoria.chat.paper.external.NexoHook
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.BookSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ContainerSnapshot
+import mc.xalitoria.chat.paper.modal.ic.ItemDetails.CustomModelDataSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InventorySnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
 import mc.xalitoria.chat.paper.modal.ic.MinecraftAssets
@@ -7,7 +9,9 @@ import mc.xalitoria.chat.paper.modal.ic.MinecraftFont
 import mc.xalitoria.chat.paper.modal.ic.MinecraftImages
 import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.NamedTextColor
+import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextDecoration
 import java.awt.Color
 import java.awt.image.BufferedImage
@@ -306,6 +310,276 @@ class InteractiveRenderTest {
             MinecraftFont.awtFontsAvailable = prevAvailable
             Files.deleteIfExists(vanilla)
             Files.deleteIfExists(overlay)
+        }
+    }
+
+    @Test
+    fun rendersNexo3dElementsCompositeSelectConditionTintsAndOverlays() {
+        val prevAvailable = MinecraftFont.awtFontsAvailable
+        try {
+            MinecraftFont.awtFontsAvailable = false
+            fun pngBytes(img: BufferedImage): ByteArray {
+                val out = ByteArrayOutputStream()
+                ImageIO.write(img, "png", out)
+                return out.toByteArray()
+            }
+
+            // Simulate a live in-memory Nexo ResourcePack with pack.mcmeta version overlays, 3D Blockbench elements,
+            // display_context/custom_model_data select + condition + composite + tints, legacy overrides, and custom tooltip_style.
+            val entries = linkedMapOf(
+                "pack.mcmeta" to """
+                    {
+                      "pack": { "pack_format": 34, "description": "Nexo Test" },
+                      "overlays": {
+                        "entries": [
+                          { "directory": "overlay_1_21_4", "min_format": 46, "max_format": 99 }
+                        ]
+                      }
+                    }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+                // Overlay 1.21.4+ item definition using select(display_context), select(custom_model_data strings), condition(flags), composite & tints
+                "overlay_1_21_4/assets/nexo/items/ruby_blade.json" to """
+                    {
+                      "model": {
+                        "type": "minecraft:select",
+                        "property": "minecraft:display_context",
+                        "cases": [
+                          {
+                            "when": ["gui"],
+                            "model": {
+                              "type": "minecraft:condition",
+                              "property": "minecraft:custom_model_data",
+                              "index": 0,
+                              "on_true": {
+                                "type": "minecraft:composite",
+                                "models": [
+                                  {
+                                    "type": "minecraft:model",
+                                    "model": "nexo:item/blade_3d",
+                                    "tints": [ { "type": "minecraft:custom_model_data", "index": 0, "default": 16777215 } ]
+                                  },
+                                  {
+                                    "type": "minecraft:model",
+                                    "model": "nexo:item/gem_overlay",
+                                    "tints": [ { "type": "minecraft:constant", "value": [0.2, 0.8, 1.0] } ]
+                                  }
+                                ]
+                              },
+                              "on_false": { "type": "minecraft:model", "model": "nexo:item/blade_2d" }
+                            }
+                          }
+                        ],
+                        "fallback": { "type": "minecraft:model", "model": "nexo:item/blade_handheld" }
+                      }
+                    }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+                "overlay_1_21_4/assets/nexo/items/variant_staff.json" to """
+                    {
+                      "model": {
+                        "type": "minecraft:select",
+                        "property": "minecraft:custom_model_data",
+                        "index": 0,
+                        "cases": [
+                          { "when": "fire", "model": { "type": "minecraft:model", "model": "nexo:item/blade_3d" } }
+                        ],
+                        "fallback": { "type": "minecraft:model", "model": "nexo:item/blade_2d" }
+                      }
+                    }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+                // Blockbench-style 3D elements model with rotated cuboid and display.gui
+                "assets/nexo/models/item/blade_3d.json" to """
+                    {
+                      "textures": { "0": { "sprite": "nexo:item/blade_tex" } },
+                      "display": {
+                        "gui": { "rotation": [30, 225, 0], "translation": [0, 0, 0], "scale": [0.625, 0.625, 0.625] }
+                      },
+                      "elements": [
+                        {
+                          "from": [2, 2, 2],
+                          "to": [14, 14, 14],
+                          "rotation": { "angle": 22.5, "axis": "y", "origin": [8, 8, 8], "rescale": true },
+                          "faces": {
+                            "up":    { "uv": [0, 0, 16, 16], "texture": "#0", "tintindex": 0 },
+                            "north": { "uv": [0, 0, 16, 16], "texture": "#0", "tintindex": 0 },
+                            "east":  { "uv": [0, 0, 16, 16], "texture": "#0", "tintindex": 0 },
+                            "south": { "uv": [0, 0, 16, 16], "texture": "#0", "tintindex": 0 },
+                            "west":  { "uv": [0, 0, 16, 16], "texture": "#0", "tintindex": 0 }
+                          }
+                        }
+                      ]
+                    }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+                "assets/nexo/models/item/gem_overlay.json" to """
+                    { "parent": "minecraft:builtin/generated", "textures": { "layer0": "nexo:item/gem_tex" } }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+                "assets/nexo/models/item/blade_2d.json" to """
+                    { "parent": "minecraft:builtin/generated", "textures": { "layer0": "nexo:item/blade_tex" } }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+                // Legacy overrides inside models/item/paper.json
+                "assets/minecraft/models/item/paper.json" to """
+                    {
+                      "parent": "minecraft:builtin/generated",
+                      "textures": { "layer0": "nexo:item/gem_tex" },
+                      "overrides": [
+                        { "predicate": { "custom_model_data": 42 }, "model": "nexo:item/blade_3d" }
+                      ]
+                    }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+                "assets/nexo/textures/item/blade_tex.png" to pngBytes(solidGridImage(16, 16, Color.WHITE)),
+                "assets/nexo/textures/item/gem_tex.png" to pngBytes(solidGridImage(16, 16, Color.WHITE)),
+                // Custom tooltip_style sprites + nine_slice mcmeta
+                "assets/nexo/textures/gui/sprites/tooltip/gold_background.png" to pngBytes(solidGridImage(16, 16, Color(40, 28, 8, 235))),
+                "assets/nexo/textures/gui/sprites/tooltip/gold_frame.png" to pngBytes(solidGridImage(16, 16, Color(220, 175, 45, 255))),
+                "assets/nexo/textures/gui/sprites/tooltip/gold_frame.png.mcmeta" to """
+                    { "gui": { "scaling": { "type": "nine_slice", "width": 16, "height": 16, "border": 3 } } }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+            )
+
+            MinecraftAssets().use { assets ->
+                assets.loadSources(memoryOverlays = ["Nexo (live)" to entries], archivePaths = [], minecraftVersion = "26.3")
+                assertTrue(assets.ready)
+
+                // Verify select(display_context=gui) -> condition(flags[0]=true) -> composite([blade_3d, gem_overlay]) with tints
+                val compositeItem = ItemSnapshot(
+                    materialKey = "minecraft:diamond_sword",
+                    itemModelKey = "nexo:ruby_blade",
+                    customModelData = null,
+                    amount = 1,
+                    displayName = Component.text("Ruby Blade", NamedTextColor.RED),
+                    tooltipLines = [Component.text("Ruby Blade", NamedTextColor.RED), Component.text("Custom 3D Nexo item", NamedTextColor.GRAY)],
+                    hideTooltip = false,
+                    accentColor = Color.RED,
+                    tintColor = null,
+                    enchanted = false,
+                    damage = 0,
+                    maxDamage = 0,
+                    customModelDataFull = CustomModelDataSnapshot(flags = [true], colors = [Color(0xE0, 0x20, 0x30)]),
+                    tooltipStyle = "nexo:gold",
+                    nexoItemId = "ruby_blade",
+                )
+                val selected = assets.resolveItemModels(compositeItem)
+                assertEquals(2, selected.size)
+                assertEquals("nexo:item/blade_3d", selected[0].modelKey)
+                assertEquals(Color(0xE0, 0x20, 0x30), selected[0].tints[0])
+                assertEquals("nexo:item/gem_overlay", selected[1].modelKey)
+
+                // Verify select(custom_model_data strings)
+                val staffItem = compositeItem.copy(
+                    itemModelKey = "nexo:variant_staff",
+                    customModelDataFull = CustomModelDataSnapshot(strings = ["fire"]),
+                )
+                assertEquals(["nexo:item/blade_3d"], assets.resolveItemModels(staffItem).map { it.modelKey })
+
+                // Verify legacy overrides inside models/item/paper.json
+                val legacyItem = compositeItem.copy(
+                    materialKey = "minecraft:paper",
+                    itemModelKey = "minecraft:paper",
+                    customModelData = 42.0,
+                    customModelDataFull = CustomModelDataSnapshot(floats = [42.0]),
+                )
+                assertEquals(["nexo:item/blade_3d"], assets.resolveItemModels(legacyItem).map { it.modelKey })
+
+                // Render 3D Blockbench elements + composite icon and custom tooltip_style tooltip
+                val images = MinecraftImages(assets)
+                val iconImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(compositeItem, size = 48)))
+                assertEquals(48, iconImg.width)
+                assertEquals(48, iconImg.height)
+                assertTrue(hasVisiblePixels(iconImg), "3D Blockbench composite Nexo item should render visible pixels")
+
+                val tipImg = ImageIO.read(
+                    ByteArrayInputStream(images.renderTooltip(compositeItem.tooltipLines, tooltipStyle = compositeItem.tooltipStyle))
+                )
+                assertTrue(tipImg.width > 80 && tipImg.height > 40)
+                // Custom gold frame pixel at corner (0, 0) should reflect the custom tooltip_style sprite
+                val corner = Color(tipImg.getRGB(0, 0), true)
+                assertTrue(corner.red > 150 && corner.green > 100, "Custom tooltip_style frame should render on tooltip")
+            }
+        } finally {
+            MinecraftFont.awtFontsAvailable = prevAvailable
+        }
+    }
+
+    @Test
+    fun rendersNexoGlyphsShadowColorNegativeShiftsTallBadgesAndSanitizesDiscord() {
+        val prevAvailable = MinecraftFont.awtFontsAvailable
+        try {
+            MinecraftFont.awtFontsAvailable = false
+            fun pngBytes(img: BufferedImage): ByteArray {
+                val out = ByteArrayOutputStream()
+                ImageIO.write(img, "png", out)
+                return out.toByteArray()
+            }
+
+            val entries = linkedMapOf(
+                "assets/minecraft/font/default.json" to """
+                    {
+                      "providers": [
+                        { "type": "space", "advances": { " ": 4, "\uf801": -6 } },
+                        { "type": "bitmap", "file": "nexo:font/badge.png", "height": 16, "ascent": 12, "chars": [ "\ue010" ] },
+                        { "type": "bitmap", "file": "nexo:font/icon.png", "height": 8, "ascent": 7, "chars": [ "\ue011" ] }
+                      ]
+                    }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+                "assets/nexo/textures/font/badge.png" to pngBytes(solidGridImage(16, 16, Color(0x44, 0xCC, 0xFF))),
+                "assets/nexo/textures/font/icon.png" to pngBytes(solidGridImage(8, 8, Color(0x22, 0xEE, 0x44))),
+            )
+
+            MinecraftAssets().use { assets ->
+                assets.loadSources(memoryOverlays = ["Nexo (live)" to entries], archivePaths = [])
+                val font = assets.font()
+
+                // ShadowColor.none() must suppress the drop shadow on colored Nexo glyphs
+                val noShadowImg = BufferedImage(24, 24, BufferedImage.TYPE_INT_ARGB)
+                val g = noShadowImg.createGraphics()
+                val glyphComp = Component.text("\uE011", NamedTextColor.WHITE).shadowColor(ShadowColor.none())
+                font.draw(g, glyphComp, 4, 4, scale = 1, shadow = true)
+                g.dispose()
+                // Shadow would land at (4+8, 4+8) = (12, 12); with ShadowColor.none() that pixel must stay transparent
+                assertEquals(0, (noShadowImg.getRGB(12, 12) ushr 24) and 0xFF, "ShadowColor.none() must not draw drop shadow")
+                // Meanwhile the glyph interior at (6, 6) must retain its original green tint
+                val interior = Color(noShadowImg.getRGB(6, 6), true)
+                assertEquals(0x22, interior.red)
+                assertEquals(0xEE, interior.green)
+                assertEquals(0x44, interior.blue)
+
+                // Negative shift after a glyph must preserve the full visual width (maxExtent)
+                val shifted = Component.text("\uE011\uF801")
+                assertEquals(9, font.measure(shifted, scale = 1), "Negative trailing shift must not shrink visual width below drawn glyph")
+
+                // Tall Nexo glyph (height=16, ascent=12) expands vertical bounds and tooltip height
+                val [topOver, bottomExt] = font.measureVerticalBounds(font.flatten(Component.text("\uE010")), scale = 2)
+                assertEquals(10, topOver)
+                assertEquals(22, bottomExt)
+
+                val images = MinecraftImages(assets)
+                val normalTip = ImageIO.read(ByteArrayInputStream(images.renderTooltip([Component.text("Plain")])))
+                val tallTip = ImageIO.read(ByteArrayInputStream(images.renderTooltip([Component.text("\uE010 Badge")])))
+                assertTrue(tallTip.height > normalTip.height, "Tooltip with tall Nexo glyph should expand vertically to avoid clipping")
+            }
+
+            // Discord plain-text sanitizer strips PUA glyph/shift chars cleanly
+            assertEquals("Ruby Sword", NexoHook.sanitizeDiscordText("\uE010 \uF801 Ruby Sword \uE011"))
+            assertEquals("", NexoHook.sanitizeDiscordText("\uE010\uF801"))
+
+            // Decorated glyph round-trip preserves Nexo's custom font & ShadowColor.none() across plain-text chat formatting
+            val nexoFont = Key.key("nexo", "emojis")
+            val incoming = Component.text("hi ")
+                .append(Component.text("\uE011", NamedTextColor.WHITE).font(nexoFont).shadowColor(ShadowColor.none()))
+                .append(Component.text(" there"))
+            val collected = NexoHook.collectDecoratedGlyphs(incoming)
+            assertEquals(1, collected.size)
+            val restored = NexoHook.restoreDecoratedGlyphs(Component.text("Jayde: hi \uE011 there"), collected)
+            val glyphNodes = mutableListOf<TextComponent>()
+            fun walk(c: Component) {
+                if (c is TextComponent && c.content() == "\uE011") glyphNodes.add(c)
+                c.children().forEach(::walk)
+            }
+            walk(restored)
+            assertEquals(1, glyphNodes.size)
+            assertEquals(nexoFont, glyphNodes[0].style().font())
+            assertEquals(ShadowColor.none(), glyphNodes[0].style().shadowColor())
+        } finally {
+            MinecraftFont.awtFontsAvailable = prevAvailable
         }
     }
 

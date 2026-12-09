@@ -14,6 +14,7 @@ import mc.xalitoria.chat.paper.data.NicknameStore
 import mc.xalitoria.chat.paper.data.config.*
 import mc.xalitoria.chat.paper.data.db.DatabaseManager
 import mc.xalitoria.chat.paper.data.log.LogService
+import mc.xalitoria.chat.paper.external.NexoHook
 import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.external.plan.PlanHook
@@ -135,6 +136,7 @@ class XaliChat : JavaPlugin() {
             logWarn = { logger.warning(it) },
         )
         pm.registerEvents(interactive, this)
+        hookNexo()
         hookDiscordSrv()
         pm.registerEvents(ChatEvent(INSTANCE), INSTANCE)
         pm.registerEvents(PlayerCacheListener(INSTANCE), INSTANCE)
@@ -162,6 +164,7 @@ class XaliChat : JavaPlugin() {
         server.servicesManager.unregisterAll(this)
         if (::announcements.isInitialized) announcements.close()
         StaffHook.clear()
+        NexoHook.clear()
         NicknameStore.reset()
         if (server.pluginManager.getPlugin("Plan") != null) try { PlanHook.unhook() } catch (e: NoClassDefFoundError) { }
         DatabaseManager.close()
@@ -216,16 +219,37 @@ class XaliChat : JavaPlugin() {
         )
     }
 
+    /** Hooks Nexo whenever it enables so glyphs expand and interactive assets stay synced across Nexo pack rebuilds. */
+    private fun hookNexo() {
+        fun tryHook(): Boolean {
+            val hooked = NexoHook.hook(this) {
+                if (discordSrv != null) loadInteractiveAssets()
+            }
+            if (hooked && discordSrv != null) loadInteractiveAssets()
+            return hooked
+        }
+        val existing = server.pluginManager.getPlugin("Nexo")
+        if (existing != null && existing.isEnabled && tryHook()) return
+        server.pluginManager.registerEvent(
+            PluginEnableEvent::class.java, object : Listener {}, EventPriority.MONITOR,
+            { _, event -> if ((event as PluginEnableEvent).plugin.name == "Nexo") tryHook() },
+            this,
+        )
+    }
+
     /** Loads vanilla client assets and any configured/auto-detected resource pack overlay off the server thread. */
     private fun loadInteractiveAssets() {
         if (!::assets.isInitialized) return
         val discord = config.data.discord
         if (!config.data.interactiveChat.anyVisualEnabled || !discord.interactiveEmbeds) return
-        val overlay = resolveResourcePack(discord.resourcePack)
+        val configuredPack = discord.resourcePack
+        val overlay = resolveResourcePack(configuredPack)
+        val useLiveNexo = configuredPack.isBlank() && NexoHook.enabled
         val mcVersion = server.minecraftVersion
         val download = discord.downloadAssets
         scope.launch(Dispatchers.IO) {
-            assets.loadFromCacheOrDownload(mcVersion, download, overlay)
+            val liveNexo = if (useLiveNexo) NexoHook.captureResourcePack()?.let { "Nexo (live)" to it } else null
+            assets.loadFromCacheOrDownload(mcVersion, download, overlay, liveNexo)
         }
     }
 

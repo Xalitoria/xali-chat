@@ -297,11 +297,13 @@ With DiscordSRV-Ascension installed, outgoing messages strip formatting tags and
 stand-ins. When `discord.interactive-embeds` is on (the default), XaliChat also attaches rendered Minecraft PNG
 embeds directly to the Discord message:
 
-- **`[item]`** renders the item's icon (2D texture or isometric 3D block cube, with dye/potion tinting and enchantment
-  glint) and a Minecraft-styled tooltip PNG (enchantments, armor trims, potion effects, lore, durability, and a nested
-  container grid for shulker boxes and bundles). Written and writable books also get a **Read Book** button that opens
-  an ephemeral rendered page viewer with **Previous** / **Next** pagination. Shulker boxes and bundles get a slot-picker
-  dropdown to inspect individual items ephemerally.
+- **`[item]`** renders the item's icon (2D layered textures, 3D Blockbench/vanilla `elements` models with `display.gui`
+  lighting and Z-buffering, `composite` models, `select`/`condition`/`range_dispatch` definitions, legacy `overrides`,
+  dye/potion/firework/custom-model-data tinting, and enchantment glint) and a Minecraft-styled tooltip PNG (with custom
+  `tooltip_style` frames/backgrounds, enchantments, armor trims, potion effects, lore, durability, Nexo bitmap glyphs,
+  and a nested container grid for shulker boxes and bundles). Written and writable books also get a **Read Book** button
+  that opens an ephemeral rendered page viewer with **Previous** / **Next** pagination. Shulker boxes and bundles get a
+  slot-picker dropdown to inspect individual items ephemerally.
 - **`[inv]`** renders the player's inventory GUI (armor, offhand, XP level, 3×9 storage, and hotbar) with a slot-picker
   dropdown for ephemeral item tooltips.
 - **`[ender]`** renders the player's ender chest GUI with a slot-picker dropdown.
@@ -309,9 +311,14 @@ embeds directly to the Discord message:
 Vanilla textures, models, bitmap/space font providers (`ascii.png`, `nonlatin_european.png`, `accented.png`) and English
 translations are downloaded once from Mojang's version manifest and cached in
 `plugins/XaliChat/assets/<version>-client.jar` when `discord.download-assets` is on. An optional server resource pack
-zip (`discord.resource-pack`, or auto-detected from Nexo, Oraxen or ItemsAdder when empty) is layered on top so custom
-items, models and bitmap fonts render too. A built-in pure-bitmap pixel fallback handles ASCII, common symbols and
-missing glyphs on headless Linux servers without `fontconfig` or system fonts.
+zip (`discord.resource-pack`, or auto-detected from Nexo, Oraxen or ItemsAdder when empty) is layered on top with full
+`pack.mcmeta` version overlay support. When Nexo is installed and `discord.resource-pack` is empty, XaliChat reads
+Nexo's live in-memory `ResourcePack` directly (working even with Nexo's ZIP obfuscation enabled), reloads assets
+automatically on `NexoPackFinishedEvent` / `NexoItemsLoadedEvent`, expands `<glyph:...>` and `<shift:...>` tags in
+`chat-format` and interactive replacement templates, preserves Nexo-decorated chat glyphs and `ShadowColor` styling, and
+strips private-use glyph/shift characters from plain-text Discord embed titles and dropdowns while rendering them in PNG
+tooltips. A built-in pure-bitmap pixel fallback handles ASCII, common symbols and missing glyphs on headless Linux
+servers without `fontconfig` or system fonts.
 
 For incoming Discord messages, colors are limited by `xalichat.format.discord` of the linked player; unlinked users get
 none.
@@ -1113,7 +1120,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/common` `SpyPriorities` | Spy priority: what the nodes give for each spy (the highest, bad numbers ignored, the wildcards and operators above any number, one spy's nodes not counting for the other) and who may read whom. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): click values stay as written, backend auto-detection prefers PacketEvents over ProtocolLib, and PacketEvents item/entity-metadata re-coloring. |
-| `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders, merged vanilla + overlay `bitmap`/`space`/`reference` font providers), headless rendering without `fontconfig` or downloaded assets, and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
+| `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, 3D Blockbench/vanilla `elements` rasterization, `select`/`condition`/`range_dispatch`/`composite`/tints, legacy `overrides`, `pack.mcmeta` overlays, custom `tooltip_style`, `en_us.json` placeholders, merged vanilla + overlay `bitmap`/`space`/`reference` font providers), Nexo `ShadowColor`/negative-shift/tall-glyph rendering and Discord plain-text sanitization, headless rendering without `fontconfig` or downloaded assets, and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
 | `chat/paper` `Announce` | Whether an announcement starts (unknown, disabled, server filter, nobody online) and default language messages for empty servers. |
 | `chat/paper` `Injection` | Text from a player without the permissions never becomes a tag that clicks, hovers or inserts, in chat, private messages or broadcasts, with random mixes of the pieces. |

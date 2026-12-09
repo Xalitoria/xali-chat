@@ -1,7 +1,12 @@
 import mc.xalitoria.gradle.sibling
+import mc.xalitoria.gradle.repo.mavenNexo
 plugins {
     kotlin("plugin.serialization")
     alias(libs.plugins.shadow)
+}
+
+repositories {
+    mavenNexo()
 }
 
 dependencies {
@@ -21,6 +26,7 @@ dependencies {
         exclude(group = "io.papermc.paper", module = "paper-api")
     }
     compileOnly(libs.discordsrv)
+    compileOnly(libs.nexo)
     compileOnly(libs.placeholderapi)
     compileOnly(libs.plan)
     compileOnly(libs.packetevents)

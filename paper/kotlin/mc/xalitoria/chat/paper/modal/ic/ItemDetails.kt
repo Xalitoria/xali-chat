@@ -2,6 +2,7 @@ package mc.xalitoria.chat.paper.modal.ic
 
 import io.papermc.paper.datacomponent.DataComponentTypes
 import mc.xalitoria.chat.paper.data.config.MainConfig
+import mc.xalitoria.chat.paper.external.NexoHook
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -13,6 +14,16 @@ import java.awt.Color
  * region thread so Discord rendering and interactive callbacks never touch live Bukkit state off-thread.
  */
 object ItemDetails {
+    /** Full 1.21.4+ `minecraft:custom_model_data` component arrays. */
+    data class CustomModelDataSnapshot(
+        val floats: List<Double> = [],
+        val flags: List<Boolean> = [],
+        val strings: List<String> = [],
+        val colors: List<Color> = [],
+    ) {
+        val isEmpty: Boolean get() = floats.isEmpty() && flags.isEmpty() && strings.isEmpty() && colors.isEmpty()
+    }
+
     /** Immutable display and metadata snapshot of one [org.bukkit.inventory.ItemStack]. */
     data class ItemSnapshot(
         val materialKey: String,
@@ -29,6 +40,16 @@ object ItemDetails {
         val maxDamage: Int,
         val container: ContainerSnapshot? = null,
         val book: BookSnapshot? = null,
+        val customModelDataFull: CustomModelDataSnapshot =
+            if (customModelData != null) CustomModelDataSnapshot(floats = [customModelData]) else CustomModelDataSnapshot(),
+        val dyedColor: Color? = tintColor,
+        val potionColor: Color? = null,
+        val fireworkColor: Color? = null,
+        val trimMaterial: String? = null,
+        val maxStackSize: Int = 64,
+        val tooltipStyle: String? = null,
+        val componentKeys: Set<String> = emptySet(),
+        val nexoItemId: String? = null,
     )
 
     /** Immutable snapshot of a nested container (shulker box or bundle) stored inside an item. */
@@ -90,7 +111,18 @@ object ItemDetails {
     fun captureItem(stack: ItemStack, includeNested: Boolean = true): ItemSnapshot {
         val materialKey = stack.type.key.asString()
         val itemModelKey = stack.getData(DataComponentTypes.ITEM_MODEL)?.asString() ?: materialKey
-        val cmd = stack.getData(DataComponentTypes.CUSTOM_MODEL_DATA)?.floats()?.firstOrNull()?.toDouble()
+        val rawCmd = stack.getData(DataComponentTypes.CUSTOM_MODEL_DATA)
+        val cmdFull = if (rawCmd != null) {
+            CustomModelDataSnapshot(
+                floats = rawCmd.floats().map { it.toDouble() },
+                flags = rawCmd.flags().toList(),
+                strings = rawCmd.strings().toList(),
+                colors = rawCmd.colors().map { Color(it.red, it.green, it.blue) },
+            )
+        } else {
+            CustomModelDataSnapshot()
+        }
+        val cmd = cmdFull.floats.firstOrNull()
         val rarity = stack.getData(DataComponentTypes.RARITY)
         val rarityColor = rarity?.color()?.let { Color(it.value()) } ?: Color.WHITE
 
@@ -107,6 +139,7 @@ object ItemDetails {
         val tooltipDisplay = stack.getData(DataComponentTypes.TOOLTIP_DISPLAY)
         val hideTooltip = tooltipDisplay?.hideTooltip() == true
         val hiddenComponents = tooltipDisplay?.hiddenComponents().orEmpty()
+        val tooltipStyle = stack.getData(DataComponentTypes.TOOLTIP_STYLE)?.asString()
 
         val lines = mutableListOf<Component>()
         lines.add(displayName)
@@ -123,6 +156,7 @@ object ItemDetails {
 
         // Armor trim.
         val trim = stack.getData(DataComponentTypes.TRIM)?.armorTrim()
+        val trimMaterial = trim?.material?.key?.key
         if (trim != null && DataComponentTypes.TRIM !in hiddenComponents) {
             lines.add(Component.translatable("item.minecraft.smithing_template.upgrade", NamedTextColor.GRAY))
             lines.add(Component.text(" ").append(trim.pattern.description()))
@@ -168,12 +202,18 @@ object ItemDetails {
             lines.add(Component.text("Durability: $remaining / $maxDamage", NamedTextColor.GRAY))
         }
 
-        // Dye or potion tint color for item icon rendering.
-        val tint = stack.getData(DataComponentTypes.DYED_COLOR)?.color()?.let { Color(it.red, it.green, it.blue) }
-            ?: potion?.computeEffectiveColor()?.let { Color(it.red, it.green, it.blue) }
+        // Dye, potion, and firework tint colors for item icon rendering.
+        val dyedColor = stack.getData(DataComponentTypes.DYED_COLOR)?.color()?.let { Color(it.red, it.green, it.blue) }
+        val potionColor = potion?.computeEffectiveColor()?.let { Color(it.red, it.green, it.blue) }
+        val fireworkColor = averageFireworkColor(stack)
+        val tint = dyedColor ?: potionColor ?: fireworkColor
 
         val enchanted = (stack.getData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE) == true) ||
             enchants.isNotEmpty() || storedEnchants.isNotEmpty()
+
+        val maxStackSize = stack.getData(DataComponentTypes.MAX_STACK_SIZE) ?: stack.maxStackSize.coerceAtLeast(1)
+        val componentKeys = runCatching { stack.dataTypes.mapTo(HashSet()) { it.key().asString() } }.getOrDefault(emptySet())
+        val nexoId = NexoHook.itemId(stack)
 
         // Container contents (shulker boxes, chests, bundles) — one level deep to avoid recursion loops.
         val container = if (includeNested) captureContainer(stack, displayName) else null
@@ -194,7 +234,27 @@ object ItemDetails {
             maxDamage = maxDamage,
             container = container,
             book = book,
+            customModelDataFull = cmdFull,
+            dyedColor = dyedColor,
+            potionColor = potionColor,
+            fireworkColor = fireworkColor,
+            trimMaterial = trimMaterial,
+            maxStackSize = maxStackSize,
+            tooltipStyle = tooltipStyle,
+            componentKeys = componentKeys,
+            nexoItemId = nexoId,
         )
+    }
+
+    private fun averageFireworkColor(stack: ItemStack): Color? {
+        val colors = stack.getData(DataComponentTypes.FIREWORK_EXPLOSION)?.colors
+            ?: stack.getData(DataComponentTypes.FIREWORKS)?.effects()?.firstOrNull()?.colors
+            ?: return null
+        if (colors.isEmpty()) return null
+        val r = colors.sumOf { it.red } / colors.size
+        val g = colors.sumOf { it.green } / colors.size
+        val b = colors.sumOf { it.blue } / colors.size
+        return Color(r, g, b)
     }
 
     private fun captureContainer(stack: ItemStack, title: Component): ContainerSnapshot? {

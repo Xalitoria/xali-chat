@@ -1,5 +1,9 @@
 package mc.xalitoria.chat.paper.modal.ic
 
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.BookSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ContainerSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InventorySnapshot
@@ -25,19 +29,35 @@ class MinecraftImages(private val assets: MinecraftAssets) {
 
     /**
      * Renders an authentic Minecraft tooltip PNG for [lines], optionally appending a rendered [container] grid
-     * underneath (for shulker boxes and bundles).
+     * underneath (for shulker boxes and bundles) and using a custom 1.21.4+ [tooltipStyle] if present in assets.
      */
-    fun renderTooltip(lines: List<Component>, container: ContainerSnapshot? = null, scale: Int = 2): ByteArray {
+    fun renderTooltip(
+        lines: List<Component>,
+        container: ContainerSnapshot? = null,
+        scale: Int = 2,
+        tooltipStyle: String? = null,
+    ): ByteArray {
         val font = assets.font()
         val effectiveLines = lines.ifEmpty { [Component.text("Item")] }
         val runs = effectiveLines.map { font.flatten(it) }
-        val lineH = font.lineHeight(scale)
+        val baseLineH = font.lineHeight(scale)
         val titleGap = if (runs.size > 1) 2 * scale else 0
         val textW = runs.maxOf { font.measureRuns(it, scale) }.coerceAtLeast(32 * scale)
-        val textH = runs.size * lineH + titleGap - 2 * scale
+
+        // Compute per-line y positions respecting tall Nexo bitmap glyphs (height > 8 or ascent > 7).
+        val lineYs = IntArray(runs.size)
+        val pad = 6 * scale
+        var cursorY = pad
+        runs.forEachIndexed { index, line ->
+            val [topOvershoot, bottomExtent] = font.measureVerticalBounds(line, scale)
+            if (topOvershoot > 0) cursorY += topOvershoot
+            lineYs[index] = cursorY
+            val step = maxOf(baseLineH, bottomExtent + 2 * scale)
+            cursorY += if (index == runs.lastIndex) maxOf(8 * scale, bottomExtent) else step + if (index == 0) titleGap else 0
+        }
+        val textH = cursorY - pad
 
         val containerImg = container?.let { renderContainerImage(it, scale) }
-        val pad = 6 * scale
         val gap = if (containerImg != null) 6 * scale else 0
         val innerW = maxOf(textW, containerImg?.width ?: 0)
         val innerH = textH + gap + (containerImg?.height ?: 0)
@@ -46,15 +66,14 @@ class MinecraftImages(private val assets: MinecraftAssets) {
 
         val img = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
-        drawTooltipFrame(g, width, height, scale)
+        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
+        drawTooltipFrame(g, width, height, scale, tooltipStyle)
 
-        var y = pad
         runs.forEachIndexed { index, line ->
-            font.drawRuns(g, line, pad, y, scale, shadow = true)
-            y += lineH + if (index == 0) titleGap else 0
+            font.drawRuns(g, line, pad, lineYs[index], scale, shadow = true)
         }
         if (containerImg != null) {
-            g.drawImage(containerImg, pad, y - 2 * scale + gap, null)
+            g.drawImage(containerImg, pad, pad + textH + gap, null)
         }
         g.dispose()
         return toPng(img)
@@ -223,21 +242,26 @@ class MinecraftImages(private val assets: MinecraftAssets) {
         val g = out.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
 
-        val resolved = assets.resolveItemModel(item.itemModelKey, item.customModelData)
-        val drawn = when (resolved) {
-            is ResolvedModel.Flat -> drawFlatLayers(g, resolved.layers, item.tintColor, size)
-            is ResolvedModel.Cube -> drawIsometricCube(g, resolved, size)
-            null -> {
-                // Direct texture fallback when item model JSON is absent
-                val [ns, path] = MinecraftAssets.splitKey(item.materialKey)
-                val tex = assets.image("assets/$ns/textures/item/$path.png")
-                    ?: assets.image("assets/$ns/textures/block/$path.png")
-                if (tex != null) {
-                    val frame = cropSquareFrame(tex)
-                    val tinted = if (item.tintColor != null) tintImage(frame, item.tintColor) else frame
-                    g.drawImage(tinted, 0, 0, size, size, null)
-                    true
-                } else false
+        val rendered3d = ItemModelRenderer.render(assets, item, size)
+        val drawn = if (rendered3d != null) {
+            g.drawImage(rendered3d, 0, 0, size, size, null)
+            true
+        } else {
+            when (val resolved = assets.resolveItemModel(item.itemModelKey, item.customModelData)) {
+                is ResolvedModel.Flat -> drawFlatLayers(g, resolved.layers, item.tintColor, size)
+                is ResolvedModel.Cube -> drawIsometricCube(g, resolved, size)
+                null -> {
+                    // Direct texture fallback when item model JSON is absent
+                    val [ns, path] = MinecraftAssets.splitKey(item.materialKey)
+                    val tex = assets.image("assets/$ns/textures/item/$path.png")
+                        ?: assets.image("assets/$ns/textures/block/$path.png")
+                    if (tex != null) {
+                        val frame = cropSquareFrame(tex)
+                        val tinted = if (item.tintColor != null) tintImage(frame, item.tintColor) else frame
+                        g.drawImage(tinted, 0, 0, size, size, null)
+                        true
+                    } else false
+                }
             }
         }
         if (!drawn) drawMissingIcon(g, item, size)
@@ -367,7 +391,19 @@ class MinecraftImages(private val assets: MinecraftAssets) {
         font.draw(g, comp, (size - tw) / 2, (size - 8 * scale) / 2, scale, shadow = true, defaultColor = Color.WHITE)
     }
 
-    private fun drawTooltipFrame(g: Graphics2D, w: Int, h: Int, s: Int) {
+    private fun drawTooltipFrame(g: Graphics2D, w: Int, h: Int, s: Int, tooltipStyle: String? = null) {
+        if (tooltipStyle != null) {
+            val [ns, path] = MinecraftAssets.splitKey(tooltipStyle)
+            val bgPath = "assets/$ns/textures/gui/sprites/tooltip/${path}_background.png"
+            val framePath = "assets/$ns/textures/gui/sprites/tooltip/${path}_frame.png"
+            val bg = assets.image(bgPath)
+            val frame = assets.image(framePath)
+            if (bg != null || frame != null) {
+                if (bg != null) drawGuiSprite(g, bg, "$bgPath.mcmeta", w, h, s)
+                if (frame != null) drawGuiSprite(g, frame, "$framePath.mcmeta", w, h, s)
+                return
+            }
+        }
         // Authentic Minecraft tooltip silhouette (1px clipped corners, dark purple interior, purple gradient border).
         g.color = TOOLTIP_BG
         g.fillRect(s, 0, w - 2 * s, h)
@@ -379,6 +415,54 @@ class MinecraftImages(private val assets: MinecraftAssets) {
         g.fillRect(s, h - 2 * s, w - 2 * s, s)
         g.fillRect(s, s, s, h - 2 * s)
         g.fillRect(w - 2 * s, s, s, h - 2 * s)
+    }
+
+    private fun drawGuiSprite(g: Graphics2D, sprite: BufferedImage, mcmetaPath: String, w: Int, h: Int, s: Int) {
+        val scaling = (assets.json(mcmetaPath)?.get("gui") as? JsonObject)?.get("scaling") as? JsonObject
+        val type = scaling?.get("type")?.jsonPrimitive?.content
+        if (type == "nine_slice") {
+            val borderElem = scaling["border"]
+            val left: Int
+            val top: Int
+            val right: Int
+            val bottom: Int
+            when (borderElem) {
+                is JsonPrimitive -> {
+                    val b = (borderElem.intOrNull ?: 0).coerceAtLeast(0)
+                    left = b; top = b; right = b; bottom = b
+                }
+                is JsonObject -> {
+                    left = (borderElem["left"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+                    top = (borderElem["top"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+                    right = (borderElem["right"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+                    bottom = (borderElem["bottom"]?.jsonPrimitive?.intOrNull ?: 0).coerceAtLeast(0)
+                }
+                else -> {
+                    left = 0; top = 0; right = 0; bottom = 0
+                }
+            }
+            val sw = sprite.width
+            val sh = sprite.height
+            if (left + right < sw && top + bottom < sh) {
+                val dl = (left * s).coerceAtMost(w / 2)
+                val dr = (right * s).coerceAtMost(w - dl)
+                val dt = (top * s).coerceAtMost(h / 2)
+                val db = (bottom * s).coerceAtMost(h - dt)
+                val xs = intArrayOf(0, left, sw - right, sw)
+                val ys = intArrayOf(0, top, sh - bottom, sh)
+                val dx = intArrayOf(0, dl, w - dr, w)
+                val dy = intArrayOf(0, dt, h - db, h)
+                for (row in 0 until 3) {
+                    if (dy[row + 1] <= dy[row] || ys[row + 1] <= ys[row]) continue
+                    for (col in 0 until 3) {
+                        if (dx[col + 1] <= dx[col] || xs[col + 1] <= xs[col]) continue
+                        g.drawImage(sprite, dx[col], dy[row], dx[col + 1], dy[row + 1], xs[col], ys[row], xs[col + 1], ys[row + 1], null)
+                    }
+                }
+                return
+            }
+        }
+        g.drawImage(sprite, 0, 0, w, h, null)
     }
 
     private fun drawPanelBackground(g: Graphics2D, w: Int, h: Int, s: Int) {

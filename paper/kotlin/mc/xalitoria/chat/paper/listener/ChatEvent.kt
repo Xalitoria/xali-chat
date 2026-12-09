@@ -12,6 +12,7 @@ import mc.xalitoria.chat.paper.data.db.IgnoreCache
 import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.data.log.ChatLogEntry
+import mc.xalitoria.chat.paper.external.NexoHook
 import mc.xalitoria.chat.paper.util.CharacterCheck
 import mc.xalitoria.chat.paper.util.checkCharacters
 import mc.xalitoria.chat.paper.util.linkified
@@ -31,18 +32,24 @@ class ChatEvent(private val plugin: XaliChat) : Listener {
     fun onAsyncChat(event: AsyncChatEvent) {
         val player = event.player
 
+        val decoratedGlyphs = NexoHook.collectDecoratedGlyphs(event.message())
         val current = PLAIN.serialize(event.message()).trim()
         plugin.logs.chat(ChatLogEntry(System.currentTimeMillis(), player.uniqueId, player.name, current))
 
         val rawText = limitCharacters(event, player, current) ?: return
 
-        // Placeholders expand on the template before the message goes in, so typed text is never resolved.
-        val template = plugin.config.data.chatFormat.withPlaceholders(player)
+        // Placeholders and Nexo tags expand on the template before the message goes in, so typed text is never resolved.
+        val template = NexoHook.expandTags(plugin.config.data.chatFormat.withPlaceholders(player))
         val tokens = plugin.interactive.expand(player, rawText)
         val links = player.mayLink()
         val typed = rawText.stripColors(player)
-        fun render(viewer: CommandSender?) = ChatFormat.fill(template.withRelationalPlaceholders(viewer, player), player.name, typed)
+        fun render(viewer: CommandSender?) = ChatFormat.fill(
+            NexoHook.expandTags(template.withRelationalPlaceholders(viewer, player)),
+            player.name,
+            typed,
+        )
             .toComponent()
+            .let { if (decoratedGlyphs.isEmpty()) it else NexoHook.restoreDecoratedGlyphs(it, decoratedGlyphs) }
             .let { if (links) it.linkified() else it }
             .let { if (tokens.isEmpty) it else with(plugin.interactive) { it.expandTokens(tokens) } }
 
