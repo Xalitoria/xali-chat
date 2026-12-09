@@ -131,34 +131,40 @@ class DiscordSRVAddon(
         val attachments = LinkedHashMap<String, ByteArray>()
         val rows = mutableListOf<Array<ActionRowComponent<*>>>()
 
-        capture.item?.let { item ->
-            addItemRender(capture.playerName, item, "item", embeds, attachments, rows)
-        }
-        capture.inventory?.let { inv ->
-            val file = "inventory.png"
-            attachments[file] = images.renderPlayerInventoryGui(inv)
-            val embed = DiscordMessageEmbed.builder()
-                .setAuthor(inv.title, null, null)
-                .setColor(INVENTORY_COLOR)
-                .setImageUrl("attachment://$file")
-                .apply {
-                    if (inv.xpLevel > 0) setFooter("Level ${inv.xpLevel}", null)
-                }
-                .build()
-            embeds.add(embed)
-            registerSlotSelects(inv.playerName, inv.allSlots(), "Inspect an inventory item...", rows)
-        }
-        capture.ender?.let { ender ->
-            val file = "ender.png"
-            attachments[file] = images.renderContainerGui(ender)
-            val title = assets.font().plainText(ender.title)
-            val embed = DiscordMessageEmbed.builder()
-                .setAuthor(title, null, null)
-                .setColor(ENDER_COLOR)
-                .setImageUrl("attachment://$file")
-                .build()
-            embeds.add(embed)
-            registerSlotSelects(capture.playerName, ender.slots, "Inspect an ender chest item...", rows)
+        try {
+            capture.item?.let { item ->
+                addItemRender(capture.playerName, item, "item", embeds, attachments, rows)
+            }
+            capture.inventory?.let { inv ->
+                val file = "inventory.png"
+                attachments[file] = images.renderPlayerInventoryGui(inv)
+                val embed = DiscordMessageEmbed.builder()
+                    .setAuthor(inv.title, null, null)
+                    .setColor(INVENTORY_COLOR)
+                    .setImageUrl("attachment://$file")
+                    .apply {
+                        if (inv.xpLevel > 0) setFooter("Level ${inv.xpLevel}", null)
+                    }
+                    .build()
+                embeds.add(embed)
+                registerSlotSelects(inv.playerName, inv.allSlots(), "Inspect an inventory item...", rows)
+            }
+            capture.ender?.let { ender ->
+                val file = "ender.png"
+                attachments[file] = images.renderContainerGui(ender)
+                val title = assets.font().plainText(ender.title)
+                val embed = DiscordMessageEmbed.builder()
+                    .setAuthor(title, null, null)
+                    .setColor(ENDER_COLOR)
+                    .setImageUrl("attachment://$file")
+                    .build()
+                embeds.add(embed)
+                registerSlotSelects(capture.playerName, ender.slots, "Inspect an ender chest item...", rows)
+            }
+        } catch (e: Exception) {
+            plugin.logger.warning("Failed to render interactive Discord embed for ${capture.playerName}: ${e.message}")
+            debug("Interactive Discord embed render error: {0}", e)
+            return
         }
 
         if (embeds.isEmpty()) return

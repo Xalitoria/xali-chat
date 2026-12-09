@@ -11,19 +11,51 @@ import java.awt.Font
 import java.awt.Graphics2D
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
+import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Renders Adventure [Component] lines in Minecraft's pixel font using `assets/minecraft/textures/font/ascii.png`,
- * with a crisp Java2D fallback for non-ASCII characters (and when vanilla assets have not loaded yet).
+ * Renders Adventure [Component] lines in Minecraft's pixel font using loaded `assets/<ns>/font/<name>.json` bitmap and
+ * space providers (such as `ascii.png`, `nonlatin_european.png`, `accented.png`, and resource-pack overlays), with a
+ * built-in pure-bitmap fallback for ASCII/common symbols and a guarded Java2D fallback for remaining Unicode code points
+ * that degrades cleanly to a missing-glyph box when system fonts or `fontconfig` are unavailable.
  */
 class MinecraftFont(
-    private val asciiSheet: BufferedImage?,
+    private val defaultGlyphs: Map<Int, Glyph> = emptyMap(),
     private val translator: (String, List<String>) -> String = { key, _ -> key },
+    private val fontLoader: (String) -> Map<Int, Glyph> = { emptyMap() },
+    private val allowAwtFallback: Boolean = true,
+    private val awtStringDrawer: (Graphics2D, String, Int, Int) -> Unit = { g, text, x, y -> g.drawString(text, x, y) },
 ) {
-    private val cellSize: Int = asciiSheet?.let { it.width / 16 } ?: 8
-    private val glyphWidths: IntArray = IntArray(256) { index -> measureAsciiGlyph(index) }
+    private val customFonts = ConcurrentHashMap<String, Map<Int, Glyph>>()
 
-    /** Contiguous span of characters sharing a single color and decoration style for bitmap rendering. */
+    constructor(
+        asciiSheet: BufferedImage?,
+        translator: (String, List<String>) -> String = { key, _ -> key },
+    ) : this(
+        defaultGlyphs = asciiSheet?.let(::asciiGlyphs).orEmpty(),
+        translator = translator,
+    )
+
+    /** One resolved glyph from a Minecraft font provider. */
+    sealed interface Glyph {
+        /** Non-drawing advance (from a `space` font provider). */
+        data class Space(val advance: Int) : Glyph
+
+        /** Single cell inside a `bitmap` font texture sheet. */
+        class Bitmap(
+            val sheet: BufferedImage,
+            val srcX: Int,
+            val srcY: Int,
+            val cellW: Int,
+            val cellH: Int,
+            val contentW: Int,
+            val height: Int,
+            val ascent: Int,
+            val advance: Int,
+        ) : Glyph
+    }
+
+    /** Contiguous span of characters sharing a single color, decoration style, and font key for bitmap rendering. */
     data class StyledRun(
         val text: String,
         val color: Color,
@@ -31,6 +63,7 @@ class MinecraftFont(
         val italic: Boolean,
         val underlined: Boolean,
         val strikethrough: Boolean,
+        val font: String = DEFAULT_FONT,
     )
 
     /** Flattens a [Component] tree into styled text runs, resolving [TranslatableComponent]s via [translator]. */
@@ -50,11 +83,15 @@ class MinecraftFont(
     fun measureRuns(runs: List<StyledRun>, scale: Int = 2): Int {
         var total = 0
         for (run in runs) {
-            for (ch in run.text) {
-                total += charAdvance(ch, run.bold) * scale
+            val text = run.text
+            var i = 0
+            while (i < text.length) {
+                val cp = text.codePointAt(i)
+                i += Character.charCount(cp)
+                total += glyphAdvance(resolveGlyph(run.font, cp), cp, run.bold) * scale
             }
         }
-        return total
+        return total.coerceAtLeast(0)
     }
 
     /** Line height in pixels at [scale] (8px glyph + 2px spacing = 10px at scale 1). */
@@ -83,15 +120,20 @@ class MinecraftFont(
         for (run in runs) {
             val shadowColor = Color(run.color.red / 4, run.color.green / 4, run.color.blue / 4, run.color.alpha)
             val runStart = cursorX
-            for (ch in run.text) {
-                val adv = charAdvance(ch, run.bold) * scale
-                if (ch != ' ') {
-                    if (shadow) drawChar(g, ch, cursorX + scale, y + scale, scale, shadowColor, run.bold, run.italic)
-                    drawChar(g, ch, cursorX, y, scale, run.color, run.bold, run.italic)
+            val text = run.text
+            var i = 0
+            while (i < text.length) {
+                val cp = text.codePointAt(i)
+                i += Character.charCount(cp)
+                val glyph = resolveGlyph(run.font, cp)
+                val adv = glyphAdvance(glyph, cp, run.bold) * scale
+                if (glyph !is Glyph.Space && !isZeroWidthCodePoint(cp) && !isWhitespaceCodePoint(cp)) {
+                    if (shadow) drawCodePoint(g, glyph, cp, cursorX + scale, y + scale, scale, shadowColor, run.bold, run.italic)
+                    drawCodePoint(g, glyph, cp, cursorX, y, scale, run.color, run.bold, run.italic)
                 }
                 cursorX += adv
             }
-            val span = cursorX - runStart
+            val span = (cursorX - runStart).coerceAtLeast(0)
             if (span > 0) {
                 if (run.underlined) {
                     if (shadow) {
@@ -111,7 +153,7 @@ class MinecraftFont(
                 }
             }
         }
-        return cursorX - x
+        return (cursorX - x).coerceAtLeast(0)
     }
 
     /** Wraps plain/styled text into lines fitting within [maxWidth] pixels at [scale]. */
@@ -148,6 +190,7 @@ class MinecraftFont(
         val italic = style.decoration(TextDecoration.ITALIC) == TextDecoration.State.TRUE
         val underlined = style.decoration(TextDecoration.UNDERLINED) == TextDecoration.State.TRUE
         val strikethrough = style.decoration(TextDecoration.STRIKETHROUGH) == TextDecoration.State.TRUE
+        val fontKey = style.font()?.asString() ?: DEFAULT_FONT
 
         val text = when (component) {
             is TextComponent -> component.content()
@@ -159,23 +202,33 @@ class MinecraftFont(
             else -> ""
         }
         if (text.isNotEmpty()) {
-            out.add(StyledRun(text, color, bold, italic, underlined, strikethrough))
+            out.add(StyledRun(text, color, bold, italic, underlined, strikethrough, fontKey))
         }
         for (child in component.children()) {
             collect(child, style, defaultColor, out)
         }
     }
 
-    private fun charAdvance(ch: Char, bold: Boolean): Int {
-        if (ch == ' ') return 4
-        val code = ch.code
-        val base = if (asciiSheet != null && code in 32..126) glyphWidths[code] + 1 else 6
+    private fun resolveGlyph(fontKey: String, cp: Int): Glyph? {
+        if (fontKey == DEFAULT_FONT) return defaultGlyphs[cp]
+        val table = customFonts.computeIfAbsent(fontKey, fontLoader)
+        return table[cp] ?: if (table.isEmpty()) defaultGlyphs[cp] else null
+    }
+
+    private fun glyphAdvance(glyph: Glyph?, cp: Int, bold: Boolean): Int {
+        if (glyph is Glyph.Space) return glyph.advance
+        if (glyph is Glyph.Bitmap) return if (bold) glyph.advance + 1 else glyph.advance
+        if (isZeroWidthCodePoint(cp)) return 0
+        if (isWhitespaceCodePoint(cp)) return 4
+        val fallback = PixelFallbackFont[cp]
+        val base = fallback?.advance ?: PixelFallbackFont.MISSING.advance
         return if (bold) base + 1 else base
     }
 
-    private fun drawChar(
+    private fun drawCodePoint(
         g: Graphics2D,
-        ch: Char,
+        glyph: Glyph?,
+        cp: Int,
         x: Int,
         y: Int,
         scale: Int,
@@ -183,72 +236,158 @@ class MinecraftFont(
         bold: Boolean,
         italic: Boolean,
     ) {
-        val sheet = asciiSheet
-        val code = ch.code
-        if (sheet != null && code in 32..126) {
-            drawBitmapGlyph(g, sheet, code, x, y, scale, color, italic)
-            if (bold) drawBitmapGlyph(g, sheet, code, x + scale, y, scale, color, italic)
+        if (glyph is Glyph.Bitmap) {
+            if (glyph.contentW > 0) {
+                drawBitmapGlyph(g, glyph, x, y, scale, color, italic)
+                if (bold) drawBitmapGlyph(g, glyph, x + scale, y, scale, color, italic)
+            }
             return
         }
-        // Fallback for non-ASCII characters (stars, symbols, accented Unicode) or before assets load.
-        val prevFont = g.font
-        val prevHint = g.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING)
-        val style = (if (bold) Font.BOLD else Font.PLAIN) or (if (italic) Font.ITALIC else Font.PLAIN)
-        g.font = Font(Font.MONOSPACED, style, 8 * scale)
-        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
-        g.color = color
-        g.drawString(ch.toString(), x, y + 7 * scale)
-        g.font = prevFont
-        if (prevHint != null) g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, prevHint)
+        val builtIn = PixelFallbackFont[cp]
+        if (builtIn != null) {
+            builtIn.draw(g, x, y, scale, color, bold, italic)
+            return
+        }
+        if (allowAwtFallback && awtFontsAvailable && tryDrawAwt(g, cp, x, y, scale, color, bold, italic)) {
+            return
+        }
+        PixelFallbackFont.MISSING.draw(g, x, y, scale, color, bold, italic)
+    }
+
+    private fun tryDrawAwt(
+        g: Graphics2D,
+        cp: Int,
+        x: Int,
+        y: Int,
+        scale: Int,
+        color: Color,
+        bold: Boolean,
+        italic: Boolean,
+    ): Boolean {
+        return try {
+            val prevFont = g.font
+            val prevHint = g.getRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING)
+            val style = (if (bold) Font.BOLD else Font.PLAIN) or (if (italic) Font.ITALIC else Font.PLAIN)
+            g.font = Font(Font.MONOSPACED, style, 8 * scale)
+            g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+            g.color = color
+            awtStringDrawer(g, String(Character.toChars(cp)), x, y + 7 * scale)
+            g.font = prevFont
+            if (prevHint != null) g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, prevHint)
+            true
+        } catch (e: VirtualMachineError) {
+            throw e
+        } catch (_: Throwable) {
+            // Headless Linux containers often lack fontconfig or system fonts (e.g. "Fontconfig head is null").
+            // Latch the failure so subsequent glyphs skip AWT and draw the pixel missing-glyph box directly.
+            awtFontsAvailable = false
+            false
+        }
     }
 
     private fun drawBitmapGlyph(
         g: Graphics2D,
-        sheet: BufferedImage,
-        code: Int,
+        glyph: Glyph.Bitmap,
         x: Int,
         y: Int,
         scale: Int,
         color: Color,
         italic: Boolean,
     ) {
-        val col = code % 16
-        val row = code / 16
-        val srcX = col * cellSize
-        val srcY = row * cellSize
-        val step = (cellSize / 8).coerceAtLeast(1)
-        g.color = color
-        for (py in 0 until 8) {
-            val skew = if (italic) ((7 - py) / 4) * scale else 0
-            for (px in 0 until 8) {
-                val argb = sheet.getRGB(srcX + px * step, srcY + py * step)
-                if ((argb ushr 24) > 127) {
-                    g.fillRect(x + px * scale + skew, y + py * scale, scale, scale)
+        val sheet = glyph.sheet
+        val drawY = y + (7 - glyph.ascent) * scale
+        if (glyph.cellH == glyph.height) {
+            for (py in 0 until glyph.cellH) {
+                val skew = if (italic) ((glyph.ascent - 1 - py) / 4) * scale else 0
+                for (px in 0 until glyph.contentW) {
+                    val argb = sheet.getRGB(glyph.srcX + px, glyph.srcY + py)
+                    val alpha = (argb ushr 24) and 0xFF
+                    if (alpha == 0) continue
+                    g.color = multiplyColor(argb, alpha, color)
+                    g.fillRect(x + px * scale + skew, drawY + py * scale, scale, scale)
                 }
+            }
+            return
+        }
+        val ratio = glyph.height.toDouble() / glyph.cellH.toDouble()
+        val outH = (glyph.height * scale).coerceAtLeast(1)
+        val outW = (glyph.contentW * ratio * scale + 0.5).toInt().coerceAtLeast(1)
+        for (oy in 0 until outH) {
+            val sy = (oy * glyph.cellH) / outH
+            val mcPy = oy / scale
+            val skew = if (italic) ((glyph.ascent - 1 - mcPy) / 4) * scale else 0
+            for (ox in 0 until outW) {
+                val sx = (ox * glyph.contentW) / outW
+                val argb = sheet.getRGB(glyph.srcX + sx, glyph.srcY + sy)
+                val alpha = (argb ushr 24) and 0xFF
+                if (alpha == 0) continue
+                g.color = multiplyColor(argb, alpha, color)
+                g.fillRect(x + ox + skew, drawY + oy, 1, 1)
             }
         }
     }
 
-    private fun measureAsciiGlyph(code: Int): Int {
-        val sheet = asciiSheet ?: return 5
-        if (code !in 32..126) return 5
-        if (code == 32) return 3
-        val col = code % 16
-        val row = code / 16
-        val srcX = col * cellSize
-        val srcY = row * cellSize
-        val step = (cellSize / 8).coerceAtLeast(1)
-        for (px in 7 downTo 0) {
-            for (py in 0 until 8) {
-                if ((sheet.getRGB(srcX + px * step, srcY + py * step) ushr 24) > 127) {
-                    return px + 1
-                }
-            }
-        }
-        return 3
+    private fun multiplyColor(argb: Int, alpha: Int, tint: Color): Color {
+        if (argb == -1) return tint
+        val r = (((argb ushr 16) and 0xFF) * tint.red) / 255
+        val gr = (((argb ushr 8) and 0xFF) * tint.green) / 255
+        val b = ((argb and 0xFF) * tint.blue) / 255
+        val a = (alpha * tint.alpha) / 255
+        return Color(r, gr, b, a)
     }
 
     companion object {
+        const val DEFAULT_FONT = "minecraft:default"
         val NAMED_COMMON = Color(NamedTextColor.WHITE.value())
+
+        @Volatile
+        internal var awtFontsAvailable: Boolean = true
+
+        /** Builds a glyph map from a standalone 16x16 `ascii.png` sheet when no font JSON is present. */
+        internal fun asciiGlyphs(sheet: BufferedImage): Map<Int, Glyph> {
+            val cellW = sheet.width / 16
+            val cellH = sheet.height / 16
+            if (cellW <= 0 || cellH <= 0) return emptyMap()
+            val scaleFactor = 8.0 / cellH.toDouble()
+            val out = HashMap<Int, Glyph>(128)
+            out[' '.code] = Glyph.Space(4)
+            for (code in 33..126) {
+                val col = code % 16
+                val row = code / 16
+                val srcX = col * cellW
+                val srcY = row * cellH
+                val contentW = measureContentWidth(sheet, srcX, srcY, cellW, cellH)
+                val advance = (0.5 + contentW * scaleFactor).toInt() + 1
+                out[code] = Glyph.Bitmap(sheet, srcX, srcY, cellW, cellH, contentW, height = 8, ascent = 7, advance = advance)
+            }
+            return out
+        }
+
+        internal fun measureContentWidth(sheet: BufferedImage, srcX: Int, srcY: Int, cellW: Int, cellH: Int): Int {
+            for (px in (cellW - 1) downTo 0) {
+                for (py in 0 until cellH) {
+                    if ((sheet.getRGB(srcX + px, srcY + py) ushr 24) > 0) return px + 1
+                }
+            }
+            return 0
+        }
+
+        private fun isZeroWidthCodePoint(cp: Int): Boolean =
+            cp < 0x20 ||
+                cp == 0x00AD ||
+                cp == 0x200B ||
+                cp == 0x200C ||
+                cp == 0x200D ||
+                cp == 0xFEFF ||
+                cp in 0xFE00..0xFE0F ||
+                Character.getType(cp) == Character.FORMAT.toInt()
+
+        private fun isWhitespaceCodePoint(cp: Int): Boolean =
+            cp == 0x20 ||
+                cp == 0x00A0 ||
+                cp in 0x2000..0x200A ||
+                cp == 0x202F ||
+                cp == 0x205F ||
+                cp == 0x3000
     }
 }

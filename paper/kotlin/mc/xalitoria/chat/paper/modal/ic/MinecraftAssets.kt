@@ -5,7 +5,9 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.doubleOrNull
+import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -105,9 +107,13 @@ class MinecraftAssets(
         }
     }
 
-    /** Returns the Minecraft bitmap font backed by `ascii.png`, or a Java2D fallback when assets are not loaded yet. */
+    /** Returns the Minecraft bitmap font backed by loaded font providers (and pixel fallbacks when assets are absent). */
     fun font(): MinecraftFont = fontCache ?: synchronized(lock) {
-        fontCache ?: MinecraftFont(image("assets/minecraft/textures/font/ascii.png"), ::translate).also { fontCache = it }
+        fontCache ?: MinecraftFont(
+            defaultGlyphs = loadFontGlyphs(MinecraftFont.DEFAULT_FONT),
+            translator = ::translate,
+            fontLoader = ::loadFontGlyphs,
+        ).also { fontCache = it }
     }
 
     /** Translates a Minecraft translation key (`item.minecraft.diamond_sword`) using `en_us.json`, applying `%s` arguments. */
@@ -155,11 +161,105 @@ class MinecraftAssets(
         return parsed
     }
 
+    /** Reads [entryPath] from every loaded archive in priority order (overlay packs before vanilla). */
+    fun allJsons(entryPath: String): List<JsonObject> = synchronized(lock) {
+        val result = mutableListOf<JsonObject>()
+        for (zip in zips) {
+            val entry = zip.getEntry(entryPath) ?: continue
+            runCatching {
+                val text = zip.getInputStream(entry).use { String(it.readBytes(), Charsets.UTF_8) }
+                JSON.parseToJsonElement(text).jsonObject
+            }.onSuccess { result.add(it) }
+        }
+        result
+    }
+
     /** Resolves a namespaced texture id (`minecraft:item/diamond_sword` or `item/diamond_sword`) to its PNG. */
     fun texture(id: String): BufferedImage? {
         val clean = id.removePrefix("#")
         val [ns, path] = splitKey(clean)
         return image("assets/$ns/textures/$path.png")
+    }
+
+    /** Resolves a font bitmap texture id (`minecraft:font/ascii.png` or `font/ascii.png`) to its PNG. */
+    fun fontImage(fileId: String): BufferedImage? {
+        val [ns, rawPath] = splitKey(fileId)
+        val path = if (rawPath.endsWith(".png")) rawPath else "$rawPath.png"
+        return image("assets/$ns/textures/$path")
+    }
+
+    /** Loads all `space` and `bitmap` glyphs for [fontKey], expanding `reference` providers across loaded archives. */
+    internal fun loadFontGlyphs(fontKey: String): Map<Int, MinecraftFont.Glyph> {
+        val normalized = normalizeKey(fontKey)
+        val glyphs = HashMap<Int, MinecraftFont.Glyph>()
+        collectFontProviders(normalized, HashSet(), glyphs)
+        if (glyphs.isEmpty() && normalized == MinecraftFont.DEFAULT_FONT) {
+            image("assets/minecraft/textures/font/ascii.png")?.let { glyphs.putAll(MinecraftFont.asciiGlyphs(it)) }
+        }
+        return glyphs
+    }
+
+    private fun collectFontProviders(
+        fontKey: String,
+        seen: MutableSet<String>,
+        out: MutableMap<Int, MinecraftFont.Glyph>,
+    ) {
+        if (!seen.add(fontKey)) return
+        val [ns, name] = splitKey(fontKey)
+        for (doc in allJsons("assets/$ns/font/$name.json")) {
+            val providers = doc["providers"] as? JsonArray ?: continue
+            for (elem in providers) {
+                val obj = elem as? JsonObject ?: continue
+                val filter = obj["filter"] as? JsonObject
+                if (filter != null) {
+                    if (filter["uniform"]?.jsonPrimitive?.booleanOrNull == true) continue
+                    if (filter["jp"]?.jsonPrimitive?.booleanOrNull == true) continue
+                }
+                when (obj["type"]?.jsonPrimitive?.content?.removePrefix("minecraft:")) {
+                    "reference" -> {
+                        val id = obj["id"]?.jsonPrimitive?.content ?: continue
+                        collectFontProviders(normalizeKey(id), seen, out)
+                    }
+                    "space" -> {
+                        val advances = obj["advances"] as? JsonObject ?: continue
+                        for ([key, value] in advances) {
+                            if (key.isEmpty()) continue
+                            val cp = key.codePointAt(0)
+                            val adv = (value as? JsonPrimitive)?.doubleOrNull?.toInt() ?: continue
+                            out.putIfAbsent(cp, MinecraftFont.Glyph.Space(adv))
+                        }
+                    }
+                    "bitmap" -> {
+                        val file = obj["file"]?.jsonPrimitive?.content ?: continue
+                        val sheet = fontImage(file) ?: continue
+                        val charsArr = obj["chars"] as? JsonArray ?: continue
+                        val rowCodePoints = charsArr.mapNotNull { (it as? JsonPrimitive)?.content?.codePoints()?.toArray() }
+                        if (rowCodePoints.isEmpty()) continue
+                        val cols = rowCodePoints.first().size
+                        if (cols <= 0) continue
+                        val cellW = sheet.width / cols
+                        val cellH = sheet.height / rowCodePoints.size
+                        if (cellW <= 0 || cellH <= 0) continue
+                        val height = obj["height"]?.jsonPrimitive?.intOrNull ?: 8
+                        if (height <= 0) continue
+                        val ascent = obj["ascent"]?.jsonPrimitive?.intOrNull ?: 7
+                        val scaleFactor = height.toDouble() / cellH.toDouble()
+                        rowCodePoints.forEachIndexed { rowIdx, cps ->
+                            val limit = minOf(cols, cps.size)
+                            for (colIdx in 0 until limit) {
+                                val cp = cps[colIdx]
+                                if (cp == 0 || cp in out) continue
+                                val srcX = colIdx * cellW
+                                val srcY = rowIdx * cellH
+                                val contentW = MinecraftFont.measureContentWidth(sheet, srcX, srcY, cellW, cellH)
+                                val advance = if (cp == ' '.code) 4 else (0.5 + contentW * scaleFactor).toInt() + 1
+                                out[cp] = MinecraftFont.Glyph.Bitmap(sheet, srcX, srcY, cellW, cellH, contentW, height, ascent, advance)
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /**
@@ -354,6 +454,11 @@ class MinecraftAssets(
         fun splitKey(key: String): Pair<String, String> {
             val colon = key.indexOf(':')
             return if (colon < 0) "minecraft" to key else key.substring(0, colon) to key.substring(colon + 1)
+        }
+
+        fun normalizeKey(key: String): String {
+            val [ns, path] = splitKey(key)
+            return "$ns:$path"
         }
 
         private fun fallbackTranslation(key: String): String =

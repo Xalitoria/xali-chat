@@ -3,7 +3,9 @@ import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ContainerSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InventorySnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
 import mc.xalitoria.chat.paper.modal.ic.MinecraftAssets
+import mc.xalitoria.chat.paper.modal.ic.MinecraftFont
 import mc.xalitoria.chat.paper.modal.ic.MinecraftImages
+import net.kyori.adventure.key.Key
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -147,74 +149,269 @@ class InteractiveRenderTest {
     }
 
     @Test
+    fun rendersHeadlessWithoutFontconfigOrAssets() {
+        val prevAvailable = MinecraftFont.awtFontsAvailable
+        try {
+            MinecraftFont.awtFontsAvailable = true
+            var drawStringAttempts = 0
+            val font = MinecraftFont(
+                defaultGlyphs = emptyMap(),
+                awtStringDrawer = { _, _, _, _ ->
+                    drawStringAttempts++
+                    throw RuntimeException("Fontconfig head is null, check your fonts or fonts configuration")
+                },
+            )
+
+            // Printable ASCII and built-in Minecraft lore symbols must never touch AWT / fontconfig.
+            val asciiImg = BufferedImage(400, 64, BufferedImage.TYPE_INT_ARGB)
+            val ag = asciiImg.createGraphics()
+            font.draw(ag, Component.text("Diamond Hoe * ⁎ ✦ ❖ • ∞ ★ →", NamedTextColor.AQUA), 4, 4, scale = 2)
+            ag.dispose()
+            assertEquals(0, drawStringAttempts, "ASCII and built-in symbols should render purely as bitmaps")
+            assertTrue(hasVisiblePixels(asciiImg), "Built-in bitmap font should draw visible pixels")
+
+            // Zero-width formatting characters must not advance or trigger AWT.
+            assertEquals(0, font.measure(Component.text("\u200B\u200C\u200D\uFEFF\uFE0F"), scale = 2))
+            assertEquals(0, drawStringAttempts)
+
+            // Unmapped Unicode code points hit the AWT fallback once, latch the fontconfig failure, and draw tofu boxes.
+            val unicodeImg = BufferedImage(200, 32, BufferedImage.TYPE_INT_ARGB)
+            val ug = unicodeImg.createGraphics()
+            font.draw(ug, Component.text("ʀᴜʙʏ 日本語", NamedTextColor.LIGHT_PURPLE), 4, 4, scale = 2)
+            ug.dispose()
+            assertEquals(1, drawStringAttempts, "Fontconfig failure should be latched on the first failed AWT draw")
+            assertTrue(!MinecraftFont.awtFontsAvailable, "awtFontsAvailable should latch false after fontconfig failure")
+            assertTrue(hasVisiblePixels(unicodeImg), "Missing-glyph tofu fallback should draw visible pixels")
+
+            // Full tooltip rendering with empty assets and AWT disabled must succeed cleanly.
+            MinecraftAssets().use { emptyAssets ->
+                val images = MinecraftImages(emptyAssets)
+                val tipPng = images.renderTooltip(
+                    [
+                        Component.text("Diamond Hoe", NamedTextColor.AQUA),
+                        Component.text("Efficiency IV", NamedTextColor.GRAY),
+                        Component.text("Replanter I", NamedTextColor.GREEN),
+                        Component.text("⁎ Replants crops when you break them.", NamedTextColor.GRAY),
+                        Component.text("ʀᴜʙʏ Special • ∞", NamedTextColor.YELLOW),
+                    ]
+                )
+                val tipImg = ImageIO.read(ByteArrayInputStream(tipPng))
+                assertTrue(tipImg.width > 100 && tipImg.height > 80)
+                assertTrue(hasVisiblePixels(tipImg))
+            }
+        } finally {
+            MinecraftFont.awtFontsAvailable = prevAvailable
+        }
+    }
+
+    @Test
+    fun loadsFontProvidersAcrossOverlayAndVanillaPacks() {
+        val vanilla = Files.createTempFile("xalichat-vanilla-fonts", ".zip")
+        val overlay = Files.createTempFile("xalichat-overlay-fonts", ".zip")
+        val prevAvailable = MinecraftFont.awtFontsAvailable
+        try {
+            MinecraftFont.awtFontsAvailable = false
+            writeFontPack(
+                vanilla,
+                fonts = mapOf(
+                    "assets/minecraft/font/default.json" to """
+                        {
+                          "providers": [
+                            { "type": "reference", "id": "minecraft:include/space" },
+                            { "type": "reference", "id": "minecraft:include/default", "filter": { "uniform": false } }
+                          ]
+                        }
+                    """.trimIndent(),
+                    "assets/minecraft/font/include/space.json" to """
+                        { "providers": [ { "type": "space", "advances": { " ": 4, "\u200c": 0 } } ] }
+                    """.trimIndent(),
+                    "assets/minecraft/font/include/default.json" to """
+                        {
+                          "providers": [
+                            { "type": "bitmap", "file": "minecraft:font/symbols.png", "ascent": 7, "chars": [ "A\u204e\ud83d\udd25" ] },
+                            { "type": "bitmap", "file": "minecraft:font/tall.png", "height": 12, "ascent": 10, "chars": [ "\u00c0" ] }
+                          ]
+                        }
+                    """.trimIndent(),
+                ),
+                sheets = mapOf(
+                    "assets/minecraft/textures/font/symbols.png" to solidGridImage(24, 8, Color.WHITE),
+                    "assets/minecraft/textures/font/tall.png" to solidGridImage(9, 12, Color.WHITE),
+                ),
+            )
+            writeFontPack(
+                overlay,
+                fonts = mapOf(
+                    // Overlay adds a custom glyph to minecraft:default without wiping out vanilla's providers.
+                    "assets/minecraft/font/default.json" to """
+                        {
+                          "providers": [
+                            { "type": "bitmap", "file": "minecraft:font/custom.png", "height": 8, "ascent": 7, "chars": [ "\ue001" ] }
+                          ]
+                        }
+                    """.trimIndent(),
+                    "assets/custom/font/icons.json" to """
+                        {
+                          "providers": [
+                            { "type": "bitmap", "file": "custom:font/badge.png", "height": 8, "ascent": 7, "chars": [ "\ue002" ] }
+                          ]
+                        }
+                    """.trimIndent(),
+                ),
+                sheets = mapOf(
+                    "assets/minecraft/textures/font/custom.png" to solidGridImage(8, 8, Color(0x33CC66)),
+                    "assets/custom/textures/font/badge.png" to solidGridImage(8, 8, Color(0xFFAA00)),
+                ),
+            )
+
+            MinecraftAssets().use { assets ->
+                assets.loadArchives([overlay, vanilla])
+                val font = assets.font()
+
+                // Overlay glyph (8px wide -> 9px advance), vanilla ASCII/symbol/emoji, and custom font key all resolve.
+                assertEquals(9, font.measure(Component.text("\uE001"), scale = 1))
+                assertEquals(9, font.measure(Component.text("A"), scale = 1))
+                assertEquals(9, font.measure(Component.text("\u204E"), scale = 1))
+                assertEquals(9, font.measure(Component.text("\uD83D\uDD25"), scale = 1), "Supplementary emoji should measure as one code point")
+                assertEquals(10, font.measure(Component.text("\u00C0"), scale = 1))
+                assertEquals(9, font.measure(Component.text("\uE002").font(Key.key("custom", "icons")), scale = 1))
+                assertEquals(4, font.measure(Component.text(" "), scale = 1))
+                assertEquals(0, font.measure(Component.text("\u200C"), scale = 1))
+
+                // Verify colored overlay glyph retains its RGB tint when drawn in white.
+                val out = BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB)
+                val g = out.createGraphics()
+                font.draw(g, Component.text("\uE001"), 4, 8, scale = 1, shadow = false, defaultColor = Color.WHITE)
+                g.dispose()
+                val sampled = Color(out.getRGB(5, 9), true)
+                assertEquals(0x33, sampled.red)
+                assertEquals(0xCC, sampled.green)
+                assertEquals(0x66, sampled.blue)
+
+                // Render a tooltip combining all of them without fontconfig.
+                val images = MinecraftImages(assets)
+                val tipImg = ImageIO.read(
+                    ByteArrayInputStream(
+                        images.renderTooltip(
+                            [
+                                Component.text("\uE001 A \u204E \u00C0 \uD83D\uDD25 ")
+                                    .append(Component.text("\uE002").font(Key.key("custom", "icons"))),
+                            ]
+                        )
+                    )
+                )
+                assertTrue(tipImg.width > 60 && tipImg.height > 20)
+            }
+        } finally {
+            MinecraftFont.awtFontsAvailable = prevAvailable
+            Files.deleteIfExists(vanilla)
+            Files.deleteIfExists(overlay)
+        }
+    }
+
+    @Test
     fun rendersWithRealClientJarWhenAvailable() {
         val path = System.getenv("XALI_CLIENT_JAR")
         assumeTrue("XALI_CLIENT_JAR is not set", path != null)
         val localJar = Path.of(path)
         assumeTrue("$localJar is not a file", localJar.isRegularFile())
 
-        MinecraftAssets().use { assets ->
-            assets.loadArchives([localJar])
-            assertTrue(assets.ready)
-            assertEquals("Diamond Sword", assets.translate("item.minecraft.diamond_sword"))
+        val prevAvailable = MinecraftFont.awtFontsAvailable
+        try {
+            // Prove real-jar rendering succeeds even on a headless server with broken fontconfig.
+            MinecraftFont.awtFontsAvailable = false
+            MinecraftAssets().use { assets ->
+                assets.loadArchives([localJar])
+                assertTrue(assets.ready)
+                assertEquals("Diamond Sword", assets.translate("item.minecraft.diamond_sword"))
 
-            val images = MinecraftImages(assets)
-            val sword = ItemSnapshot(
-                materialKey = "minecraft:diamond_sword",
-                itemModelKey = "minecraft:diamond_sword",
-                customModelData = null,
-                amount = 1,
-                displayName = Component.translatable("item.minecraft.diamond_sword"),
-                tooltipLines = [
-                    Component.translatable("item.minecraft.diamond_sword", NamedTextColor.AQUA),
-                    Component.text("Sharpness V", NamedTextColor.GRAY),
-                ],
-                hideTooltip = false,
-                accentColor = Color(0x55FFFF),
-                tintColor = null,
-                enchanted = true,
-                damage = 0,
-                maxDamage = 1561,
-            )
-            val grass = ItemSnapshot(
-                materialKey = "minecraft:grass_block",
-                itemModelKey = "minecraft:grass_block",
-                customModelData = null,
-                amount = 32,
-                displayName = Component.translatable("block.minecraft.grass_block"),
-                tooltipLines = [Component.translatable("block.minecraft.grass_block")],
-                hideTooltip = false,
-                accentColor = Color.WHITE,
-                tintColor = null,
-                enchanted = false,
-                damage = 0,
-                maxDamage = 0,
-            )
+                val images = MinecraftImages(assets)
+                val sword = ItemSnapshot(
+                    materialKey = "minecraft:diamond_sword",
+                    itemModelKey = "minecraft:diamond_sword",
+                    customModelData = null,
+                    amount = 1,
+                    displayName = Component.translatable("item.minecraft.diamond_sword"),
+                    tooltipLines = [
+                        Component.translatable("item.minecraft.diamond_sword", NamedTextColor.AQUA),
+                        Component.text("Sharpness V", NamedTextColor.GRAY),
+                        Component.text("⁎ Replants crops • ∞ ★ À 🔥 ʀᴜʙʏ", NamedTextColor.GREEN),
+                    ],
+                    hideTooltip = false,
+                    accentColor = Color(0x55FFFF),
+                    tintColor = null,
+                    enchanted = true,
+                    damage = 0,
+                    maxDamage = 1561,
+                )
+                val grass = ItemSnapshot(
+                    materialKey = "minecraft:grass_block",
+                    itemModelKey = "minecraft:grass_block",
+                    customModelData = null,
+                    amount = 32,
+                    displayName = Component.translatable("block.minecraft.grass_block"),
+                    tooltipLines = [Component.translatable("block.minecraft.grass_block")],
+                    hideTooltip = false,
+                    accentColor = Color.WHITE,
+                    tintColor = null,
+                    enchanted = false,
+                    damage = 0,
+                    maxDamage = 0,
+                )
 
-            val swordImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(sword, 64)))
-            assertEquals(64, swordImg.width)
-            assertTrue(hasVisiblePixels(swordImg))
+                val swordImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(sword, 64)))
+                assertEquals(64, swordImg.width)
+                assertTrue(hasVisiblePixels(swordImg))
 
-            val grassImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(grass, 64)))
-            assertEquals(64, grassImg.width)
-            assertTrue(hasVisiblePixels(grassImg))
+                val grassImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(grass, 64)))
+                assertEquals(64, grassImg.width)
+                assertTrue(hasVisiblePixels(grassImg))
 
-            val tipImg = ImageIO.read(ByteArrayInputStream(images.renderTooltip(sword.tooltipLines)))
-            assertTrue(tipImg.width > 80 && tipImg.height > 40)
+                val tipImg = ImageIO.read(ByteArrayInputStream(images.renderTooltip(sword.tooltipLines)))
+                assertTrue(tipImg.width > 80 && tipImg.height > 40)
 
-            val enderImg = ImageIO.read(
-                ByteArrayInputStream(
-                    images.renderContainerGui(
-                        ContainerSnapshot(
-                            title = Component.text("Ender Chest"),
-                            rows = 3,
-                            slots = mapOf(0 to sword, 1 to grass),
+                val enderImg = ImageIO.read(
+                    ByteArrayInputStream(
+                        images.renderContainerGui(
+                            ContainerSnapshot(
+                                title = Component.text("Ender Chest"),
+                                rows = 3,
+                                slots = mapOf(0 to sword, 1 to grass),
+                            )
                         )
                     )
                 )
-            )
-            assertEquals(352, enderImg.width)
-            assertTrue(enderImg.height > 120)
+                assertEquals(352, enderImg.width)
+                assertTrue(enderImg.height > 120)
+            }
+        } finally {
+            MinecraftFont.awtFontsAvailable = prevAvailable
+        }
+    }
+
+    private fun solidGridImage(w: Int, h: Int, color: Color): BufferedImage {
+        val img = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+        val g = img.createGraphics()
+        g.color = color
+        g.fillRect(0, 0, w, h)
+        g.dispose()
+        return img
+    }
+
+    private fun writeFontPack(target: Path, fonts: Map<String, String>, sheets: Map<String, BufferedImage>) {
+        ZipOutputStream(Files.newOutputStream(target)).use { zip ->
+            for ([path, json] in fonts) {
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(json.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            for ([path, img] in sheets) {
+                val out = ByteArrayOutputStream()
+                ImageIO.write(img, "png", out)
+                zip.putNextEntry(ZipEntry(path))
+                zip.write(out.toByteArray())
+                zip.closeEntry()
+            }
         }
     }
 

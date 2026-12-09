@@ -306,10 +306,12 @@ embeds directly to the Discord message:
   dropdown for ephemeral item tooltips.
 - **`[ender]`** renders the player's ender chest GUI with a slot-picker dropdown.
 
-Vanilla textures, models, `ascii.png` font glyphs and English translations are downloaded once from Mojang's version
-manifest and cached in `plugins/XaliChat/assets/<version>-client.jar` when `discord.download-assets` is on. An optional
-server resource pack zip (`discord.resource-pack`, or auto-detected from Nexo, Oraxen or ItemsAdder when empty) is
-layered on top so custom items and models render too.
+Vanilla textures, models, bitmap/space font providers (`ascii.png`, `nonlatin_european.png`, `accented.png`) and English
+translations are downloaded once from Mojang's version manifest and cached in
+`plugins/XaliChat/assets/<version>-client.jar` when `discord.download-assets` is on. An optional server resource pack
+zip (`discord.resource-pack`, or auto-detected from Nexo, Oraxen or ItemsAdder when empty) is layered on top so custom
+items, models and bitmap fonts render too. A built-in pure-bitmap pixel fallback handles ASCII, common symbols and
+missing glyphs on headless Linux servers without `fontconfig` or system fonts.
 
 For incoming Discord messages, colors are limited by `xalichat.format.discord` of the linked player; unlinked users get
 none.
@@ -1111,7 +1113,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/common` `SpyPriorities` | Spy priority: what the nodes give for each spy (the highest, bad numbers ignored, the wildcards and operators above any number, one spy's nodes not counting for the other) and who may read whom. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): click values stay as written, backend auto-detection prefers PacketEvents over ProtocolLib, and PacketEvents item/entity-metadata re-coloring. |
-| `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders) and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
+| `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, `range_dispatch` custom model data, 3D block parent chains, `en_us.json` placeholders, merged vanilla + overlay `bitmap`/`space`/`reference` font providers), headless rendering without `fontconfig` or downloaded assets, and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
 | `chat/paper` `Announce` | Whether an announcement starts (unknown, disabled, server filter, nobody online) and default language messages for empty servers. |
 | `chat/paper` `Injection` | Text from a player without the permissions never becomes a tag that clicks, hovers or inserts, in chat, private messages or broadcasts, with random mixes of the pieces. |
