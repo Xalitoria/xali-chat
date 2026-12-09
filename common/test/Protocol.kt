@@ -55,10 +55,23 @@ class Protocol {
 
         val whisper = assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"))))
         assertEquals(listOf(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"), listOf(whisper.id, whisper.from, whisper.fromUuid, whisper.bypassIgnore, whisper.seesVanished, whisper.priority, whisper.to, whisper.text))
+        assertNull(whisper.bodyJson)
+        assertEquals("WHISPER", Protocol.subchannel(Message.Whisper(uuid, "Notch", uuid, false, false, 0, "jeb_", "hi").encode()), "plain whispers keep the legacy WHISPER wire format")
         assertNull(assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "CONSOLE", null, false, false, 0, "jeb_", "")))).fromUuid)
         assertEquals(false, whisper.links, "a whisper carries no link permission unless it is given")
         val linking = assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, false, true, 70, "jeb_", "hi é", links = true))))
         assertEquals(listOf(true, false, true, 70, "jeb_", "hi é"), listOf(linking.links, linking.bypassIgnore, linking.seesVanished, linking.priority, linking.to, linking.text))
+        val richJson = """{"text":"check ","extra":[{"text":"[Sword é]","color":"aqua"}]}"""
+        val richEncoded = Message.Whisper(uuid, "Notch", uuid, true, false, 40, "jeb_", "check [item] é", links = true, bodyJson = richJson).encode()
+        assertEquals("WHISPER_RICH", Protocol.subchannel(richEncoded))
+        val rich = assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, true, false, 40, "jeb_", "check [item] é", links = true, bodyJson = richJson))))
+        assertEquals(listOf(uuid, "Notch", uuid, true, false, 40, "jeb_", "check [item] é", true, richJson), listOf(rich.id, rich.from, rich.fromUuid, rich.bypassIgnore, rich.seesVanished, rich.priority, rich.to, rich.text, rich.links, rich.bodyJson))
+
+        val hugeJson = """{"text":"${"z".repeat(40_000)}"}"""
+        val richFrames = Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, false, false, 0, "jeb_", "[item]", bodyJson = hugeJson))
+        assertTrue(richFrames.size >= 2, "large rich whispers are chunked automatically")
+        val reassembledRich = assertIs<Message.Whisper>(receive(richFrames))
+        assertEquals("[item]" to hugeJson, reassembledRich.text to reassembledRich.bodyJson)
 
         val report = assertIs<Message.PriorityReport>(receive(Protocol.seal(secret, Message.PriorityReport(uuid, 50, 10))))
         assertEquals(Triple(uuid, 50, 10), Triple(report.uuid, report.command, report.social))
@@ -147,6 +160,27 @@ class Protocol {
     @Test
     fun unknownSubchannelIsNull() {
         assertNull(Message.decode(java.io.ByteArrayOutputStream().also { java.io.DataOutputStream(it).writeUTF("NOPE") }.toByteArray()))
+    }
+
+    @Test
+    fun malformedRichWhisperLengthIsRejected() {
+        fun frameWithTextLen(len: Int) = java.io.ByteArrayOutputStream().also {
+            java.io.DataOutputStream(it).apply {
+                writeUTF("WHISPER_RICH")
+                writeUTF(UUID.randomUUID().toString())
+                writeUTF("Notch")
+                writeUTF("")
+                writeBoolean(false)
+                writeBoolean(false)
+                writeBoolean(false)
+                writeInt(0)
+                writeUTF("jeb_")
+                writeInt(len)
+                write("abc".toByteArray())
+            }
+        }.toByteArray()
+        assertNull(Message.decode(frameWithTextLen(-1)))
+        assertNull(Message.decode(frameWithTextLen(999)))
     }
 
     @Test

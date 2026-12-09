@@ -171,12 +171,21 @@ class Interactives(private val plugin: XaliChat) : Listener {
         }
     }
 
-    /** The tokens and custom replacements in [text] that [player] may use, ready for single-pass replacement. */
-    fun expand(player: Player, text: String): Expansion {
+    /**
+     * The tokens and custom replacements in [text] that [player] may use, ready for single-pass replacement.
+     *
+     * Pass [allowSnapshots] as `false` for messages delivered to another server (such as cross-server `/msg`), where
+     * in-memory `/xview` inventory and ender-chest snapshots cannot be opened.
+     */
+    fun expand(player: Player, text: String, allowSnapshots: Boolean = true): Expansion {
         val cfg = plugin.config.data.interactiveChat
         val matched = findMatches(cfg, text)
         if (matched.isEmpty()) return Expansion.EMPTY
-        val uniqueTargets = matched.values.toSet()
+        val uniqueTargets = matched.values.toSet().filterTo(LinkedHashSet()) { target ->
+            allowSnapshots || target !is MainConfig.InteractiveChat.MatchTarget.Builtin ||
+                (target.token != Token.INVENTORY && target.token != Token.ENDER)
+        }
+        if (uniqueTargets.isEmpty()) return Expansion.EMPTY
         val renderers = player.onOwnThread {
             val built = LinkedHashMap<MainConfig.InteractiveChat.MatchTarget, (String) -> Component>()
             for (target in uniqueTargets) {

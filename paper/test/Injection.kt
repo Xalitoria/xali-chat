@@ -4,8 +4,10 @@ import mc.xalitoria.chat.paper.data.config.MainConfig
 import mc.xalitoria.chat.paper.data.config.MessageConfig
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.data.constants.Permissions.stripColors
+import mc.xalitoria.chat.paper.modal.ic.Interactives
 import mc.xalitoria.chat.paper.util.ChatFormat
 import mc.xalitoria.chat.paper.util.Colorizer
+import mc.xalitoria.chat.paper.util.PrivateMessageFormat
 import net.kyori.adventure.audience.Audience
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextComponent
@@ -50,6 +52,10 @@ class Injection {
             assertTrue(!acts(public), "public: $attack -> ${attack.stripColors(who)}")
             val private = attack.stripColors(who, Permissions.FORMAT_MESSAGE)
             assertTrue(!acts(sent(messages.message.player.target("Mallory", "Bob", private))), "private: $attack -> $private")
+            val privateRich = PrivateMessageFormat.compose(PrivateMessageFormat.body(private, false, Interactives.Expansion.EMPTY)) { sentinel ->
+                messages.message.player.target("Mallory", "Bob", sentinel)
+            }
+            assertTrue(!acts(privateRich), "private-rich: $attack -> $private")
             assertTrue(!acts(Colorizer.parse(messages.broadcast.format, attack, who, Permissions.FORMAT_BROADCAST)), "broadcast: $attack")
         }
     }

@@ -265,6 +265,8 @@ data class MainConfig(
     @Serializable(with = InteractiveChatSerializer::class)
     data class InteractiveChat(
         val enable: Boolean = true,
+        @SerialName("private-messages")
+        val privateMessages: Boolean = true,
         val item: TokenEntry = defaultItem(),
         val inventory: SnapshotTokenEntry = defaultInventory(),
         @SerialName("ender-chest")
@@ -452,6 +454,12 @@ data class MainConfig(
 private data class InteractiveChatEncode(
     @YamlComment("Master switch for all interactive chat tokens. Individual types can also be toggled below.")
     val enable: Boolean = true,
+    @YamlComment(
+        "Allow interactive chat tokens in private messages (/msg, /reply).",
+        "Cross-server private messages expand item, ping, and custom tokens; inventory and ender-chest snapshots are same-server only.",
+    )
+    @SerialName("private-messages")
+    val privateMessages: Boolean = true,
     @YamlComment("Shows the item in the player's main hand (permission: xalichat.interactive.item).")
     val item: MainConfig.InteractiveChat.TokenEntry = MainConfig.InteractiveChat.defaultItem(),
     @YamlComment(
@@ -484,6 +492,8 @@ private data class InteractiveChatEncode(
 @Serializable
 private data class InteractiveChatDecode(
     val enable: Boolean = true,
+    @SerialName("private-messages")
+    val privateMessages: Boolean = true,
     val item: TokenEntryDecode? = null,
     val inventory: SnapshotEntryDecode? = null,
     @SerialName("ender-chest")
@@ -552,6 +562,7 @@ object InteractiveChatSerializer : KSerializer<MainConfig.InteractiveChat> {
             encoder,
             InteractiveChatEncode(
                 enable = value.enable,
+                privateMessages = value.privateMessages,
                 item = value.item,
                 inventory = value.inventory,
                 enderChest = value.enderChest,
@@ -573,6 +584,7 @@ object InteractiveChatSerializer : KSerializer<MainConfig.InteractiveChat> {
 
     private fun fromDecode(decoded: InteractiveChatDecode): MainConfig.InteractiveChat = MainConfig.InteractiveChat(
         enable = decoded.enable,
+        privateMessages = decoded.privateMessages,
         item = decoded.item?.resolve(MainConfig.InteractiveChat.DEFAULT_ITEM_PLACEHOLDERS) ?: MainConfig.InteractiveChat.defaultItem(),
         inventory = decoded.inventory?.resolve(
             MainConfig.InteractiveChat.DEFAULT_INVENTORY_PLACEHOLDERS,

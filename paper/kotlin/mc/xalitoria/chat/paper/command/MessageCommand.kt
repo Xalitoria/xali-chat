@@ -28,6 +28,7 @@ import mc.xalitoria.chat.paper.data.log.MessageLogEntry
 import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.modal.command.XCommand
+import mc.xalitoria.chat.paper.modal.ic.Interactives
 import mc.xalitoria.chat.paper.util.*
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
@@ -133,14 +134,26 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                     sender fail noPermission
                     return
                 }
-                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.console.sender(sender.name, "CONSOLE", message))
-                target send msg.console.target(sender.name, "CONSOLE", message)
+                val links = sender.mayLink(Permissions.FORMAT_MESSAGE)
+                val tokens = expandInteractive(sender, message, allowSnapshots = true)
+                val body = if (tokens.isEmpty) null else PrivateMessageFormat.body(message, links, tokens)
+                if (body != null) {
+                    StaffHook.sendComponent(sender, StaffChannel.SOCIAL_SPY, PrivateMessageFormat.compose(body) { sentinel ->
+                        msg.console.sender(sender.name, "CONSOLE", sentinel)
+                    })
+                    target.sendMessage(PrivateMessageFormat.compose(body) { sentinel ->
+                        msg.console.target(sender.name, "CONSOLE", sentinel)
+                    })
+                } else {
+                    StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.console.sender(sender.name, "CONSOLE", message), links)
+                    target send msg.console.target(sender.name, "CONSOLE", message)
+                }
                 ReplyTracker.remember(sender, "CONSOLE")
                 // The console is not a player to protect: only the sender's priority counts.
                 val priority = SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL)
                 record(sender, null, "CONSOLE", typed, priority)
                 ReplyTracker.remember(target, sender.name)
-                SpyNotifier.notify(plugin, sender.name, "CONSOLE", message, priority) { it.name == sender.name }
+                SpyNotifier.notify(plugin, sender.name, "CONSOLE", message, priority, body = body) { it.name == sender.name }
             }
             is Player -> {
                 if (sender is Player && IgnoreCache.hidesFrom(target.uniqueId, sender)) {
@@ -161,23 +174,37 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 // Placeholders always describe the *other* party, as seen by the reader.
                 // Whether the addresses in the text are links is the sender's permission, for both of them.
                 val links = sender.mayLink(Permissions.FORMAT_MESSAGE)
+                val tokens = expandInteractive(sender, message, allowSnapshots = true)
+                val body = if (tokens.isEmpty) null else PrivateMessageFormat.body(message, links, tokens)
                 val senderName = sender.name
                 val targetName = target.name
                 val senderPlayer = sender as? Player
-                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(senderName, targetName, message) {
-                    it.resolvePlaceholders(target, sender)
-                }, links)
-                target.scheduler.run(plugin, {
-                    if (!target.isOnline) return@run
-                    StaffHook.send(target, StaffChannel.SOCIAL_SPY, msg.player.target(senderName, targetName, message) {
-                        it.resolvePlaceholders(senderPlayer, target)
+                if (body != null) {
+                    StaffHook.sendComponent(sender, StaffChannel.SOCIAL_SPY, PrivateMessageFormat.compose(body) { sentinel ->
+                        msg.player.sender(senderName, targetName, sentinel) { it.resolvePlaceholders(target, sender) }
+                    })
+                    target.scheduler.run(plugin, {
+                        if (!target.isOnline) return@run
+                        StaffHook.sendComponent(target, StaffChannel.SOCIAL_SPY, PrivateMessageFormat.compose(body) { sentinel ->
+                            msg.player.target(senderName, targetName, sentinel) { it.resolvePlaceholders(senderPlayer, target) }
+                        })
+                    }, null)
+                } else {
+                    StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(senderName, targetName, message) {
+                        it.resolvePlaceholders(target, sender)
                     }, links)
-                }, null)
+                    target.scheduler.run(plugin, {
+                        if (!target.isOnline) return@run
+                        StaffHook.send(target, StaffChannel.SOCIAL_SPY, msg.player.target(senderName, targetName, message) {
+                            it.resolvePlaceholders(senderPlayer, target)
+                        }, links)
+                    }, null)
+                }
                 ReplyTracker.remember(sender, target.name)
                 ReplyTracker.remember(target, sender.name)
                 val priority = SpyPriorities.of(sender, target, SpyPriority.Kind.SOCIAL)
                 record(sender, target.uniqueId, target.name, typed, priority)
-                SpyNotifier.notify(plugin, sender.name, target.name, message, priority, subject = sender as? Player) {
+                SpyNotifier.notify(plugin, sender.name, target.name, message, priority, subject = sender as? Player, body = body) {
                     it.uniqueId == (sender as? Player)?.uniqueId || it.uniqueId == target.uniqueId
                 }
             }
@@ -208,6 +235,9 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 val seesVanished = VanishAPI.seesVanished(sender)
                 val senderPriority = SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL)
                 val links = sender.mayLink(Permissions.FORMAT_MESSAGE)
+                val tokens = expandInteractive(sender, message, allowSnapshots = false)
+                val body = if (tokens.isEmpty) null else PrivateMessageFormat.body(message, links, tokens)
+                val bodyJson = body?.let(GCOMP::serialize)
                 plugin.scope.launch(Dispatchers.Default) {
                     val ack = plugin.messenger.whisper(
                         sender, proxyName, message,
@@ -215,6 +245,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                         seesVanished = seesVanished,
                         priority = senderPriority,
                         links = links,
+                        bodyJson = bodyJson,
                     )
 
                     sender.runOwned(plugin) {
@@ -222,12 +253,18 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                         when (ack?.status) {
                             Message.WhisperAck.Status.DELIVERED -> {
                                 val name = ack.name ?: proxyName
-                                StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, name, message), links)
+                                if (body != null) {
+                                    StaffHook.sendComponent(sender, StaffChannel.SOCIAL_SPY, PrivateMessageFormat.compose(body) { sentinel ->
+                                        msg.player.sender(sender.name, name, sentinel)
+                                    })
+                                } else {
+                                    StaffHook.send(sender, StaffChannel.SOCIAL_SPY, msg.player.sender(sender.name, name, message), links)
+                                }
                                 ReplyTracker.remember(sender, name)
                                 // The receiver's priority comes back with the answer; the sender's server tells only its own spies, by the higher of the two.
                                 val priority = maxOf(senderPriority, ack.priority)
                                 record(sender, null, name, typed, priority)
-                                SpyNotifier.notify(plugin, sender.name, name, message, priority, subject = sender as? Player) {
+                                SpyNotifier.notify(plugin, sender.name, name, message, priority, subject = sender as? Player, body = body) {
                                     it.uniqueId == (sender as? Player)?.uniqueId
                                 }
                             }
@@ -242,6 +279,14 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
             }
         }
     }
+
+    /** Expands configured interactive chat tokens for a player's private message when enabled in config. */
+    private fun expandInteractive(sender: CommandSender, message: String, allowSnapshots: Boolean): Interactives.Expansion =
+        if (sender is Player && plugin.config.data.interactiveChat.privateMessages) {
+            plugin.interactive.expand(sender, message, allowSnapshots = allowSnapshots)
+        } else {
+            Interactives.Expansion.EMPTY
+        }
 
     /** Logs a delivered message here, on the sender's server; the receiver's server leaves it out. */
     private fun record(sender: CommandSender, receiverId: UUID?, receiver: String, message: String, priority: Int) {

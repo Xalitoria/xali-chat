@@ -115,7 +115,7 @@ reloads the proxy's own plugin and `/xalichatv greload` the proxy and every serv
 | `debug` | `false` | Verbose logging. |
 | `language` | `en-us` | Name of the language file. |
 | `chat-format` | `<{player}> {message}` | `{player}` is the name, `{message}` the message. `{vault_prefix}`, `{vault_suffix}`, `{vault_group}` and PlaceholderAPI placeholders work. |
-| `interactive-chat` | on | Master `enable`, per-type `enable` and `placeholders` lists (`item`, `inventory`, `ender-chest`, `ping`), display `replacement` for `inventory` and `ender-chest`, and `custom` named replacements, see [Interactive chat](#interactive-chat). Legacy `true`/`false` configs migrate automatically. Applies on reload. |
+| `interactive-chat` | on | Master `enable`, `private-messages` (on — expand tokens in `/msg` and `/reply`), per-type `enable` and `placeholders` lists (`item`, `inventory`, `ender-chest`, `ping`), display `replacement` for `inventory` and `ender-chest`, and `custom` named replacements, see [Interactive chat](#interactive-chat). Legacy `true`/`false` configs migrate automatically. Applies on reload. |
 | `protocolor` | `true` | Packet listeners (auto-detects PacketEvents first, falling back to ProtocolLib). Turn off to rule out a packet plugin conflict without removing it. Applies on reload. |
 | `cross-server-messages` | `true` | Private messages to and from other servers behind the proxy, see [Velocity relay](#velocity-relay). |
 | `database` | SQLite | `type` (`sqlite`, `mysql` or `mariadb`), `table-prefix` (`xalichat_`; a new prefix means new, empty tables), `server-name`, and the `sqlite` and `mysql` connection settings. Servers that share a database need different `server-name` values. |
@@ -225,10 +225,12 @@ numbers, `.`, `_` and `-`, so they always stay inside the `exports` folder.
 
 ### Interactive chat
 
-Configured placeholders typed in chat are replaced in a single pass (longest match first) with hoverable, clickable, or formatted components.
-`interactive-chat.enable: false` switches the whole feature off, and each type (`item`, `inventory`, `ender-chest`, `ping`) has its
+Configured placeholders typed in public chat — and in private messages (`/msg`, `/reply`) while `interactive-chat.private-messages` is `true` — are replaced in a single pass (longest match first) with hoverable, clickable, or formatted components.
+`interactive-chat.enable: false` switches the whole feature off, `interactive-chat.private-messages: false` limits tokens to public chat, and each type (`item`, `inventory`, `ender-chest`, `ping`) has its
 own `enable` toggle and `placeholders` list. Blank entries in `placeholders` (such as `""`) are ignored, and an empty list disables
 that type even when `enable` is `true`.
+
+On the same server, all enabled tokens work in `/msg` and `/reply` (including clickable `/xview` snapshots for `inventory` and `ender-chest`, visible to the sender, recipient, and social spies). Across servers behind Velocity, `item` (with full hover tooltips), `ping`, and `custom` tokens expand and travel with the message, while `inventory` and `ender-chest` stay literal because snapshots live on the sender's server.
 
 `inventory` and `ender-chest` also take a `replacement` string that controls the clickable text shown in chat (and its plain-text
 stand-in on Discord); leave it blank to keep the typed placeholder styled in underlined aqua. Under `custom`, administrators can define
@@ -241,6 +243,7 @@ Every `replacement` template supports `&` codes, `&#RRGGBB`, CMI gradients, Mini
 ```yaml
 interactive-chat:
   enable: true
+  private-messages: true
   item:
     enable: true
     placeholders:
@@ -1033,8 +1036,8 @@ server thread, so the page reads the database directly.
 ### Following a private message
 
 `/msg` first applies [`characters`](#limiting-characters) to a player's text, then resolves the receiver here (players the sender can see, then the console). Someone on this server is
-messaged at once, the ignore list and any `PrivateMessageGate` are checked, spies are told, and the sender's server logs
-it (when `logging.messages.enable` is on). Someone elsewhere goes as a signed `WHISPER` (which carries whether the sender may [link](#formatting) addresses) to the proxy, which finds the
+messaged at once after ignore, mute and any `PrivateMessageGate` are checked, expanding [interactive chat](#interactive-chat) tokens (when `interactive-chat.private-messages` is on) into the rendered body, spies are told, and the sender's server logs
+the raw text (when `logging.messages.enable` is on). Someone elsewhere goes as a signed `WHISPER` (carrying whether the sender may [link](#formatting) addresses) — or `WHISPER_RICH` with the rendered Adventure JSON body when cross-server interactive tokens (`item`, `ping`, `custom`) expanded — to the proxy, which finds the
 player by name or prefix and hands it to their server; that server checks ignore, gates and vanish, delivers it, and
 answers with a `WHISPER_ACK` the proxy passes back. The sender waits at most five seconds for it. Each server tells its own spies.
 
@@ -1087,7 +1090,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 
 | Test | Covers |
 |---|---|
-| `chat/common` `Protocol` | Frames, signing, chunking and the message encodings (private messages carry the sender's social spy priority, and servers report a player's two). |
+| `chat/common` `Protocol` | Frames, signing, chunking and the message encodings (including `WHISPER` and `WHISPER_RICH` carrying pre-rendered interactive message bodies, sender social spy priority, and per-player priority reports). |
 | `chat/common` `AnnouncementStore` | Reading, writing and merging `announcements.yml`: comments travel with their announcement and the rest of a file stays, files that can't be cut up or don't parse, and that a key which stopped naming a server is not offered to Redis as a removal. |
 | `chat/common` `Actions` | The `actions` tree: reading and writing it through the file and the wire, the old `messages` and `commands` format, the errors for a bad action, delays and conditions. |
 | `chat/common` `AnnouncementSync` | The sync between several participants, including skewed clocks. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
@@ -1110,7 +1113,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `Injection` | Text from a player without the permissions never becomes a tag that clicks, hovers or inserts, in chat, private messages or broadcasts, with random mixes of the pieces. |
 | `chat/paper` `Messages` | The language file and `chat-format`: values filled by name, files that use positions, and a spied command that cannot run anything. |
 | `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
-| `chat/paper` `InteractiveChatConfigTest` | `interactive-chat` YAML schema (`config-version`, per-type `enable` and `placeholders`, `inventory`/`ender-chest` `replacement`, `custom` entries, blank/null filtering, legacy scalar and `replacements` decoding), single-pass longest-first expansion with tag-injection safety, and comment-preserving `config.yml` v1-to-v2 auto-migration with backups. |
+| `chat/paper` `InteractiveChatConfigTest` | `interactive-chat` YAML schema (`config-version`, `private-messages`, per-type `enable` and `placeholders`, `inventory`/`ender-chest` `replacement`, `custom` entries, blank/null filtering, legacy scalar and `replacements` decoding), single-pass longest-first expansion with tag-injection safety, private-message & SocialSpy body composition with JSON round-trip, and comment-preserving `config.yml` v1-to-v2 auto-migration with backups. |
 | `chat/paper` `CommandOverridesTest` | `command-overrides` defaults, partial YAML decoding, serialized comments, and `XCommand.resolveAliases` with plain overrides enabled vs disabled. |
 
 ```console

@@ -20,6 +20,7 @@ import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
+import mc.xalitoria.chat.paper.util.PrivateMessageFormat
 import mc.xalitoria.chat.paper.util.PrivateMessageGates
 import mc.xalitoria.chat.paper.util.ProxyAnnouncements
 import mc.xalitoria.chat.paper.util.ProxyPlayers
@@ -123,12 +124,13 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
         seesVanished: Boolean = VanishAPI.seesVanished(sender),
         priority: Int = SpyPriorities.of(sender, SpyPriority.Kind.SOCIAL),
         links: Boolean = sender.mayLink(Permissions.FORMAT_MESSAGE),
+        bodyJson: String? = null,
     ): Message.WhisperAck? {
         if (!plugin.config.data.crossServerMessages) return null
         val player = sender as? Player
         val whisper = Message.Whisper(
             UUID.randomUUID(), sender.name, player?.uniqueId,
-            bypassIgnore, seesVanished, priority, to, text, links,
+            bypassIgnore, seesVanished, priority, to, text, links, bodyJson,
         )
         val deferred = CompletableDeferred<Message.WhisperAck>()
         pending[whisper.id] = deferred
@@ -190,12 +192,26 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
                 !whisper.bypassIgnore && !PrivateMessageGates.allows(whisper.fromUuid, target) ->
                     Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
                 else -> {
-                    StaffHook.send(target, StaffChannel.SOCIAL_SPY, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
-                        it.resolvePlaceholders(null, target)
-                    }, whisper.links)
+                    val body = whisper.bodyJson?.let { json ->
+                        runCatching { GCOMP.deserialize(json) }
+                            .onFailure { debug("Could not parse rich whisper body from {0}: {1}", whisper.from, it) }
+                            .getOrNull()
+                    }
+                    if (body != null) {
+                        val rendered = PrivateMessageFormat.compose(body) { sentinel ->
+                            plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, sentinel) {
+                                it.resolvePlaceholders(null, target)
+                            }
+                        }
+                        StaffHook.sendComponent(target, StaffChannel.SOCIAL_SPY, rendered)
+                    } else {
+                        StaffHook.send(target, StaffChannel.SOCIAL_SPY, plugin.messageConfig.data.commands.message.player.target(whisper.from, target.name, whisper.text) {
+                            it.resolvePlaceholders(null, target)
+                        }, whisper.links)
+                    }
                     ReplyTracker.remember(target, whisper.from)
                     val priority = SpyPriorities.of(target, SpyPriority.Kind.SOCIAL)
-                    SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text, maxOf(whisper.priority, priority)) { it.uniqueId == target.uniqueId }
+                    SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text, maxOf(whisper.priority, priority), body = body) { it.uniqueId == target.uniqueId }
                     Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DELIVERED, target.name, priority)
                 }
             }

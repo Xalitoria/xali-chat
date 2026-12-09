@@ -417,7 +417,7 @@ class XaliChat(
         whispers[message.id] = origin
         // The id means nothing once the answer is late, and a server that never answers shouldn't pile these up.
         proxy.scheduler.buildTask(plugin, Runnable { whispers.remove(message.id) }).delay(30, TimeUnit.SECONDS).schedule()
-        deliver(server, Whisper(message.id, message.from, message.fromUuid, message.bypassIgnore, message.seesVanished || judged, message.priority, target.username, message.text, message.links))
+        deliver(server, Whisper(message.id, message.from, message.fromUuid, message.bypassIgnore, message.seesVanished || judged, message.priority, target.username, message.text, message.links, message.bodyJson))
     }
 
     /** Takes what Redis holds that is newer than the master file and writes it into the file; see [AnnouncementStore.write]. */

@@ -58,13 +58,14 @@ sealed interface Message {
     }
 
     /**
-     * `WHISPER`: a private message from [from] to [to], for the proxy to find on whichever server [to] is on. [id]
+     * `WHISPER` / `WHISPER_RICH`: a private message from [from] to [to], for the proxy to find on whichever server [to] is on. [id]
      * ties the [WhisperAck] back to the command that sent it; [bypassIgnore] is the sender's permission to reach
      * players who ignore them, since only the receiving server knows who ignores whom, and [seesVanished] that they
      * may see vanished players, who are otherwise not found. [priority] is the sender's social [com.xalitoria.chat.spy.SpyPriority], which the receiving server
      * can't work out for a player who is not there, and which decides who of its spies may read the message. [links] is that
-     * the sender may have the web addresses in [text] made clickable (`xalichat.format.global.link`), which the receiving
-     * server can't ask either.
+     * the sender may have the web addresses in [text] made clickable (`xalichat.format.message.link`), which the receiving
+     * server can't ask either. [bodyJson] optionally carries the pre-rendered Adventure JSON body (when interactive chat
+     * tokens expanded on the sender's server); when null, the legacy `WHISPER` wire format is emitted.
      */
     class Whisper(
         val id: UUID,
@@ -76,10 +77,20 @@ sealed interface Message {
         val to: String,
         val text: String,
         val links: Boolean = false,
+        val bodyJson: String? = null,
     ) : Message {
-        override fun encode() = write("WHISPER") {
-            writeUTF(id.toString()); writeUTF(from); writeUTF(fromUuid?.toString().orEmpty())
-            writeBoolean(bypassIgnore); writeBoolean(seesVanished); writeBoolean(links); writeInt(priority); writeUTF(to); write(text.toByteArray())
+        override fun encode(): ByteArray = if (bodyJson == null) {
+            write("WHISPER") {
+                writeUTF(id.toString()); writeUTF(from); writeUTF(fromUuid?.toString().orEmpty())
+                writeBoolean(bypassIgnore); writeBoolean(seesVanished); writeBoolean(links); writeInt(priority); writeUTF(to); write(text.toByteArray())
+            }
+        } else {
+            val textBytes = text.toByteArray()
+            write("WHISPER_RICH") {
+                writeUTF(id.toString()); writeUTF(from); writeUTF(fromUuid?.toString().orEmpty())
+                writeBoolean(bypassIgnore); writeBoolean(seesVanished); writeBoolean(links); writeInt(priority); writeUTF(to)
+                writeInt(textBytes.size); write(textBytes); write(bodyJson.toByteArray())
+            }
         }
     }
 
@@ -166,6 +177,21 @@ sealed interface Message {
                     val seesVanished = readBoolean()
                     val links = readBoolean()
                     Whisper(id, from, fromUuid, bypassIgnore, seesVanished, readInt(), readUTF(), String(readAllBytes()), links)
+                }
+                "WHISPER_RICH" -> {
+                    val id = UUID.fromString(readUTF())
+                    val from = readUTF()
+                    val fromUuid = readUTF().takeIf { it.isNotEmpty() }?.let(UUID::fromString)
+                    val bypassIgnore = readBoolean()
+                    val seesVanished = readBoolean()
+                    val links = readBoolean()
+                    val priority = readInt()
+                    val to = readUTF()
+                    val textLen = readInt()
+                    if (textLen < 0 || textLen > available()) return null
+                    val textBytes = ByteArray(textLen)
+                    readFully(textBytes)
+                    Whisper(id, from, fromUuid, bypassIgnore, seesVanished, priority, to, String(textBytes), links, String(readAllBytes()))
                 }
                 "SPY_PRIORITY" -> PriorityReport(UUID.fromString(readUTF()), readInt(), readInt(), available() > 0 && readBoolean())
                 "WHISPER_ACK" -> WhisperAck(

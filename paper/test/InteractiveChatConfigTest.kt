@@ -1,17 +1,21 @@
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
 import com.xalitoria.util.config.YamlFile
+import com.xalitoria.util.message.GCOMP
 import com.xalitoria.util.message.PLAIN
 import mc.xalitoria.chat.paper.data.config.ConfigMigration
 import mc.xalitoria.chat.paper.data.config.MainConfig
+import mc.xalitoria.chat.paper.data.config.MessageConfig
 import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat.CustomEntry
 import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat.MatchTarget
 import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat.SnapshotTokenEntry
 import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat.TokenEntry
 import mc.xalitoria.chat.paper.modal.ic.Interactives
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails
+import mc.xalitoria.chat.paper.util.PrivateMessageFormat
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.ClickEvent
+import net.kyori.adventure.text.event.HoverEvent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
 import java.nio.file.Files
@@ -35,6 +39,7 @@ class InteractiveChatConfigTest {
         assertTrue("# Internal config schema version" in text, text)
         assertTrue("interactive-chat:" in text, text)
         assertTrue("# Master switch for all interactive chat tokens." in text, text)
+        assertTrue("private-messages: true" in text, text)
         assertTrue("placeholders:" in text, text)
         assertFalse("replacements:" in text, text)
         assertTrue("replacement: \"&b&n[Inventory]\"" in text, text)
@@ -544,6 +549,73 @@ class InteractiveChatConfigTest {
         } finally {
             tmp.toFile().deleteRecursively()
         }
+    }
+
+    @Test
+    fun privateMessagesToggleAndPrivateMessageComposition() {
+        val disabled = yaml.decodeFromString(
+            MainConfig.serializer(),
+            """
+            interactive-chat:
+              private-messages: false
+            """.trimIndent(),
+        )
+        assertTrue(disabled.interactiveChat.enable)
+        assertFalse(disabled.interactiveChat.privateMessages)
+        assertTrue(disabled.interactiveChat.item.isActive)
+
+        val enabled = yaml.decodeFromString(MainConfig.serializer(), "interactive-chat:\n  enable: true\n")
+        assertTrue(enabled.interactiveChat.privateMessages, "private-messages defaults to true when omitted")
+
+        // Verify interactive token expansion in private messages only touches {message}, never {sender}/{target}/prefix.
+        val itemHover = HoverEvent.showText(Component.text("Sharpness V"))
+        val itemComponent = Component.text("[Diamond Sword]", NamedTextColor.AQUA).hoverEvent(itemHover)
+        val invClick = ClickEvent.runCommand("/xview abcd1234")
+        val invComponent = Component.text("[Inventory]", NamedTextColor.AQUA, TextDecoration.UNDERLINED).clickEvent(invClick)
+        val expansion = Interactives.Expansion.from(
+            mapOf(
+                "[item]" to MatchTarget.Builtin(Interactives.Token.ITEM),
+                "[inv]" to MatchTarget.Builtin(Interactives.Token.INVENTORY),
+            ),
+            mapOf(
+                MatchTarget.Builtin(Interactives.Token.ITEM) to { itemComponent },
+                MatchTarget.Builtin(Interactives.Token.INVENTORY) to { invComponent },
+            ),
+        )
+        val messages = MessageConfig().commands
+        val body = PrivateMessageFormat.body("look [item] and [inv] https://xali.host", links = true, tokens = expansion)
+        val toSender = PrivateMessageFormat.compose(body) { sentinel ->
+            messages.message.player.sender("[item]", "[inv]", sentinel)
+        }
+        val plain = PLAIN.serialize(toSender)
+        assertEquals("To [inv]: look [Diamond Sword] and [Inventory] https://xali.host", plain)
+
+        val parts = toSender.flatten()
+        assertTrue(parts.any { it.hoverEvent() == itemHover }, "item hover survives composition")
+        assertTrue(parts.any { it.clickEvent() == invClick }, "inventory click survives composition")
+        assertTrue(parts.any { it.clickEvent() == ClickEvent.openUrl("https://xali.host") }, "URL linkification works alongside tokens")
+
+        // Round-tripping body via Adventure JSON (as cross-server WHISPER_RICH does) preserves rich tokens.
+        val remoteBody = GCOMP.deserialize(GCOMP.serialize(body))
+        val toReceiver = PrivateMessageFormat.compose(remoteBody) { sentinel ->
+            messages.message.player.target("Alice", "Bob", sentinel)
+        }
+        assertEquals("From Alice: look [Diamond Sword] and [Inventory] https://xali.host", PLAIN.serialize(toReceiver))
+        assertTrue(toReceiver.flatten().any { it.hoverEvent() == itemHover })
+
+        // SocialSpy composition adds INFO_COLOR while preserving interactive components.
+        val spy = PrivateMessageFormat.composeInfo(body) { sentinel ->
+            messages.socialSpy.format("Alice", "Bob", sentinel)
+        }
+        assertTrue(PLAIN.serialize(spy).contains("[Diamond Sword]"))
+        assertTrue(spy.flatten().any { it.hoverEvent() == itemHover })
+
+        // Player-typed noncharacter sentinel lookalikes never interfere with composition.
+        val spoofBody = PrivateMessageFormat.body("\uFDD0deadbeef\uFDD1 [item]", links = false, tokens = expansion)
+        val composedSpoof = PrivateMessageFormat.compose(spoofBody) { sentinel ->
+            messages.message.player.target("Alice", "Bob", sentinel)
+        }
+        assertEquals("From Alice: \uFDD0deadbeef\uFDD1 [Diamond Sword]", PLAIN.serialize(composedSpoof))
     }
 
     private fun Path.exists(): Boolean = Files.exists(this)
