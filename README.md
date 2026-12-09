@@ -68,6 +68,10 @@ For a dev server, `./gradlew :chat:paper:runServer` and `./gradlew :chat:velocit
 and Velocity proxy with this plugin installed (see the [root README](../README.md#dev-servers)). The dev proxy still
 needs its `velocity.toml` pointed at the server and `player-info-forwarding-mode = "modern"`.
 
+The [CI workflow](https://github.com/Xalitoria/xali-chat/actions/workflows/ci.yml) uploads each built JAR as an individual
+Actions artifact. On pushes to `main`, it also creates a GitHub release tagged with the version in `build.gradle.kts` if
+that version does not already have a release, attaching all built JARs.
+
 The descriptors and the library loader come from the [Gradle plugin](../xali-gradle/README.md); the `paper { }` and
 `velocity { }` blocks are in `chat/build.gradle.kts`.
 
