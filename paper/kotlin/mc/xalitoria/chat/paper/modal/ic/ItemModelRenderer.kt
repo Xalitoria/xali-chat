@@ -26,11 +26,15 @@ import kotlin.math.sin
  *
  * Bakes `elements` (Blockbench/Nexo 3D weapons, tools, hats, furniture, and vanilla 3D blocks) as well as flat
  * `layerN` sprites and `composite` multi-model items using Minecraft's exact `display.gui` transform, two-light GUI
- * shading, per-`tintindex` tinting, and Z-buffered triangle rasterization.
+ * shading (`ITEMS_3D` for `gui_light: "side"` and `ITEMS_FLAT` for `gui_light: "front"`), per-`tintindex` tinting,
+ * and Z-buffered triangle rasterization.
  */
 internal object ItemModelRenderer {
-    private val LIGHT_0 = doubleArrayOf(0.3933224, 0.9039666, -0.1677554)
-    private val LIGHT_1 = doubleArrayOf(-0.6832039, 0.6843611, 0.2547202)
+    // Exact Minecraft 26.3 Lighting.java vectors converted from GUI Y-down space to Y-up space.
+    private val SIDE_LIGHT_0 = doubleArrayOf(-0.9334393, 0.2626947, -0.2443002)
+    private val SIDE_LIGHT_1 = doubleArrayOf(-0.1035714, 0.9766068, 0.1884464)
+    private val FLAT_LIGHT_0 = doubleArrayOf(-0.2225190, 0.1714986, 0.9597258)
+    private val FLAT_LIGHT_1 = doubleArrayOf(-0.2150121, 0.9718253, 0.0965678)
     private const val AMBIENT = 0.4
     private const val DIFFUSE = 0.6
 
@@ -60,6 +64,7 @@ internal object ItemModelRenderer {
         val texture: String?,
         val translucent: Boolean,
         val tintIndex: Int,
+        val shade: Boolean = true,
     )
 
     private class RenderLayer(
@@ -67,6 +72,7 @@ internal object ItemModelRenderer {
         val display: JsonObject?,
         val guiLight: String?,
         val tints: List<Color?>,
+        val is3d: Boolean,
     )
 
     private class Vertex(
@@ -89,7 +95,12 @@ internal object ItemModelRenderer {
      * Renders [item] into a [size]x[size] transparent [BufferedImage], or returns null when no model or texture
      * could be resolved from [assets] (so the caller can fall back to direct texture or missing-icon rendering).
      */
-    fun render(assets: MinecraftAssets, item: ItemSnapshot, size: Int): BufferedImage? {
+    fun render(
+        assets: MinecraftAssets,
+        item: ItemSnapshot,
+        size: Int,
+        postProcess: ((BufferedImage) -> Unit)? = null,
+    ): BufferedImage? {
         val selected = assets.resolveItemModels(item)
         if (selected.isEmpty()) return null
 
@@ -109,7 +120,7 @@ internal object ItemModelRenderer {
                 hasAnyTexture = true
             }
             val effectiveLight = baked.guiLight ?: if (isElements) "side" else "front"
-            layers.add(RenderLayer(transformed, baked.guiDisplay, effectiveLight, entry.tints))
+            layers.add(RenderLayer(transformed, baked.guiDisplay, effectiveLight, entry.tints, is3d = isElements))
         }
         if (layers.isEmpty() || !hasAnyTexture) return null
 
@@ -129,7 +140,13 @@ internal object ItemModelRenderer {
             for (quad in layer.quads) {
                 val normal = apply(matrix, quad.normal)
                 if (normal[2] <= 1e-6) continue
-                val lit = if (flat) 1.0 else sideLight(apply(matrix, DIRECTIONS[quad.direction] ?: quad.normal))
+                val lit = if (!quad.shade) {
+                    1.0
+                } else {
+                    val litNormal = apply(matrix, DIRECTIONS[quad.direction] ?: quad.normal)
+                    if (flat) mixLight(litNormal, FLAT_LIGHT_0, FLAT_LIGHT_1)
+                    else mixLight(litNormal, SIDE_LIGHT_0, SIDE_LIGHT_1)
+                }
                 val tex = quad.texture?.let(::loadTex)
                 val tint = if (quad.tintIndex >= 0) layer.tints.getOrNull(quad.tintIndex) else null
                 val verts = Array(4) { i ->
@@ -151,7 +168,7 @@ internal object ItemModelRenderer {
                         v = quad.uvs[i][1],
                     )
                 }
-                prepared.add(PreparedQuad(verts, tex, tint, lit, translucent = flat || quad.translucent))
+                prepared.add(PreparedQuad(verts, tex, tint, lit, translucent = !layer.is3d || quad.translucent))
             }
         }
         if (prepared.isEmpty()) return null
@@ -164,7 +181,9 @@ internal object ItemModelRenderer {
             fillTriangle(pixels, depth, workSize, pq.vertices[0], pq.vertices[2], pq.vertices[3], pq.tex, pq.tint, pq.lit, pq.translucent)
         }
 
-        return toBufferedImage(pixels, workSize, size, oversample)
+        val img = toBufferedImage(pixels, workSize, size, oversample)
+        postProcess?.invoke(img)
+        return img
     }
 
     private fun hasFlatLayers(model: BakedModel): Boolean =
@@ -207,6 +226,7 @@ internal object ItemModelRenderer {
             val obj = elem as? JsonObject ?: continue
             val from = vec3(obj["from"], 0.0)
             val to = vec3(obj["to"], 16.0)
+            val shade = obj["shade"]?.jsonPrimitive?.booleanOrNull ?: true
             val rotObj = obj["rotation"] as? JsonObject
             val faces = obj["faces"] as? JsonObject ?: continue
 
@@ -279,6 +299,7 @@ internal object ItemModelRenderer {
                         texture = texRef?.value,
                         translucent = texRef?.forceTranslucent == true,
                         tintIndex = tintIndex,
+                        shade = shade,
                     )
                 )
             }
@@ -299,7 +320,7 @@ internal object ItemModelRenderer {
                 doubleArrayOf(l[0] + move[0], l[1] + move[1], l[2] + move[2])
             }
             val newNormal = apply(left, apply(right, q.normal))
-            Quad(newPos, q.uvs, newNormal, nearestDirection(newNormal), q.texture, q.translucent, q.tintIndex)
+            Quad(newPos, q.uvs, newNormal, nearestDirection(newNormal), q.texture, q.translucent, q.tintIndex, q.shade)
         }
     }
 
@@ -463,9 +484,9 @@ internal object ItemModelRenderer {
         return Triple(matrix, scale, trans)
     }
 
-    private fun sideLight(n: DoubleArray): Double {
-        val a = max(0.0, n[0] * LIGHT_0[0] + n[1] * LIGHT_0[1] + n[2] * LIGHT_0[2])
-        val b = max(0.0, n[0] * LIGHT_1[0] + n[1] * LIGHT_1[1] + n[2] * LIGHT_1[2])
+    private fun mixLight(n: DoubleArray, light0: DoubleArray, light1: DoubleArray): Double {
+        val a = max(0.0, n[0] * light0[0] + n[1] * light0[1] + n[2] * light0[2])
+        val b = max(0.0, n[0] * light1[0] + n[1] * light1[1] + n[2] * light1[2])
         return min(1.0, (a + b) * DIFFUSE + AMBIENT)
     }
 

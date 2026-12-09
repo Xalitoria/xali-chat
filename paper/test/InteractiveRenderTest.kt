@@ -4,6 +4,7 @@ import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ContainerSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.CustomModelDataSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InventorySnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
+import mc.xalitoria.chat.paper.modal.ic.ItemModelRenderer
 import mc.xalitoria.chat.paper.modal.ic.MinecraftAssets
 import mc.xalitoria.chat.paper.modal.ic.MinecraftFont
 import mc.xalitoria.chat.paper.modal.ic.MinecraftImages
@@ -415,6 +416,42 @@ class InteractiveRenderTest {
                 "assets/nexo/models/item/blade_2d.json" to """
                     { "parent": "minecraft:builtin/generated", "textures": { "layer0": "nexo:item/blade_tex" } }
                 """.trimIndent().toByteArray(Charsets.UTF_8),
+                // Blockbench 3D model with gui_light="front" (must still shade faces using Minecraft ITEMS_FLAT lighting)
+                "assets/nexo/models/item/furniture_front.json" to """
+                    {
+                      "gui_light": "front",
+                      "textures": { "0": "nexo:item/blade_tex" },
+                      "display": { "gui": { "rotation": [30, 225, 0], "scale": [0.625, 0.625, 0.625] } },
+                      "elements": [
+                        {
+                          "from": [0, 0, 0], "to": [16, 16, 16],
+                          "faces": {
+                            "up": { "texture": "#0" },
+                            "east": { "texture": "#0" },
+                            "north": { "texture": "#0" }
+                          }
+                        }
+                      ]
+                    }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
+                "assets/nexo/models/item/furniture_unshaded.json" to """
+                    {
+                      "gui_light": "side",
+                      "textures": { "0": "nexo:item/blade_tex" },
+                      "display": { "gui": { "rotation": [30, 225, 0], "scale": [0.625, 0.625, 0.625] } },
+                      "elements": [
+                        {
+                          "from": [0, 0, 0], "to": [16, 16, 16],
+                          "shade": false,
+                          "faces": {
+                            "up": { "texture": "#0" },
+                            "east": { "texture": "#0" },
+                            "north": { "texture": "#0" }
+                          }
+                        }
+                      ]
+                    }
+                """.trimIndent().toByteArray(Charsets.UTF_8),
                 // Legacy overrides inside models/item/paper.json
                 "assets/minecraft/models/item/paper.json" to """
                     {
@@ -485,6 +522,36 @@ class InteractiveRenderTest {
                 assertEquals(48, iconImg.width)
                 assertEquals(48, iconImg.height)
                 assertTrue(hasVisiblePixels(iconImg), "3D Blockbench composite Nexo item should render visible pixels")
+
+                // 3D model with gui_light="front" must still apply Minecraft ITEMS_FLAT directional face shading
+                val frontLitItem = compositeItem.copy(
+                    itemModelKey = "nexo:furniture_front",
+                    customModelDataFull = CustomModelDataSnapshot(),
+                )
+                val frontLitImg = ItemModelRenderer.render(assets, frontLitItem, size = 32)!!
+                val topBrightness = (frontLitImg.getRGB(16, 7) ushr 16) and 0xFF
+                val leftBrightness = (frontLitImg.getRGB(9, 20) ushr 16) and 0xFF
+                val rightBrightness = (frontLitImg.getRGB(23, 20) ushr 16) and 0xFF
+                assertTrue(topBrightness > leftBrightness && leftBrightness > rightBrightness,
+                    "gui_light=front 3D model should shade top ($topBrightness) > left ($leftBrightness) > right ($rightBrightness)")
+                assertTrue(rightBrightness in 145..170, "ITEMS_FLAT right face should be ~0.622*255=159, got $rightBrightness")
+
+                // Element with shade=false stays full brightness on all faces
+                val unshadedItem = compositeItem.copy(
+                    itemModelKey = "nexo:furniture_unshaded",
+                    customModelDataFull = CustomModelDataSnapshot(),
+                )
+                val unshadedImg = ItemModelRenderer.render(assets, unshadedItem, size = 32)!!
+                val unshadedRight = (unshadedImg.getRGB(23, 20) ushr 16) and 0xFF
+                assertEquals(255, unshadedRight, "shade=false element must stay unshaded (255)")
+
+                // Flat 2D builtin/generated sprite stays full brightness (255) under ITEMS_FLAT
+                val flatItem = compositeItem.copy(
+                    itemModelKey = "nexo:variant_staff",
+                    customModelDataFull = CustomModelDataSnapshot(strings = ["plain"]),
+                )
+                val flatImg = ItemModelRenderer.render(assets, flatItem, size = 32)!!
+                assertEquals(255, (flatImg.getRGB(16, 16) ushr 16) and 0xFF, "Flat 2D sprite should remain full brightness")
 
                 val tipImg = ImageIO.read(
                     ByteArrayInputStream(images.renderTooltip(compositeItem.tooltipLines, tooltipStyle = compositeItem.tooltipStyle))

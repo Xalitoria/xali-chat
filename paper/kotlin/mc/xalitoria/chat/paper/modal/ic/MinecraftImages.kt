@@ -18,6 +18,10 @@ import java.awt.geom.AffineTransform
 import java.awt.image.BufferedImage
 import java.io.ByteArrayOutputStream
 import javax.imageio.ImageIO
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.sin
 
 /**
  * Pure Java2D pixel-art renderer producing PNG bytes for Discord embeds: item icons (2D & isometric 3D cubes),
@@ -238,30 +242,32 @@ class MinecraftImages(private val assets: MinecraftAssets) {
     }
 
     private fun renderItemImage(item: ItemSnapshot, size: Int): BufferedImage {
+        val rendered = ItemModelRenderer.render(
+            assets = assets,
+            item = item,
+            size = size,
+            postProcess = if (item.enchanted) ::applyEnchantGlint else null,
+        )
+        if (rendered != null) return rendered
+
         val out = BufferedImage(size, size, BufferedImage.TYPE_INT_ARGB)
         val g = out.createGraphics()
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
 
-        val rendered3d = ItemModelRenderer.render(assets, item, size)
-        val drawn = if (rendered3d != null) {
-            g.drawImage(rendered3d, 0, 0, size, size, null)
-            true
-        } else {
-            when (val resolved = assets.resolveItemModel(item.itemModelKey, item.customModelData)) {
-                is ResolvedModel.Flat -> drawFlatLayers(g, resolved.layers, item.tintColor, size)
-                is ResolvedModel.Cube -> drawIsometricCube(g, resolved, size)
-                null -> {
-                    // Direct texture fallback when item model JSON is absent
-                    val [ns, path] = MinecraftAssets.splitKey(item.materialKey)
-                    val tex = assets.image("assets/$ns/textures/item/$path.png")
-                        ?: assets.image("assets/$ns/textures/block/$path.png")
-                    if (tex != null) {
-                        val frame = cropSquareFrame(tex)
-                        val tinted = if (item.tintColor != null) tintImage(frame, item.tintColor) else frame
-                        g.drawImage(tinted, 0, 0, size, size, null)
-                        true
-                    } else false
-                }
+        val drawn = when (val resolved = assets.resolveItemModel(item.itemModelKey, item.customModelData)) {
+            is ResolvedModel.Flat -> drawFlatLayers(g, resolved.layers, item.tintColor, size)
+            is ResolvedModel.Cube -> drawIsometricCube(g, resolved, size)
+            null -> {
+                // Direct texture fallback when item model JSON is absent
+                val [ns, path] = MinecraftAssets.splitKey(item.materialKey)
+                val tex = assets.image("assets/$ns/textures/item/$path.png")
+                    ?: assets.image("assets/$ns/textures/block/$path.png")
+                if (tex != null) {
+                    val frame = cropSquareFrame(tex)
+                    val tinted = if (item.tintColor != null) tintImage(frame, item.tintColor) else frame
+                    g.drawImage(tinted, 0, 0, size, size, null)
+                    true
+                } else false
             }
         }
         if (!drawn) drawMissingIcon(g, item, size)
@@ -358,17 +364,47 @@ class MinecraftImages(private val assets: MinecraftAssets) {
         return dst
     }
 
-    /** Subtle diagonal violet sheen over opaque pixels of enchanted items. */
+    /** Additive violet enchantment glint using vanilla `enchanted_glint_item.png` (or a smooth sinusoidal fallback). */
     private fun applyEnchantGlint(img: BufferedImage) {
         val w = img.width
         val h = img.height
+        val glint = assets.image("assets/minecraft/textures/misc/enchanted_glint_item.png")
+        if (glint != null && glint.width > 0 && glint.height > 0) {
+            val angle = 10.0 * PI / 180.0
+            val c = cos(angle)
+            val s = sin(angle)
+            val gw = glint.width
+            val gh = glint.height
+            for (y in 0 until h) {
+                for (x in 0 until w) {
+                    val argb = img.getRGB(x, y)
+                    val a = (argb ushr 24) and 0xFF
+                    if (a < 16) continue
+                    val u = ((x + 0.5) / w) * 8.0
+                    val v = ((y + 0.5) / h) * 8.0
+                    val gu = u * c - v * s
+                    val gv = u * s + v * c
+                    val tx = ((floor((gu - floor(gu)) * gw).toInt() % gw) + gw) % gw
+                    val ty = ((floor((gv - floor(gv)) * gh).toInt() % gh) + gh) % gh
+                    val gRgb = glint.getRGB(tx, ty)
+                    val sr = (((gRgb ushr 16) and 0xFF) / 255.0) * 0.75
+                    val sg = (((gRgb ushr 8) and 0xFF) / 255.0) * 0.75
+                    val sb = ((gRgb and 0xFF) / 255.0) * 0.75
+                    val r = (((argb ushr 16) and 0xFF) + (sr * sr * 255.0).toInt()).coerceIn(0, 255)
+                    val gr = (((argb ushr 8) and 0xFF) + (sg * sg * 255.0).toInt()).coerceIn(0, 255)
+                    val b = ((argb and 0xFF) + (sb * sb * 255.0).toInt()).coerceIn(0, 255)
+                    img.setRGB(x, y, (a shl 24) or (r shl 16) or (gr shl 8) or b)
+                }
+            }
+            return
+        }
         for (y in 0 until h) {
             for (x in 0 until w) {
                 val argb = img.getRGB(x, y)
                 val a = (argb ushr 24) and 0xFF
                 if (a < 16) continue
-                val band = ((x + y) * 3 / (w.coerceAtLeast(1))) % 3
-                val boost = if (band == 0) 0.24f else 0.12f
+                val wave = 0.5 + 0.5 * sin(((x + y).toDouble() / w.coerceAtLeast(1)) * PI * 3.0)
+                val boost = (0.08 + 0.16 * wave).toFloat()
                 val r = (((argb ushr 16) and 0xFF) * (1f - boost) + 175 * boost).toInt().coerceIn(0, 255)
                 val gr = (((argb ushr 8) and 0xFF) * (1f - boost) + 85 * boost).toInt().coerceIn(0, 255)
                 val b = ((argb and 0xFF) * (1f - boost) + 255 * boost).toInt().coerceIn(0, 255)
