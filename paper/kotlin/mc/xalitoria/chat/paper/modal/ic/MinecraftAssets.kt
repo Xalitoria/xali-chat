@@ -14,7 +14,9 @@ import kotlinx.serialization.json.jsonPrimitive
 import mc.xalitoria.chat.paper.external.NexoHook
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
 import java.awt.Color
+import java.awt.color.ColorSpace
 import java.awt.image.BufferedImage
+import java.awt.image.DataBuffer
 import java.io.ByteArrayInputStream
 import java.net.URI
 import java.net.http.HttpClient
@@ -238,14 +240,37 @@ class MinecraftAssets(
         null
     }
 
-    /** Reads and caches a PNG image from the sources. */
+    /** Reads and caches a PNG image from the sources, preserving raw sRGB values for grayscale PNGs. */
     fun image(entryPath: String): BufferedImage? {
         if (imageCache.containsKey(entryPath)) return imageCache[entryPath]
-        val decoded = bytes(entryPath)?.let { raw ->
-            runCatching { ImageIO.read(ByteArrayInputStream(raw)) }.getOrNull()
-        }
+        val decoded = bytes(entryPath)?.let(::decodeImage)
         imageCache[entryPath] = decoded
         return decoded
+    }
+
+    private fun decodeImage(raw: ByteArray): BufferedImage? {
+        val decoded = runCatching { ImageIO.read(ByteArrayInputStream(raw)) }.getOrNull() ?: return null
+        if (decoded.colorModel.colorSpace.type != ColorSpace.TYPE_GRAY) return decoded
+        // Java's ImageIO treats grayscale PNGs as linear CS_GRAY and gamma-boosts them on getRGB()/drawImage()
+        // (e.g. vanilla stone.png avg 125.5 becomes ~186). Copy raw sRGB gray samples directly into TYPE_INT_ARGB.
+        val w = decoded.width
+        val h = decoded.height
+        val raster = decoded.raster
+        val hasAlpha = decoded.colorModel.hasAlpha() && raster.numBands >= 2
+        val is16Bit = raster.transferType == DataBuffer.TYPE_USHORT
+        val out = BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val gRaw = raster.getSample(x, y, 0)
+                val gray = (if (is16Bit) gRaw ushr 8 else gRaw).coerceIn(0, 255)
+                val alpha = if (hasAlpha) {
+                    val aRaw = raster.getSample(x, y, 1)
+                    (if (is16Bit) aRaw ushr 8 else aRaw).coerceIn(0, 255)
+                } else 255
+                out.setRGB(x, y, (alpha shl 24) or (gray shl 16) or (gray shl 8) or gray)
+            }
+        }
+        return out
     }
 
     /** Reads and caches a JSON object from the highest-priority source (tolerating trailing commas). */

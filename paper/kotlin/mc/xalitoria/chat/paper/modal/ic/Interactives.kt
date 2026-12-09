@@ -640,7 +640,7 @@ class Interactives(private val plugin: XaliChat) : Listener {
     private fun render(token: Token, player: Player, config: MainConfig.InteractiveChat): ((String) -> Component)? = when (token) {
         Token.ITEM -> player.inventory.itemInMainHand.takeUnless { it.isEmpty }?.let(::itemComponent)?.let { comp -> { comp } }
         Token.INVENTORY -> snapshotRenderer(
-            token, player, msg.inventoryTitle(player.name), size = 54, slots = inventorySlots(player),
+            token, player, msg.inventoryTitle(player.name), size = INVENTORY_VIEW_SIZE, slots = inventorySlots(player),
             replacementTemplate = config.inventory.replacement,
         )
         Token.ENDER -> snapshotRenderer(
@@ -679,13 +679,13 @@ class Interactives(private val plugin: XaliChat) : Listener {
         return { matched -> renderSnapshotComponent(expandedTemplate, playerName, matched, hover, click) }
     }
 
-    /** Storage rows first, then the hotbar, armor (helmet first) and offhand, laid out on a double chest. */
+    /** Armor (helmet first) and offhand on row 0, then 3 storage rows (rows 1..3), then hotbar (row 4) on a 5-row chest. */
     private fun inventorySlots(player: Player): Map<Int, ItemStack?> = buildMap {
+        player.inventory.armorContents.reversed().forEachIndexed { slot, item -> put(slot, item) }
+        put(OFFHAND_SLOT, player.inventory.itemInOffHand)
         val contents = player.inventory.storageContents
-        contents.drop(HOTBAR).forEachIndexed { slot, item -> put(slot, item) }
-        contents.take(HOTBAR).forEachIndexed { slot, item -> put(slot + ARMOR_ROW - HOTBAR, item) }
-        player.inventory.armorContents.reversed().forEachIndexed { slot, item -> put(ARMOR_ROW + slot, item) }
-        put(ARMOR_ROW + 5, player.inventory.itemInOffHand)
+        contents.drop(HOTBAR).forEachIndexed { slot, item -> put(STORAGE_ROW + slot, item) }
+        contents.take(HOTBAR).forEachIndexed { slot, item -> put(HOTBAR_ROW + slot, item) }
     }
 
     /** Runs [block] on the thread that owns [this] (the region thread on Folia), waiting briefly for the result. */
@@ -831,6 +831,9 @@ class Interactives(private val plugin: XaliChat) : Listener {
         const val ID_LENGTH = 8
         const val TIMEOUT_SECONDS = 2L
         const val HOTBAR = 9
-        const val ARMOR_ROW = 45
+        const val OFFHAND_SLOT = 5
+        const val STORAGE_ROW = 9
+        const val HOTBAR_ROW = 36
+        const val INVENTORY_VIEW_SIZE = 45
     }
 }

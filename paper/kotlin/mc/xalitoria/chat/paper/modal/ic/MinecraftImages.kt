@@ -380,16 +380,34 @@ class MinecraftImages(private val assets: MinecraftAssets) {
                     val argb = img.getRGB(x, y)
                     val a = (argb ushr 24) and 0xFF
                     if (a < 16) continue
-                    val u = ((x + 0.5) / w) * 8.0
-                    val v = ((y + 0.5) / h) * 8.0
+                    val u = (x + 0.5) / w
+                    val v = (y + 0.5) / h
                     val gu = u * c - v * s
                     val gv = u * s + v * c
-                    val tx = ((floor((gu - floor(gu)) * gw).toInt() % gw) + gw) % gw
-                    val ty = ((floor((gv - floor(gv)) * gh).toInt() % gh) + gh) % gh
-                    val gRgb = glint.getRGB(tx, ty)
-                    val sr = (((gRgb ushr 16) and 0xFF) / 255.0) * 0.75
-                    val sg = (((gRgb ushr 8) and 0xFF) / 255.0) * 0.75
-                    val sb = ((gRgb and 0xFF) / 255.0) * 0.75
+                    val fx = (gu - floor(gu)) * gw
+                    val fy = (gv - floor(gv)) * gh
+                    val x0 = ((floor(fx).toInt() % gw) + gw) % gw
+                    val y0 = ((floor(fy).toInt() % gh) + gh) % gh
+                    val x1 = (x0 + 1) % gw
+                    val y1 = (y0 + 1) % gh
+                    val tx = fx - floor(fx)
+                    val ty = fy - floor(fy)
+                    val g00 = glint.getRGB(x0, y0)
+                    val g10 = glint.getRGB(x1, y0)
+                    val g01 = glint.getRGB(x0, y1)
+                    val g11 = glint.getRGB(x1, y1)
+                    fun bilerp(shift: Int): Double {
+                        val c00 = ((g00 ushr shift) and 0xFF).toDouble()
+                        val c10 = ((g10 ushr shift) and 0xFF).toDouble()
+                        val c01 = ((g01 ushr shift) and 0xFF).toDouble()
+                        val c11 = ((g11 ushr shift) and 0xFF).toDouble()
+                        val top = c00 + (c10 - c00) * tx
+                        val bot = c01 + (c11 - c01) * tx
+                        return top + (bot - top) * ty
+                    }
+                    val sr = (bilerp(16) / 255.0) * 0.65
+                    val sg = (bilerp(8) / 255.0) * 0.65
+                    val sb = (bilerp(0) / 255.0) * 0.65
                     val r = (((argb ushr 16) and 0xFF) + (sr * sr * 255.0).toInt()).coerceIn(0, 255)
                     val gr = (((argb ushr 8) and 0xFF) + (sg * sg * 255.0).toInt()).coerceIn(0, 255)
                     val b = ((argb and 0xFF) + (sb * sb * 255.0).toInt()).coerceIn(0, 255)

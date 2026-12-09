@@ -553,6 +553,21 @@ class InteractiveRenderTest {
                 val flatImg = ItemModelRenderer.render(assets, flatItem, size = 32)!!
                 assertEquals(255, (flatImg.getRGB(16, 16) ushr 16) and 0xFF, "Flat 2D sprite should remain full brightness")
 
+                // Grayscale PNGs (like vanilla stone.png) must keep exact sRGB sample values without Java's linear->sRGB gamma boost
+                val grayImg = BufferedImage(16, 16, BufferedImage.TYPE_BYTE_GRAY).apply {
+                    for (y in 0 until 16) for (x in 0 until 16) raster.setSample(x, y, 0, 125)
+                }
+                val grayEntries = mapOf("assets/minecraft/textures/block/test_gray.png" to pngBytes(grayImg))
+                MinecraftAssets().use { grayAssets ->
+                    grayAssets.loadSources(memoryOverlays = ["gray" to grayEntries], archivePaths = [])
+                    val decoded = grayAssets.image("assets/minecraft/textures/block/test_gray.png")!!
+                    val sample = Color(decoded.getRGB(8, 8), true)
+                    assertEquals(125, sample.red, "Grayscale PNG must preserve raw sRGB value 125 (not gamma-boosted ~186)")
+                    assertEquals(125, sample.green)
+                    assertEquals(125, sample.blue)
+                    assertEquals(255, sample.alpha)
+                }
+
                 val tipImg = ImageIO.read(
                     ByteArrayInputStream(images.renderTooltip(compositeItem.tooltipLines, tooltipStyle = compositeItem.tooltipStyle))
                 )
@@ -707,6 +722,15 @@ class InteractiveRenderTest {
                 val grassImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(grass, 64)))
                 assertEquals(64, grassImg.width)
                 assertTrue(hasVisiblePixels(grassImg))
+
+                // Real vanilla stone.png is an 8-bit grayscale PNG; verify it decodes around ~125 (not gamma-boosted ~186).
+                val stoneTex = assets.image("assets/minecraft/textures/block/stone.png")!!
+                var stoneSum = 0L
+                for (y in 0 until stoneTex.height) for (x in 0 until stoneTex.width) {
+                    stoneSum += (stoneTex.getRGB(x, y) ushr 16) and 0xFF
+                }
+                val stoneAvg = stoneSum.toDouble() / (stoneTex.width * stoneTex.height)
+                assertTrue(stoneAvg in 115.0..135.0, "Vanilla stone.png avg sRGB should be ~125.5, got $stoneAvg")
 
                 val tipImg = ImageIO.read(ByteArrayInputStream(images.renderTooltip(sword.tooltipLines)))
                 assertTrue(tipImg.width > 80 && tipImg.height > 40)
