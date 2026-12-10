@@ -1128,6 +1128,7 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
 | `chat/paper` `InteractiveChatConfigTest` | `interactive-chat` YAML schema (`config-version`, `private-messages`, per-type `enable` and `placeholders`, `inventory`/`ender-chest` `replacement`, `custom` entries, blank/null filtering, legacy scalar and `replacements` decoding), single-pass longest-first expansion with tag-injection safety, private-message & SocialSpy body composition with JSON round-trip, and comment-preserving `config.yml` v1-to-v2 auto-migration with backups. |
 | `chat/paper` `CommandOverridesTest` | `command-overrides` defaults, partial YAML decoding, serialized comments, and `XCommand.resolveAliases` with plain overrides enabled vs disabled. |
+| `chat/paper` `DiscordComponentIdsTest` | DiscordSRV interactive select-menu and book-button component IDs: `ComponentIdentifier` pattern compliance, per-instance ownership routing across servers sharing a Discord bot, legacy/malformed ID rejection, and slot-option value parsing. |
 
 ```console
 user $ ./gradlew :chat:common:test :chat:paper:test

@@ -55,6 +55,9 @@ class DiscordSRVAddon(
 ) {
     private val images = MinecraftImages(assets)
 
+    /** Unique per-JVM tag embedded in component IDs so multiple servers on one Discord bot never race on interactions. */
+    private val instanceId: String = newSessionId()
+
     /** Bridges [GameChatMessagePreProcessEvent] -> [GameChatMessagePostProcessEvent] by event identity. */
     private val pending: MutableMap<GameChatMessagePreProcessEvent, InteractiveCapture> =
         Collections.synchronizedMap(IdentityHashMap())
@@ -187,40 +190,63 @@ class DiscordSRVAddon(
     @Subscribe
     fun onSelectMenu(event: DiscordSelectMenuInteractionEvent) {
         val id = event.identifier ?: return
-        if (id.extensionName != EXTENSION || !id.identifier.startsWith("inv_")) return
-        val sessionKey = id.identifier.removePrefix("inv_").substringBefore('_')
-        val session = slotSessions[sessionKey]?.takeIf { System.currentTimeMillis() < it.expiresAt }
+        if (id.extensionName != EXTENSION) return
+        val parsed = DiscordComponentIds.parseSlotMenu(id.identifier) ?: return
+        if (!parsed.belongsTo(instanceId)) return
+        val session = slotSessions[parsed.sessionKey]?.takeIf { System.currentTimeMillis() < it.expiresAt }
         val selected = event.asJDA().values.firstOrNull()?.toString()
-        val slot = selected?.substringAfterLast('_')?.toIntOrNull()
+        val slot = DiscordComponentIds.parseSelectedSlot(selected)
         val item = if (session != null && slot != null) session.slots[slot] else null
 
-        event.asJDA().deferReply(true).queue {
-            val reply = if (item == null || session == null) {
-                SendableDiscordMessage.builder().setContent(EXPIRED_MESSAGE).build()
-            } else {
-                buildItemMessage(session.owner, item)
-            }
-            event.hook().editOriginal(reply).whenFailed { debug("Discord slot inspect reply failed: {0}", it) }
+        if (item == null || session == null) {
+            event.asJDA().reply(EXPIRED_MESSAGE).setEphemeral(true).queue(
+                {},
+                { debug("Discord slot expired reply failed: {0}", it) },
+            )
+            return
         }
+
+        event.asJDA().deferReply(true).queue(
+            {
+                val reply = try {
+                    buildItemMessage(session.owner, item)
+                } catch (e: Exception) {
+                    plugin.logger.warning("Failed to render Discord slot preview for ${session.owner}: ${e.message}")
+                    debug("Discord slot inspect render error: {0}", e)
+                    SendableDiscordMessage.builder().setContent(RENDER_ERROR_MESSAGE).build()
+                }
+                event.hook().editOriginal(reply).whenFailed { debug("Discord slot inspect reply failed: {0}", it) }
+            },
+            { debug("Discord slot inspect defer failed: {0}", it) },
+        )
     }
 
     @Subscribe
     fun onButton(event: DiscordButtonInteractionEvent) {
         val id = event.identifier ?: return
-        if (id.extensionName != EXTENSION || !id.identifier.startsWith("book_")) return
-        val parts = id.identifier.split('_') // book_<sessionId>_<action>[_<page>]
-        if (parts.size < 3) return
-        val session = bookSessions[parts[1]]?.takeIf { System.currentTimeMillis() < it.expiresAt }
+        if (id.extensionName != EXTENSION) return
+        val parsed = DiscordComponentIds.parseBookButton(id.identifier) ?: return
+        if (!parsed.belongsTo(instanceId)) return
+        val session = bookSessions[parsed.sessionKey]?.takeIf { System.currentTimeMillis() < it.expiresAt }
         if (session == null) {
             event.sendMessage(SendableDiscordMessage.builder().setContent(EXPIRED_MESSAGE).build(), true)
                 .whenFailed { debug("Discord book expired reply failed: {0}", it) }
             return
         }
-        val action = parts[2]
-        val page = parts.getOrNull(3)?.toIntOrNull() ?: 0
-        val message = buildBookPageMessage(parts[1], session, page)
-        val task = if (action == "open") event.sendMessage(message, true) else event.editMessage(message)
-        task.whenFailed { debug("Discord book reply failed: {0}", it) }
+        val defer = if (parsed.action == "open") event.asJDA().deferReply(true) else event.asJDA().deferEdit()
+        defer.queue(
+            {
+                val message = try {
+                    buildBookPageMessage(parsed.sessionKey, session, parsed.page)
+                } catch (e: Exception) {
+                    plugin.logger.warning("Failed to render Discord book preview for ${session.owner}: ${e.message}")
+                    debug("Discord book render error: {0}", e)
+                    SendableDiscordMessage.builder().setContent(RENDER_ERROR_MESSAGE).build()
+                }
+                event.hook().editOriginal(message).whenFailed { debug("Discord book reply failed: {0}", it) }
+            },
+            { debug("Discord book defer failed: {0}", it) },
+        )
     }
 
     @Subscribe
@@ -294,7 +320,7 @@ class DiscordSRVAddon(
             val key = newSessionId()
             bookSessions[key] = BookSession(owner, book, color, System.currentTimeMillis() + SESSION_TTL_MS)
             val button = DiscordButton.builder(
-                ComponentIdentifier.of(EXTENSION, "book_${key}_open_0"),
+                ComponentIdentifier.of(EXTENSION, DiscordComponentIds.bookButton(instanceId, key, "open", 0)),
                 DiscordButton.Style.SECONDARY,
             ).setLabel("Read Book (${book.pages.size} ${if (book.pages.size == 1) "page" else "pages"})").build()
             rows.add(arrayOf(button))
@@ -318,7 +344,7 @@ class DiscordSRVAddon(
             val qty = if (item.amount > 1) " x${item.amount}" else ""
             val label = "${slot + 1} - $name$qty".take(100)
             DiscordOptionSelectMenu.Option(
-                ComponentIdentifier.of(EXTENSION, "slot_$slot"),
+                ComponentIdentifier.of(EXTENSION, DiscordComponentIds.slotOption(slot)),
                 label,
                 null,
                 false,
@@ -328,7 +354,7 @@ class DiscordSRVAddon(
         options.chunked(25).forEachIndexed { pageIndex, chunk ->
             if (rows.size >= MAX_ACTION_ROWS) return
             val menu = DiscordOptionSelectMenu(
-                ComponentIdentifier.of(EXTENSION, "inv_${key}_$pageIndex"),
+                ComponentIdentifier.of(EXTENSION, DiscordComponentIds.slotMenu(instanceId, key, pageIndex)),
                 false,
                 false,
                 placeholder.take(100),
@@ -359,11 +385,11 @@ class DiscordSRVAddon(
             .addAttachment(ByteArrayInputStream(png), file)
         if (total > 1) {
             val prev = DiscordButton.builder(
-                ComponentIdentifier.of(EXTENSION, "book_${sessionKey}_prev_${(clamped - 1).coerceAtLeast(0)}"),
+                ComponentIdentifier.of(EXTENSION, DiscordComponentIds.bookButton(instanceId, sessionKey, "prev", (clamped - 1).coerceAtLeast(0))),
                 DiscordButton.Style.SECONDARY,
             ).setLabel("◀ Previous").setDisabled(clamped <= 0).build()
             val next = DiscordButton.builder(
-                ComponentIdentifier.of(EXTENSION, "book_${sessionKey}_next_${(clamped + 1).coerceAtMost(total - 1)}"),
+                ComponentIdentifier.of(EXTENSION, DiscordComponentIds.bookButton(instanceId, sessionKey, "next", (clamped + 1).coerceAtMost(total - 1))),
                 DiscordButton.Style.SECONDARY,
             ).setLabel("Next ▶").setDisabled(clamped >= total - 1).build()
             builder.addActionRow(prev, next)
@@ -401,6 +427,7 @@ class DiscordSRVAddon(
         const val MAX_ACTION_ROWS = 5
         const val SESSION_TTL_MS = 15 * 60 * 1000L
         const val EXPIRED_MESSAGE = "This interactive preview has expired."
+        const val RENDER_ERROR_MESSAGE = "Could not render this interactive preview."
         val INVENTORY_COLOR = DiscordColor(0x55, 0xFF, 0xFF)
         val ENDER_COLOR = DiscordColor(0xFF, 0x55, 0xFF)
 
