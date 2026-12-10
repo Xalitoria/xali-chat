@@ -4,15 +4,15 @@
 
 ## Features
 
-- **Public chat and signs** — Legacy `&` codes, `&#RRGGBB` hex colors, CMI gradients (`{#a0a>}text{#fff<}`), MiniMessage tags, clickable URLs (`<prefix>.link`), Vault prefixes/suffixes/groups, PlaceholderAPI (including `%rel_...%`), and Nexo `<glyph:...>` / `<shift:...>` expansion.
-- **Interactive chat tokens** — `[item]`, `[inv]`, `[ender]`, `[ping]`, and administrator-defined `custom` tokens in public chat and private messages, with read-only `/xview` previews and rendered PNG embeds (items, tooltips, shulker boxes, books, inventories, ender chests) for DiscordSRV-Ascension.
-- **Private messaging** — Local and cross-server `/msg`, `/reply`, `/ignore`, `/silence` (`players`, `broadcasts`, `messages`), and `/msgtoggle`, with vanish awareness, cross-server tab completion, and `PrivateMessageGate` support.
-- **Nicknames** — Local or shared-database nicknames with formatting and uniqueness checks, or automatic delegation to EssentialsX or CMI.
-- **Character filter** — Optional basic ASCII filter (`allow`, `alert`, `strip`, `block`) that preserves plugin-supplied private-use glyphs.
-- **Command and social spy** — Live spying and database history with independent numeric priorities (`xalichat.admin.spy.command.<n>`, `xalichat.admin.spy.social.<n>`), plus opt-in `command-spy` and `social-spy` channels for XaliStaff's client mod.
-- **Announcements** — Scheduled or manual action lists (`message`, `command`, `delay`, `condition`) synced across servers and Velocity over Redis while preserving YAML comments and layout.
-- **Logging and Plan web UI** — Batched SQLite, MariaDB, or MySQL logs for chat, namespaced commands (including Velocity commands), and optional private messages, searchable via `/chatlog` and Plan's `/xalichat` web page.
-- **Packet-level colors (`protocolor`)** — Optional PacketEvents (preferred) or ProtocolLib listeners for colored tab lists, scoreboards, boss bars, titles, items, and entity names.
+- **Public chat and signs** — Legacy `&` codes, `&#RRGGBB` hex, CMI gradients, MiniMessage, clickable URLs (`<prefix>.link`), Vault prefixes, PlaceholderAPI (`%rel_...%`), and Nexo glyphs.
+- **Interactive tokens** — `[item]`, `[inv]`, `[ender]`, `[ping]`, and custom tokens in chat and PMs, with read-only `/xview` previews and DiscordSRV-Ascension PNG embeds.
+- **Private messaging** — Local and cross-server `/msg`, `/reply`, `/ignore`, `/silence`, and `/msgtoggle`, with vanish awareness and `PrivateMessageGate` hooks.
+- **Nicknames** — Local SQLite or shared MariaDB/MySQL nicknames, or automatic delegation to EssentialsX or CMI.
+- **Character filter** — Optional ASCII filter (`allow`, `alert`, `strip`, `block`) that preserves plugin-supplied private-use glyphs.
+- **Command and social spy** — Live spying and database history with independent numeric priorities, plus XaliStaff client-mod tabs.
+- **Announcements** — Scheduled or manual action trees (`message`, `command`, `delay`, `condition`) synced over Redis while keeping YAML comments intact.
+- **Logging and Plan UI** — Batched SQLite/MariaDB/MySQL logs for chat, namespaced commands, and optional PMs, searchable via `/chatlog` and Plan's `/xalichat`.
+- **Packet colors (`protocolor`)** — Optional PacketEvents or ProtocolLib formatting for tab lists, scoreboards, boss bars, titles, items, and entity names.
 
 ## Platform and Dependency Summary
 
@@ -35,20 +35,38 @@
 ## Quick Start
 
 1. Place `xali-chat-<version>-paper.jar`, **PlaceholderAPI**, and **SignedVelocity** in `plugins/` on each Paper or Folia server.
-2. Start the server once with internet access so Paper downloads runtime libraries and generates `plugins/XaliChat/config.yml`, `language/en-us.yml`, and `announcements.yml`.
-3. Configure `chat-format`, `interactive-chat`, and `database` in `plugins/XaliChat/config.yml`, then run `/xalichat reload`. Restart after changing `database`, `command-overrides`, `plan`, or `nickname.enable`.
-4. For a Velocity network, place `xali-chat-<version>-velocity.jar` in Velocity's `plugins/`, match modern forwarding secrets between Velocity and Paper, and optionally configure shared MariaDB/MySQL and Redis.
+2. Start the server once with internet access to download runtime libraries and generate `plugins/XaliChat/config.yml`, `language/en-us.yml`, and `announcements.yml`.
+3. Configure your chat format and interactive tokens, then run `/xalichat reload`:
+
+**File:** `plugins/XaliChat/config.yml`
+```yaml
+chat-format: "{vault_prefix}{player}{vault_suffix}&7: &f{message}"
+protocolor: true
+
+interactive-chat:
+  enable: true
+  private-messages: true
+  item:
+    enable: true
+    placeholders: ["[item]", "[i]"]
+  inventory:
+    enable: true
+    placeholders: ["[inv]"]
+```
+
+4. For a Velocity network, add `xali-chat-<version>-velocity.jar` to Velocity's `plugins/`, match modern forwarding secrets, and configure shared MariaDB/MySQL and Redis. Restart after changing `database`, `command-overrides`, `plan`, or `nickname.enable`.
 
 See [Installation](Installation) for full standalone and network setup steps.
 
-## Wiki Pages
+## Documentation
 
-- **[Home](Home)** — Overview, platform matrix, and quick start.
-- **[Installation](Installation)** — Requirements, Paper/Folia and Velocity setup, forwarding secrets, database config, and building from source.
-- **[Configuration](Configuration)** — Example configs and reference for Paper `config.yml`, `language/<language>.yml`, and Velocity `config.yml`.
-- **[Channels and Formatting](Channels-and-Formatting)** — Chat format, color/MiniMessage syntax, clickable links, risky tags, `protocolor`, interactive tokens, character limits, PMs, `/ignore`/`/silence`, nicknames, and spy priorities.
-- **[Announcements and Network](Announcements-and-Network)** — Announcements, action trees, Redis sync, signed `xalichat:main` relay, `/chatlog`, Plan web UI, and XaliStaff history.
-- **[Commands and Permissions](Commands-and-Permissions)** — Command examples, LuckPerms setup, Paper and Velocity commands, `command-overrides`, and permissions.
-- **[Placeholders](Placeholders)** — Template examples, PlaceholderAPI and relational placeholders, built-in tokens, interactive tokens, and `SafeFiller` language placeholders.
-- **[Public API](Public-API)** — Gradle/Maven setup (`net.xalitoria.chat:api`) and Kotlin/Java examples for `PrivateMessageGate` and `NetworkPlayers`.
-- **[Troubleshooting](Troubleshooting)** — Common problems and fixes for proxy relay, Redis, DiscordSRV, interactive chat, databases, Plan, permissions, and command conflicts.
+| Page | Covers |
+|---|---|
+| [Installation](Installation) | Requirements, Paper/Folia and Velocity setup, forwarding secrets, databases, and building from source. |
+| [Configuration](Configuration) | Copy-paste single-server and network configs, Paper `config.yml`, `language/<lang>.yml`, and Velocity `config.yml`. |
+| [Channels and Formatting](Channels-and-Formatting) | Chat format, colors/MiniMessage, clickable links, risky tags, `protocolor`, interactive tokens, PMs, nicknames, and spy priorities. |
+| [Announcements and Network](Announcements-and-Network) | Announcements, action trees, Redis sync, signed `xalichat:main` relay, `/chatlog`, Plan web UI, and XaliStaff history. |
+| [Commands and Permissions](Commands-and-Permissions) | Command examples, LuckPerms setup, Paper/Velocity commands, `command-overrides`, and permissions. |
+| [Placeholders](Placeholders) | Template examples, PlaceholderAPI and `%rel_...%` placeholders, built-in tokens, interactive tokens, and `SafeFiller`. |
+| [Public API](Public-API) | Gradle/Maven setup (`net.xalitoria.chat:api`) and Kotlin/Java examples for `PrivateMessageGate` and `NetworkPlayers`. |
+| [Troubleshooting](Troubleshooting) | Cause-and-fix recipes for proxy relay, Redis, DiscordSRV, interactive chat, databases, Plan, and permissions. |

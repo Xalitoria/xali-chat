@@ -24,7 +24,7 @@
 - **Fix**:
   - Set `cross-server-messages: true` on both Paper servers and check Velocity's filter:
 
-    **File** `plugins/xalichat/config.yml`
+    **File:** `plugins/xalichat/config.yml`
     ```yaml
     cross-server-messages:
       enable: true
@@ -53,7 +53,7 @@
 - **Fix**:
   - Enable AOF persistence (or RDB snapshots) on a persistent volume:
 
-    **File** `redis.conf`
+    **File:** `redis.conf`
     ```conf
     appendonly yes
     appendfsync everysec
@@ -90,7 +90,7 @@
 - **Fix**:
   - Verify DiscordSRV-Ascension 3.0 is installed and check `plugins/XaliChat/config.yml`:
 
-    **File** `plugins/XaliChat/config.yml`
+    **File:** `plugins/XaliChat/config.yml`
     ```yaml
     discord:
       interactive-embeds: true
@@ -106,7 +106,7 @@
 - **Cause**: `database.type` is set to `"mysql"` instead of `"mariadb"`; MySQL Connector/J cannot read MariaDB 11 `INFORMATION_SCHEMA` metadata.
 - **Fix**: Set `database.type: "mariadb"` on Paper and Velocity, then restart:
 
-  **File** `plugins/XaliChat/config.yml`
+  **File:** `plugins/XaliChat/config.yml`
   ```yaml
   database:
     type: "mariadb"
@@ -117,7 +117,7 @@
 - **Cause**: `logging.chat.database` or `logging.commands.database` is `false`, or a database write failed and triggered the log-file fallback.
 - **Fix**: Check console for database errors and confirm database logging is enabled:
 
-  **File** `plugins/XaliChat/config.yml`
+  **File:** `plugins/XaliChat/config.yml`
   ```yaml
   logging:
     chat:
@@ -179,7 +179,7 @@
 - **Fix**:
   - To yield plain aliases to another plugin, set them to `false` and restart (`x`-prefixed labels and `/xalichat <subcommand>` stay active):
 
-    **File** `plugins/XaliChat/config.yml`
+    **File:** `plugins/XaliChat/config.yml`
     ```yaml
     command-overrides:
       nickname: false
@@ -197,7 +197,7 @@
 - **Cause**: `protocolor` packet listeners may conflict with another plugin modifying the same packets.
 - **Fix**: Disable `protocolor` and run `/xalichat reload` (PacketEvents/ProtocolLib can stay installed):
 
-  **File** `plugins/XaliChat/config.yml`
+  **File:** `plugins/XaliChat/config.yml`
   ```yaml
   protocolor: false
   ```

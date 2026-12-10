@@ -9,8 +9,7 @@ XaliChat manages public chat, private messages, sign formatting, nicknames, inte
 
 Public chat renders from `chat-format` in `plugins/XaliChat/config.yml` (default `"<{player}> {message}"`).
 
-**File** `plugins/XaliChat/config.yml`
-
+**File:** `plugins/XaliChat/config.yml`
 ```yaml
 chat-format: "{vault_prefix}{player}{vault_suffix}&7: &f{message}"
 ```
@@ -75,8 +74,7 @@ When `protocolor: true` (default) and **PacketEvents** (preferred) or **Protocol
 
 Configured tokens in public chat — and in `/msg` and `/reply` when `interactive-chat.private-messages: true` — expand in one longest-match-first pass.
 
-**File** `plugins/XaliChat/config.yml`
-
+**File:** `plugins/XaliChat/config.yml`
 ```yaml
 interactive-chat:
   enable: true
@@ -132,20 +130,22 @@ interactive-chat:
 
 ### DiscordSRV-Ascension Integration
 
-When **DiscordSRV-Ascension (3.0)** is installed:
-- **Game -> Discord**: Formatting tags are stripped and interactive tokens become plain-text labels. With `discord.interactive-embeds: true`, XaliChat attaches rendered Minecraft PNG embeds to the Discord message:
-  - **`[item]`**: Renders the item icon (2D layered textures, 3D Blockbench/vanilla `elements` models with GUI lighting and Z-buffering, `composite`/`select`/`condition`/`range_dispatch` models, legacy `overrides`, dye/potion/firework/custom-model-data tinting, enchantment glint) and a tooltip PNG (custom `tooltip_style` frames, enchantments, armor trims, potion effects, lore, durability, Nexo bitmap glyphs, and shulker box/bundle grids). Books add a **Read Book** button with ephemeral **Previous**/**Next** pagination; shulker boxes and bundles add a slot-picker dropdown.
-  - **`[inv]`**: Renders the player inventory GUI (armor, offhand, XP level, 3x9 storage, hotbar) with a slot-picker dropdown for ephemeral item tooltips.
-  - **`[ender]`**: Renders the ender chest GUI with a slot-picker dropdown.
-- **Assets and resource packs**: With `discord.download-assets: true`, vanilla textures, models, bitmap/space fonts, and English translations cache in `plugins/XaliChat/assets/<version>-client.jar`. If `discord.resource-pack` is empty and **Nexo** is installed, XaliChat reads Nexo's live in-memory `ResourcePack` (including obfuscated ZIPs) and reloads on `NexoPackFinishedEvent` and `NexoItemsLoadedEvent`. Otherwise it auto-detects `Nexo`, `Oraxen`, or `ItemsAdder` pack zips. A bitmap fallback renderer supports headless Linux servers without system fonts or `fontconfig`.
-- **Discord -> Game**: Formatting is filtered by the linked player's `xalichat.format.discord.*` permissions (unlinked Discord users get no formatting), and players with `/silence players` are skipped.
+When **DiscordSRV-Ascension (3.0)** is installed, formatting tags are stripped on outgoing Discord messages and interactive tokens render as Minecraft PNG embeds (`discord.interactive-embeds: true`):
+
+| Token | Rendered in Discord | Interactive Controls |
+|---|---|---|
+| `[item]` | Item icon (2D textures, 3D Blockbench/vanilla models, dye/potion/trim tinting, enchantment glint) and tooltip PNG (custom `tooltip_style`, lore, durability, Nexo glyphs, shulker/bundle grids). | Books add a **Read Book** button with **Previous** / **Next** pages; shulker boxes and bundles add a slot-picker dropdown. |
+| `[inv]` | Full player inventory GUI (armor, offhand, XP level, 3x9 storage, hotbar). | Slot-picker dropdown for ephemeral item tooltips. |
+| `[ender]` | Full ender chest GUI. | Slot-picker dropdown for ephemeral item tooltips. |
+
+- **Assets and resource packs**: With `discord.download-assets: true`, vanilla textures, models, bitmap fonts, and English translations cache in `plugins/XaliChat/assets/<version>-client.jar`. If `discord.resource-pack` is empty, XaliChat reads **Nexo**'s live in-memory pack (reloading on pack rebuilds) or auto-detects Nexo/Oraxen/ItemsAdder pack zips. Headless Linux servers fall back to a built-in bitmap font renderer.
+- **Discord -> Game**: Formatting follows the linked player's `xalichat.format.discord.*` permissions (unlinked users get plain text), and players with `/silence players` are skipped.
 
 ## Limiting Characters
 
 `characters` restricts player-typed text to basic printable ASCII (`U+0020`–`U+007E`) plus any extra characters in `characters.allow`. Emoji, accents, non-Latin scripts, tabs, line breaks, and `§` fall outside basic ASCII.
 
-**File** `plugins/XaliChat/config.yml`
-
+**File:** `plugins/XaliChat/config.yml`
 ```yaml
 characters:
   mode: "strip"
@@ -167,25 +167,43 @@ Exemptions:
 
 ## Private Messaging and Personal Moderation
 
-- **`/msg <target> <message>`** (aliases `/xmessage`, `/message`, `/pm`, `/tell`, `/t`, `/whisper`, `/w`): Sends a private message locally or across Velocity (exact name or unique prefix). Messaging `console` or `server` requires `xalichat.message.console` or `xalichat.message.server`.
-- **`/reply <message>`** (aliases `/xreply`, `/r`): Replies to the last player exchanged with on any server. Resets on disconnect.
+| Command | Aliases | Purpose |
+|---|---|---|
+| `/msg <target> <message>` | `/xmessage`, `/message`, `/pm`, `/tell`, `/t`, `/whisper`, `/w` | Send a local or cross-server PM (exact name or unique prefix). Messaging `console` / `server` requires `xalichat.message.console` / `.server`. |
+| `/reply <message>` | `/xreply`, `/r` | Reply to your last PM partner on any server (resets on disconnect). |
+| `/ignore <player>` | `/xignore` | Toggle hiding a player's public chat and blocking their PMs. |
+| `/silence <players\|broadcasts\|messages>` | `/xsilence` | Persist personal mute preferences in the database (cached on join). |
+| `/msgtoggle` | `/xmsgtoggle`, `/pmtoggle`, `/togglemsg`, `/togglepm` | Shortcut for `/silence messages`. |
+
 - **Vanish awareness**: Vanished players (SuperVanish / PremiumVanish) unseen by the sender appear offline locally and across Velocity.
-- **`PrivateMessageGate`**: Consulted before every local or proxy-relayed PM (for example, XaliFriends' friends-only gate). Senders with `xalichat.bypass.message.ignore` skip gates, ignore lists, and `/msgtoggle`.
-- **`/ignore <player>`**: Toggles hiding a player's public chat and blocking their PMs. Players with `xalichat.bypass.message.ignore` cannot be ignored and still reach players who ignored them earlier.
-- **`/silence <players|broadcasts|messages>`**: Personal settings saved in the database and cached on join:
-  - `players`: Hides public chat from other players (bypassed by `xalichat.bypass.mute.players`).
-  - `broadcasts`: Hides `/broadcast`, `/gbroadcast`, and announcements (bypassed by `xalichat.bypass.mute.broadcasts`).
-  - `messages`: Blocks incoming private messages (bypassed by `xalichat.bypass.message.ignore`).
-- **`/msgtoggle`** (aliases `/xmsgtoggle`, `/pmtoggle`, `/togglemsg`, `/togglepm`): Shortcut for `/silence messages`.
+- **`PrivateMessageGate`**: Consulted before every local or relayed PM (e.g., XaliFriends' friends-only gate).
+- **Bypass permissions**: `xalichat.bypass.message.ignore` bypasses `/ignore`, `/msgtoggle`, and `PrivateMessageGate`; `xalichat.bypass.mute.players` and `xalichat.bypass.mute.broadcasts` bypass `/silence players` and `/silence broadcasts`.
 
 ## Nicknames
 
-`/nickname <nickname|reset|off>` (and `/nickname <player|uuid> <nickname|reset|off>` for others, including offline players) sets or clears nicknames:
-- **Backend**: Delegates to **EssentialsX** (`§` legacy hex) when enabled, else **CMI** (`&`/`&#rrggbb`) when enabled, else XaliChat's `nickname` table (`plugins/XaliChat/nicknames.db` when `nickname.remote: false`, or shared MariaDB/MySQL when `nickname.remote: true`).
-- **Validation**: Spaces are rejected; formatting is stripped via `xalichat.format.nickname.*` (or `.others.*`); visible length is checked against `nickname.max-length` (up to `64`); `nickname.unique: true` rejects collisions with existing nicknames or real usernames.
+```text
+/nickname &dAlex          # Set your own nickname
+/nickname reset           # Clear your nickname (or /nickname off)
+/nickname Steve &bStevie  # Set another player's nickname (supports offline players & UUIDs)
+```
+
+- **Backend priority**: Delegates to **EssentialsX** when enabled, else **CMI** when enabled, else XaliChat's `nickname` table (`plugins/XaliChat/nicknames.db` when `nickname.remote: false`, or shared MariaDB/MySQL when `nickname.remote: true`).
+- **Validation**: Spaces are rejected; formatting follows `xalichat.format.nickname.*` (or `.others.*`); visible length must not exceed `nickname.max-length` (up to `64`); `nickname.unique: true` blocks collisions with existing nicknames or real usernames.
 
 ## Spying and XaliStaff Channels
 
-- **`/commandspy`** (`xalichat.admin.spy.command`) and **`/socialspy`** (`xalichat.admin.spy.social`) toggle live visibility of other players' commands and PMs on the current server. Toggles reset on server switch.
-- **Independent spy priorities**: Each spy ranks players separately via `xalichat.admin.spy.command.<n>` and `xalichat.admin.spy.social.<n>` (default `0`; operators and wildcards have maximum priority). A staff member sees a line only when their priority for **that spy** is greater than or equal to every participant's priority (command sender, or both PM sender and receiver). Example: with helper `10`, moderator `20`, and admin `30`, moderators see players (`0`), helpers (`10`), and moderators (`20`), but not admins (`30`). Database rows store the same priority so XaliStaff log history enforces identical rules.
-- **XaliStaff client mod**: When XaliStaff is installed on Paper, XaliChat registers opt-in `command-spy` and `social-spy` tabs (named by `staff.command-spy` and `staff.social-spy` in `language/<language>.yml`). Toggling `/commandspy` or `/socialspy` activates that tab and routes live spy lines (and the player's own PMs while social spy is active) into it. Without XaliStaff or the mod, lines render in normal chat.
+- **`/commandspy`** (`xalichat.admin.spy.command`) and **`/socialspy`** (`xalichat.admin.spy.social`) toggle live spying on the current server (resets on server switch).
+- **Independent priorities**: Rank staff separately via `xalichat.admin.spy.command.<n>` and `xalichat.admin.spy.social.<n>` (default `0`; ops and wildcards have maximum priority). A viewer sees an event only when their priority for **that spy** is `>=` every participant's priority. Database rows store the same priority for XaliStaff log history.
+
+```text
+# Example LuckPerms spy hierarchy (helper < mod < admin)
+/lp group helper permission set xalichat.admin.spy.social true
+/lp group helper permission set xalichat.admin.spy.social.10 true
+/lp group mod    permission set xalichat.admin.spy.social.20 true
+/lp group mod    permission set xalichat.admin.spy.command true
+/lp group mod    permission set xalichat.admin.spy.command.20 true
+/lp group admin  permission set xalichat.admin.spy.social.30 true
+/lp group admin  permission set xalichat.admin.spy.command.30 true
+```
+
+- **XaliStaff client mod**: When XaliStaff is present on Paper, toggling `/commandspy` or `/socialspy` activates dedicated `command-spy` / `social-spy` tabs (named in `language/<language>.yml`). Without the mod, spy lines render in normal chat.

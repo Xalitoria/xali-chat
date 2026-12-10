@@ -9,8 +9,7 @@ XaliChat requires **PlaceholderAPI** to expand placeholders in templates, and pr
 
 ### Public Chat Format
 
-**File** `plugins/XaliChat/config.yml`
-
+**File:** `plugins/XaliChat/config.yml`
 ```yaml
 chat-format: "{vault_prefix}<hover:show_text:'&7World: &f%player_world%\n&7Ping: &a%player_ping%ms'>{player}</hover>{vault_suffix} &8» &f{message}"
 ```
@@ -25,8 +24,7 @@ Hovering over `Steve` shows `World: world` and `Ping: 24ms`. Adding a relational
 
 ### Custom Interactive Chat Tokens
 
-**File** `plugins/XaliChat/config.yml`
-
+**File:** `plugins/XaliChat/config.yml`
 ```yaml
 interactive-chat:
   custom:
@@ -52,8 +50,7 @@ Rendered output:
 
 ### Language File Templates
 
-**File** `plugins/XaliChat/language/en-us.yml`
-
+**File:** `plugins/XaliChat/language/en-us.yml`
 ```yaml
 commands:
   message:

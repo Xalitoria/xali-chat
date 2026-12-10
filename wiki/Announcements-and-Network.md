@@ -6,8 +6,7 @@ This page covers scheduled and manual announcements, layout-preserving Redis syn
 
 Paper servers read `plugins/XaliChat/announcements.yml`; Velocity maintains the master copy in `plugins/xalichat/announcements.yml`. Each top-level key defines one announcement.
 
-**File** `announcements.yml`
-
+**File:** `announcements.yml`
 ```yaml
 "discord":
   enable: true
@@ -93,8 +92,7 @@ With `redis.enable: true` and matching `redis.prefix` on Velocity and backend se
 
 XaliChat's `Layout` parser splits `announcements.yml` into per-key blocks and standalone file sections:
 
-**File** `announcements.yml`
-
+**File:** `announcements.yml`
 ```yaml
 # Lobby header comment         <- separated by a blank line: stays local to this file
 

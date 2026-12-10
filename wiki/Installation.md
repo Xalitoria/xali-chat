@@ -55,14 +55,14 @@ Install the Velocity plugin for cross-server `/msg` and `/reply`, proxy-wide tab
 1. Copy `xali-chat-<version>-velocity.jar` into Velocity's `plugins/` directory.
 2. Verify Velocity modern forwarding uses the exact same secret on Velocity and every Paper server:
 
-   **File** `velocity.toml`
+   **File:** `velocity.toml`
    ```toml
    player-info-forwarding-mode = "modern"
    forwarding-secret-file = "forwarding.secret"
    ```
    *(Alternatively, set the `VELOCITY_FORWARDING_SECRET` environment variable.)*
 
-   **File** `config/paper-global.yml`
+   **File:** `config/paper-global.yml`
    ```yaml
    proxies:
      velocity:
@@ -89,8 +89,7 @@ To synchronize `announcements.yml` across all servers and Velocity (including em
 
 XaliChat defaults to local SQLite (`plugins/XaliChat/xalichat.db`). On multi-server networks, use **MariaDB** or **MySQL** to share ignores, silence settings, logs, and optional nicknames.
 
-**File** `plugins/XaliChat/config.yml`
-
+**File:** `plugins/XaliChat/config.yml`
 ```yaml
 database:
   type: "mariadb"
@@ -108,8 +107,7 @@ database:
 
 When Plan's web server or XaliStaff history runs on Velocity, point Velocity at the same XaliChat database (not Plan's database) using a read-only (`SELECT`) user:
 
-**File** `plugins/xalichat/config.yml`
-
+**File:** `plugins/xalichat/config.yml`
 ```yaml
 database:
   type: "mariadb"

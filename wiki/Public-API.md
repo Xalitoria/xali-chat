@@ -11,8 +11,7 @@ Declare `net.xalitoria.chat:api` as `compileOnly` (Gradle) or `provided` (Maven)
 
 ### Gradle (Kotlin DSL)
 
-**File** `build.gradle.kts`
-
+**File:** `build.gradle.kts`
 ```kotlin
 repositories {
     maven("https://maven.xali.host/releases")
@@ -25,8 +24,7 @@ dependencies {
 
 ### Gradle (Groovy DSL)
 
-**File** `build.gradle`
-
+**File:** `build.gradle`
 ```groovy
 repositories {
     maven { url = uri("https://maven.xali.host/releases") }
@@ -39,8 +37,7 @@ dependencies {
 
 ### Maven
 
-**File** `pom.xml`
-
+**File:** `pom.xml`
 ```xml
 <repositories>
     <repository>
@@ -63,8 +60,7 @@ dependencies {
 
 Declare XaliChat with `join-classpath: true` so Paper exposes `net.xalitoria.chat.*` to your plugin:
 
-**File** `paper-plugin.yml`
-
+**File:** `paper-plugin.yml`
 ```yaml
 dependencies:
   server:

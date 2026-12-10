@@ -9,8 +9,7 @@ Paper settings live in `plugins/XaliChat/config.yml`, player-facing messages in 
 
 ### Single-Server Setup
 
-**File** `plugins/XaliChat/config.yml`
-
+**File:** `plugins/XaliChat/config.yml`
 ```yaml
 language: "en-us"
 chat-format: "{vault_prefix}{player}{vault_suffix}&7: &f{message}"
@@ -75,8 +74,7 @@ logging:
 
 Use this snippet on each Paper server, setting `database.server-name` to match `velocity.toml`:
 
-**File** `plugins/XaliChat/config.yml`
-
+**File:** `plugins/XaliChat/config.yml`
 ```yaml
 cross-server-messages: true
 log-pings: true
@@ -110,8 +108,7 @@ nickname:
 
 Configure the matching database (read-only user) and Redis settings on Velocity:
 
-**File** `plugins/xalichat/config.yml`
-
+**File:** `plugins/xalichat/config.yml`
 ```yaml
 cross-server-messages:
   enable: true
