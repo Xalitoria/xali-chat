@@ -1255,3 +1255,7 @@ XaliMenu essentials extension (EssentialsX's own vanish) are not part of this ne
 - [Plan](https://github.com/plan-player-analytics/Plan) — player analytics
 - [SignedVelocity](https://github.com/4drian3d/SignedVelocity) — keeps signed chat working behind Velocity
 - [PlaceholderAPI](https://wiki.placeholderapi.com/) — the placeholders
+
+## License
+
+Copyright (C) 2026 Xalitoria. Licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`), see [`LICENSE`](LICENSE). The `api` module is licensed under the **GNU Lesser General Public License v3.0 or later** (`LGPL-3.0-or-later`), see [`api/LICENSE`](api/LICENSE).
