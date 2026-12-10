@@ -1,79 +1,93 @@
 # Installation
 
-This page covers installing XaliChat on a standalone Paper or Folia server, connecting multiple servers through Velocity, setting up a shared database, and building from source.
+This page covers installing XaliChat on a standalone Paper or Folia server, connecting servers behind Velocity, configuring a shared database, and building from source.
 
 ## Requirements
 
-- **Java 25** for Paper/Folia servers (`chat/common` targets Java 17 so Velocity proxies running Java 17+ are supported).
+- **Java 25** on Paper/Folia (`chat/common` targets Java 17, so Velocity proxies on Java 17+ are supported).
 - **Paper or Folia `26.1+`** (`api-version: 26.1`, `folia-supported: true`).
-- **Velocity `4.x`** (optional, required for cross-server messaging, global broadcasts/announcements, proxy command logging, and proxy-hosted Plan/XaliStaff logs).
+- **Velocity `4.x`** (optional; needed for cross-server `/msg`, global broadcasts/announcements, proxy command logging, and proxy-hosted Plan/XaliStaff logs).
 
 ### Plugin Dependencies
 
-| Plugin | Required | Purpose |
+| Plugin | Required | Role |
 |---|---|---|
-| PlaceholderAPI | **Yes** | Resolves placeholders in chat formats, private messages, spy formats, interactive chat replacements, and announcements. |
-| SignedVelocity | **Yes** | Preserves signed chat functionality behind Velocity proxies. |
-| PacketEvents | No | Packet-level color re-formatting (`protocolor`) for tab list, scoreboard, boss bars, titles, items, and entity names. Preferred over ProtocolLib when both are installed. |
-| ProtocolLib | No | Fallback packet backend for `protocolor` when PacketEvents is absent. |
-| Vault / VaultUnlocked | No | Supplies `{vault_prefix}`, `{vault_suffix}`, and `{vault_group}` for `chat-format`. |
-| DiscordSRV-Ascension (3.0) | No | Bridges game and Discord chat and attaches rendered Minecraft PNG embeds for `[item]`, `[inv]`, and `[ender]`. |
-| Plan (Player Analytics) | No | Displays chat/command/PM metrics on player/server/network pages and serves the searchable `/xalichat` web log page. |
-| Nexo | No | Expands `<glyph:...>` and `<shift:...>` tags, preserves decorated chat glyphs, and feeds live resource pack assets to Discord PNG embeds. |
+| PlaceholderAPI | **Yes** | Resolves placeholders in `chat-format`, private messages, spy formats, interactive replacements, and announcements. |
+| SignedVelocity | **Yes** | Preserves signed chat behind Velocity. |
+| PacketEvents | No | Packet-level color formatting (`protocolor`) for tab list, scoreboard, boss bars, titles, items, and entity names. Preferred over ProtocolLib when both are installed. |
+| ProtocolLib | No | Fallback backend for `protocolor` when PacketEvents is absent. |
+| Vault / VaultUnlocked | No | Supplies `{vault_prefix}`, `{vault_suffix}`, and `{vault_group}` in `chat-format`. |
+| DiscordSRV-Ascension (3.0) | No | Bridges chat to Discord and attaches rendered PNG embeds for `[item]`, `[inv]`, and `[ender]`. |
+| Plan (Player Analytics) | No | Displays chat, command, and PM stats on Plan pages and serves `/xalichat`. |
+| Nexo | No | Expands `<glyph:...>` / `<shift:...>`, preserves custom chat glyphs, and feeds live resource pack assets to Discord embeds. |
 | SuperVanish / PremiumVanish | No | Hides vanished players from `/msg`, tab completion, and `NetworkPlayers`. On Velocity, PremiumVanish filters cross-server tab completion and whispers per viewer. |
-| XaliStaff | No | Routes private messages and spy lines into client-mod channels (`social-spy`, `command-spy`) and exposes database logs to staff chat history search on Velocity. |
-| EssentialsX | No | When enabled, `/nickname` reads and updates EssentialsX's nickname data instead of XaliChat's table. Plain command aliases are claimed automatically unless disabled in `command-overrides`. |
-| CMI | No | When enabled (and EssentialsX is absent), `/nickname` reads and updates CMI's nickname data instead of XaliChat's table. |
+| XaliStaff | No | Routes spy/PM lines into client-mod channels (`social-spy`, `command-spy`) and exposes database logs to staff history search on Velocity. |
+| EssentialsX | No | `/nickname` delegates to EssentialsX when enabled. Plain aliases are claimed automatically unless disabled in `command-overrides`. |
+| CMI | No | When EssentialsX is absent, `/nickname` delegates to CMI. |
 
 ### Modules
 
 | Module | Artifact | Role |
 |---|---|---|
-| `chat/paper` | `xali-chat-<version>-paper.jar` | Main Paper/Folia server plugin (bundles `common` and `api`). |
-| `chat/velocity` | `xali-chat-<version>-velocity.jar` | Velocity proxy relay, master announcement store, and proxy-side Plan/XaliStaff log provider (bundles `common`). |
-| `chat/api` | `net.xalitoria.chat:api` | Public Java/Bukkit-only API (`PrivateMessageGate`, `NetworkPlayers`) for other Paper plugins to compile against. |
-| `chat/common` | *(bundled)* | Shared wire protocol, announcement store/sync, spy priority rules, and log tables/Plan log page. |
+| `chat/paper` | `xali-chat-<version>-paper.jar` | Paper/Folia plugin (bundles `common` and `api`). |
+| `chat/velocity` | `xali-chat-<version>-velocity.jar` | Velocity relay, master announcement store, and proxy-side Plan/XaliStaff log provider (bundles `common`). |
+| `chat/api` | `net.xalitoria.chat:api` | Java/Bukkit-only public API (`PrivateMessageGate`, `NetworkPlayers`) for other Paper plugins. |
+| `chat/common` | *(bundled)* | Shared protocol, announcement store/sync, spy priority rules, and log tables/Plan log page. |
 
 ## Paper / Folia Installation
 
-1. Download `xali-chat-<version>-paper.jar` from [Releases](https://github.com/Xalitoria/xali-chat/releases) (or build it from source below).
-2. Ensure **PlaceholderAPI** and **SignedVelocity** are installed in `plugins/`.
-3. Copy `xali-chat-<version>-paper.jar` into each server's `plugins/` folder.
-4. Start the server. On first start, XaliChat creates:
+1. Download `xali-chat-<version>-paper.jar` from [Releases](https://github.com/Xalitoria/xali-chat/releases) (or build from source).
+2. Install **PlaceholderAPI** and **SignedVelocity** in `plugins/`.
+3. Copy `xali-chat-<version>-paper.jar` into each server's `plugins/` directory.
+4. Start the server. First start creates:
    - `plugins/XaliChat/config.yml`
    - `plugins/XaliChat/language/en-us.yml`
    - `plugins/XaliChat/announcements.yml`
-   - `plugins/XaliChat/xalichat.db` (when using the default SQLite backend)
+   - `plugins/XaliChat/xalichat.db` (default SQLite database)
 
 > [!NOTE]
-> Paper's plugin library loader downloads runtime libraries (Exposed, database drivers, Jedis, and `com.xalitoria.util`) on first start from `loader.json`. The server needs internet access the first time it starts.
+> Paper's library loader downloads runtime dependencies (Exposed, database drivers, Jedis, and `com.xalitoria.util`) on first start via `loader.json`. Internet access is required for that first startup.
 
 ## Velocity Proxy Setup
 
-Install the Velocity plugin if you want cross-server `/msg` and `/reply`, proxy-wide tab completion, `/xgbroadcast`, `/xgannounce`, proxy command logging, `/xalichatv greload`, or proxy-hosted Plan/XaliStaff logs.
+Install the Velocity plugin for cross-server `/msg` and `/reply`, proxy-wide tab completion, `/xgbroadcast`, `/xgannounce`, proxy command logging, `/xalichatv greload`, and proxy-hosted Plan/XaliStaff logs.
 
-1. Copy `xali-chat-<version>-velocity.jar` into your Velocity proxy's `plugins/` folder.
-2. Verify that **Velocity modern forwarding** is enabled with the same secret on both sides:
-   - **Velocity (`velocity.toml`)**: `player-info-forwarding-mode = "modern"` and `forwarding-secret-file = "forwarding.secret"` (or set the `VELOCITY_FORWARDING_SECRET` environment variable).
-   - **Paper (`config/paper-global.yml`)**: `proxies.velocity.enabled: true` and `proxies.velocity.secret` set to the exact same string.
-3. Start the proxy. On first start, XaliChat downloads its runtime libraries (verified by built-in SHA-256 checksums) into `plugins/xalichat/libraries/` and creates:
+1. Copy `xali-chat-<version>-velocity.jar` into Velocity's `plugins/` directory.
+2. Verify Velocity modern forwarding uses the exact same secret on Velocity and every Paper server:
+
+   **File** `velocity.toml`
+   ```toml
+   player-info-forwarding-mode = "modern"
+   forwarding-secret-file = "forwarding.secret"
+   ```
+   *(Alternatively, set the `VELOCITY_FORWARDING_SECRET` environment variable.)*
+
+   **File** `config/paper-global.yml`
+   ```yaml
+   proxies:
+     velocity:
+       enabled: true
+       secret: "your-exact-forwarding-secret"
+   ```
+
+3. Start the proxy. First start downloads and SHA-256 verifies runtime libraries into `plugins/xalichat/libraries/` and creates:
    - `plugins/xalichat/config.yml`
-   - `plugins/xalichat/announcements.yml` (master copy with two disabled examples)
-4. Make sure every Paper server's `database.server-name` in `plugins/XaliChat/config.yml` matches its server name in `velocity.toml`.
+   - `plugins/xalichat/announcements.yml` (master file with two disabled examples)
+4. Set `database.server-name` in each Paper server's `plugins/XaliChat/config.yml` to match its exact name in `velocity.toml`.
 
 > [!NOTE]
-> The Velocity plugin needs internet access once on its first start to populate `plugins/xalichat/libraries/`. After that, it can start offline.
+> Velocity requires internet access once on first start to populate `plugins/xalichat/libraries/`. Subsequent starts work offline.
 
 > [!IMPORTANT]
-> Every plugin message on the `xalichat:main` channel is authenticated with HMAC-SHA256 using Velocity's forwarding secret and a 60-second timestamp replay window. Keep system clocks synchronized (via NTP) between the proxy and backend servers; a clock skew exceeding 60 seconds causes signed frames to be dropped.
+> Plugin messages on `xalichat:main` are authenticated with HMAC-SHA256 using Velocity's forwarding secret and a 60-second replay window. Keep system clocks synced with NTP across Velocity and all Paper hosts.
 
 ### Optional Redis Setup
 
-To synchronize `announcements.yml` across all servers and the proxy (including empty servers) and to avoid redundant database polling in Plan's log page, configure the same `redis` section in every Paper server's `plugins/XaliChat/config.yml` and Velocity's `plugins/xalichat/config.yml`. See [Configuration](Configuration#redis) and [Announcements and Network](Announcements-and-Network#how-announcements-are-shared-redis) for details.
+To synchronize `announcements.yml` across all servers and Velocity (including empty servers) and reduce Plan database polling, configure identical `redis` settings on every Paper server and on Velocity. See [Configuration](Configuration#redis) and [Announcements and Network](Announcements-and-Network#how-announcements-are-shared-redis).
 
 ## Database Setup
 
-XaliChat defaults to a local SQLite file (`plugins/XaliChat/xalichat.db`). For a multi-server network, use **MariaDB** or **MySQL** so all servers share ignores, personal silence settings, logs, and (optionally) nicknames.
+XaliChat defaults to local SQLite (`plugins/XaliChat/xalichat.db`). On multi-server networks, use **MariaDB** or **MySQL** to share ignores, silence settings, logs, and optional nicknames.
 
 **File** `plugins/XaliChat/config.yml`
 
@@ -92,24 +106,46 @@ database:
     pool-size: 10
 ```
 
-> [!WARNING]
-> Always set `database.type: "mariadb"` for MariaDB servers and `"mysql"` for MySQL servers. MySQL Connector/J cannot read MariaDB 11 metadata and fails schema initialization.
+When Plan's web server or XaliStaff history runs on Velocity, point Velocity at the same XaliChat database (not Plan's database) using a read-only (`SELECT`) user:
 
-Key database rules:
-- **`server-name`**: Must be unique per server sharing a database and match the server's name in `velocity.toml` (and Plan's server name, if using Plan).
-- **`table-prefix`**: Letters, digits, and underscores only (`[A-Za-z0-9_]*`). Read once on startup; changing it requires a restart and creates a fresh set of empty tables.
-- **Tables created**: `<prefix>servers`, `<prefix>chat_log`, `<prefix>message_log`, `<prefix>command_log`, `<prefix>ignore`, `<prefix>setting`, and `<prefix>nickname`.
-- **Local vs. remote nicknames**: When `database.type` is `mariadb` or `mysql` and `nickname.remote` is `false` (the default), XaliChat stores nicknames in a separate local SQLite file (`plugins/XaliChat/nicknames.db`) unless EssentialsX or CMI handles nicknames. Set `nickname.remote: true` (and restart) to store nicknames in the shared database.
-- **Velocity read-only access**: When Plan's web server or XaliStaff history runs on Velocity, configure `database` in `plugins/xalichat/config.yml` pointing at the servers' XaliChat database (not Plan's database). The proxy never creates or alters tables, so a `SELECT`-only database user is sufficient. Always start or upgrade Paper servers before Velocity so schema migrations run first.
+**File** `plugins/xalichat/config.yml`
+
+```yaml
+database:
+  type: "mariadb"
+  table-prefix: "xalichat_"
+  mysql:
+    host: "db.example.com"
+    port: 3306
+    database: "xalichat"
+    username: "xalichat_ro"
+    password: "change-me"
+    use-ssl: false
+    pool-size: 3
+```
+
+> [!WARNING]
+> Set `database.type: "mariadb"` for MariaDB and `"mysql"` for MySQL. MySQL Connector/J cannot read MariaDB 11 metadata and fails schema initialization.
+
+Database rules:
+- **`server-name`**: Unique per server; must match `velocity.toml` and Plan's server name.
+- **`table-prefix`**: Letters, digits, and underscores only (`[A-Za-z0-9_]*`). Read on startup only; changing it creates a fresh set of empty tables after a restart.
+- **Tables**: `<prefix>servers`, `<prefix>chat_log`, `<prefix>message_log`, `<prefix>command_log`, `<prefix>ignore`, `<prefix>setting`, and `<prefix>nickname`.
+- **Nicknames**: With MariaDB/MySQL and `nickname.remote: false` (default), nicknames stay in local `plugins/XaliChat/nicknames.db` unless EssentialsX or CMI handles them. Set `nickname.remote: true` and restart to store nicknames in the shared database.
+- **Upgrade order**: Velocity never creates or alters tables. Start or upgrade at least one Paper server before Velocity so schema migrations run first.
 
 ## Building from Source
 
-XaliChat builds with the repository Gradle wrapper (Gradle 9.9.2, Kotlin 2.4.21, Java 25). Descriptor and library-loader settings live in [build.gradle.kts](https://github.com/Xalitoria/xali-chat/blob/main/build.gradle.kts).
+XaliChat builds with Gradle 9.9.2, Kotlin 2.4.21, and Java 25. Build settings live in [build.gradle.kts](https://github.com/Xalitoria/xali-chat/blob/main/build.gradle.kts).
 
 > [!NOTE]
-> `paper` compiles against the **DiscordSRV-Ascension 3.0** API (`com.discordsrv:discordsrv-api:3.0.0-SNAPSHOT`), which is not hosted on a public Maven repository yet. Before building, clone [DiscordSRV/Ascension](https://github.com/DiscordSRV/Ascension) and publish it to your local Maven repository (`~/.m2`) with `./gradlew :api:publishToMavenLocal`.
+> `paper` compiles against **DiscordSRV-Ascension 3.0** (`com.discordsrv:discordsrv-api:3.0.0-SNAPSHOT`), which is not on a public Maven repository. Clone [DiscordSRV/Ascension](https://github.com/DiscordSRV/Ascension) and publish it locally first:
+>
+> ```console
+> user $ ./gradlew :api:publishToMavenLocal
+> ```
 
-Clone the repository and build the Paper and Velocity jars:
+Clone the repository and build both jars:
 
 ```console
 user $ git clone https://github.com/Xalitoria/xali-chat.git
@@ -121,13 +157,13 @@ Built jars are written to:
 - `paper/build/libs/xali-chat-<version>-paper.jar`
 - `velocity/build/libs/xali-chat-<version>-velocity.jar`
 
-To run the unit test suite without a live server:
+Run unit tests without a server:
 
 ```console
 user $ ./gradlew test
 ```
 
-To start a local Paper/Folia dev server or Velocity dev proxy with XaliChat installed:
+Start a local Paper/Folia dev server or Velocity dev proxy:
 
 ```console
 user $ ./gradlew :paper:runServer
@@ -136,4 +172,4 @@ user $ ./gradlew :velocity:runProxy
 
 ## Removal
 
-Delete `xali-chat-<version>-paper.jar` from your Paper/Folia servers and `xali-chat-<version>-velocity.jar` from Velocity. Data folders (`plugins/XaliChat/` and `plugins/xalichat/`) and database tables remain intact in case you reinstall later. Plugins that depend on `chat/api` (such as XaliFriends) treat XaliChat as optional and continue running normally.
+Remove `xali-chat-<version>-paper.jar` from Paper/Folia and `xali-chat-<version>-velocity.jar` from Velocity. Data directories (`plugins/XaliChat/`, `plugins/xalichat/`) and database tables remain intact. Optional hooks in other plugins (such as XaliFriends) continue working without XaliChat.

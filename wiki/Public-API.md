@@ -1,15 +1,17 @@
 # Public API
 
-The `chat/api` artifact (`net.xalitoria.chat:api`) lets other Paper/Folia plugins integrate with XaliChat's private message delivery and network-wide player visibility through Bukkit's `ServicesManager`.
+The `chat/api` artifact (`net.xalitoria.chat:api`) exposes XaliChat's private message gate (`PrivateMessageGate`) and cross-server player visibility (`NetworkPlayers`) through Bukkit's `ServicesManager`.
 
 > [!NOTE]
-> `chat/api` is shaded into `xali-chat-<version>-paper.jar` and uses **only JDK and Bukkit/Paper types**—never Kotlin stdlib or third-party types in its public signatures—so Java plugins and Kotlin plugins carrying their own Kotlin runtime can depend on it safely without classloader conflicts.
+> `chat/api` is bundled inside `xali-chat-<version>-paper.jar` and uses **only JDK and Bukkit/Paper types** in its public signatures — never Kotlin stdlib or third-party types — preventing classloader conflicts for both Java and Kotlin plugins.
 
 ## Dependency Setup
 
-Depend on `net.xalitoria.chat:api` as `compileOnly` (Gradle) or `provided` (Maven) so you never bundle it into your own plugin jar.
+Declare `net.xalitoria.chat:api` as `compileOnly` (Gradle) or `provided` (Maven) so it is never shaded into your plugin jar.
 
 ### Gradle (Kotlin DSL)
+
+**File** `build.gradle.kts`
 
 ```kotlin
 repositories {
@@ -23,6 +25,8 @@ dependencies {
 
 ### Gradle (Groovy DSL)
 
+**File** `build.gradle`
+
 ```groovy
 repositories {
     maven { url = uri("https://maven.xali.host/releases") }
@@ -34,6 +38,8 @@ dependencies {
 ```
 
 ### Maven
+
+**File** `pom.xml`
 
 ```xml
 <repositories>
@@ -53,9 +59,11 @@ dependencies {
 </dependencies>
 ```
 
-### Plugin Descriptor (`paper-plugin.yml`)
+### Plugin Descriptor
 
-Declare XaliChat as an optional (or required) server dependency with `join-classpath: true` so Paper exposes `net.xalitoria.chat.*` to your plugin's classloader:
+Declare XaliChat with `join-classpath: true` so Paper exposes `net.xalitoria.chat.*` to your plugin:
+
+**File** `paper-plugin.yml`
 
 ```yaml
 dependencies:
@@ -66,7 +74,7 @@ dependencies:
       join-classpath: true
 ```
 
-Only reference `net.xalitoria.chat.*` classes inside a dedicated hook class loaded after confirming `server.pluginManager.isPluginEnabled("XaliChat")` if XaliChat is optional.
+When XaliChat is optional, isolate `net.xalitoria.chat.*` references inside a hook class loaded only after `server.pluginManager.isPluginEnabled("XaliChat")` returns `true`.
 
 ## `PrivateMessageGate`
 
@@ -81,15 +89,15 @@ fun interface PrivateMessageGate {
 }
 ```
 
-Register an implementation in Bukkit's `ServicesManager` to control whether a sender may private-message a player on this server. XaliChat consults every registered `PrivateMessageGate` for both **local** and **proxy-relayed** `/msg` and `/reply` deliveries.
+Register an implementation in `ServicesManager` to permit or deny local and proxy-relayed `/msg` and `/reply` deliveries to players on this server.
 
-### Contract & Threading
+### Contract and Threading
 
-- **Unanimous approval**: Delivery proceeds only if **every** registered gate returns `true`. If any gate returns `false`, delivery stops and the sender receives `commands.message.declined` (`"{player} isn't accepting messages from you."`).
-- **`sender` parameter**: The sender's `UUID`, or `null` when the message originates from console or a non-player source.
-- **Bypass**: Senders holding `xalichat.bypass.message.ignore` skip all registered gates.
-- **Thread safety (Paper & Folia)**: `allows` is invoked synchronously on the server/owning thread for every private message. **Never perform database, network, or blocking I/O inside `allows`**—always answer from an in-memory cache (such as a `ConcurrentHashMap` loaded on player join).
-- **Lifecycle**: Bukkit automatically unregisters your service when your plugin disables.
+- **Unanimous approval**: Delivery proceeds only if every registered gate returns `true`. Any `false` cancels delivery and sends `commands.message.declined` (`"{player} isn't accepting messages from you."`) to the sender.
+- **`sender`**: Sender's `UUID`, or `null` for console/non-player senders.
+- **Bypass**: Senders holding `xalichat.bypass.message.ignore` bypass all gates.
+- **Thread safety**: `allows` runs synchronously on the server/owning thread for every PM. Never perform database, network, or blocking I/O inside `allows`; read from an in-memory cache (such as a `ConcurrentHashMap` populated on join).
+- **Lifecycle**: Bukkit unregisters the service automatically when your plugin disables.
 
 ### Kotlin Example
 
@@ -145,10 +153,10 @@ fun interface NetworkPlayers {
 }
 ```
 
-XaliChat registers a `NetworkPlayers` provider in Bukkit's `ServicesManager` on startup. Call `isOnline(name, viewer)` to check whether a player is currently online anywhere behind the Velocity proxy (as last published by the relay) and visible to `viewer` (respecting SuperVanish and PremiumVanish visibility levels).
+XaliChat registers a `NetworkPlayers` service on startup. `isOnline(name, viewer)` checks whether a player is online anywhere behind Velocity (from the latest relay snapshot) and visible to `viewer` (respecting SuperVanish and PremiumVanish).
 
-- Passing `null` for `viewer` checks visibility for console / non-player callers.
-- On a standalone server (or before Velocity sends its first player list), `NetworkPlayers` falls back to checking players on the local server.
+- Pass `null` for `viewer` for console or non-player callers.
+- On standalone servers (or before Velocity's first update), `NetworkPlayers` falls back to local online players.
 
 ### Kotlin Example
 
@@ -188,6 +196,6 @@ public final class NetworkLookup {
 
 ## Folia Compatibility Notes
 
-- XaliChat itself never uses the Bukkit scheduler; all player-facing replies and mutations run on the owning entity/region scheduler, and global tasks run on the global region scheduler.
-- `NetworkPlayers.isOnline` reads from a thread-safe snapshot of the proxy player list and local online players, making it safe to call from entity/region threads.
-- Keep `PrivateMessageGate.allows` lock-free or backed by thread-safe in-memory collections so concurrent region threads on Folia never stall waiting on a shared lock or blocking I/O.
+- XaliChat never uses the Bukkit scheduler; player operations run on the owning entity/region scheduler and global tasks run on the global region scheduler.
+- `NetworkPlayers.isOnline` reads a thread-safe snapshot of proxy and local players and is safe to call from entity/region threads.
+- Keep `PrivateMessageGate.allows` lock-free or backed by thread-safe in-memory collections so concurrent Folia region threads never stall.

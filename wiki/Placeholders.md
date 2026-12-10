@@ -1,22 +1,89 @@
 # Placeholders
 
-XaliChat relies on **PlaceholderAPI** as a required dependency to expand placeholders inside templates, and provides built-in format variables, interactive chat tokens, and named `SafeFiller` placeholders in its language files.
+XaliChat requires **PlaceholderAPI** to expand placeholders in templates, and provides built-in format tokens, interactive chat tokens, and named `SafeFiller` placeholders for language files.
 
 > [!NOTE]
-> XaliChat **consumes** PlaceholderAPI placeholders—it does **not** register its own PlaceholderAPI expansion (there is no `%xchat_...%` expansion), and it does not depend on or integrate with MiniPlaceholders.
+> XaliChat only **consumes** PlaceholderAPI placeholders. It does not register its own expansion (there is no `%xchat_...%`), and it does not use MiniPlaceholders.
+
+## Examples
+
+### Public Chat Format
+
+**File** `plugins/XaliChat/config.yml`
+
+```yaml
+chat-format: "{vault_prefix}<hover:show_text:'&7World: &f%player_world%\n&7Ping: &a%player_ping%ms'>{player}</hover>{vault_suffix} &8» &f{message}"
+```
+
+Rendered output when `[VIP] Steve` sends `Hello everyone!`:
+
+```text
+[VIP] Steve » Hello everyone!
+```
+
+Hovering over `Steve` shows `World: world` and `Ping: 24ms`. Adding a relational placeholder such as `%rel_factionsuuid_relation_color%` switches rendering to per-viewer mode automatically.
+
+### Custom Interactive Chat Tokens
+
+**File** `plugins/XaliChat/config.yml`
+
+```yaml
+interactive-chat:
+  custom:
+    coords:
+      enable: true
+      placeholders:
+      - "[coords]"
+      - "[pos]"
+      replacement: "&a[%player_x%, %player_y%, %player_z%]"
+      permission: "xalichat.interactive.custom.coords"
+    website:
+      enable: true
+      placeholders:
+      - "[website]"
+      - "[store]"
+      replacement: "<click:open_url:'https://example.com'><hover:show_text:'&7Click to open our site'>&b&n[Website]</hover></click>"
+      permission: ""
+```
+
+Rendered output:
+- `Meet me at [coords]` -> `Meet me at [142, 64, -88]` (green)
+- `Check [website] for rules` -> `Check [Website] for rules` (clickable aqua link; `permission: ""` allows everyone)
+
+### Language File Templates
+
+**File** `plugins/XaliChat/language/en-us.yml`
+
+```yaml
+commands:
+  message:
+    player:
+      sender: "&7[&dMe &7-> &f{target}&7] &f{message}"
+      target: "&7[&f{sender} &7-> &dMe&7] &f{message}"
+  broadcast:
+    format: "&d&lBROADCAST &7» &f{message}"
+  chat-log:
+    header: "&7Page &f{current_page}&7/&f{last_page} &8(&f{elements|number} {elements|plural:result,results}&8)"
+```
+
+Rendered output:
+- PM sender: `[Me -> Alex] Hey there!`
+- PM recipient: `[Steve -> Me] Hey there!`
+- Broadcast: `BROADCAST » Server event starts in 5 minutes!`
+- Chat log header: `Page 1/3 (24 results)` or `Page 1/1 (1 result)`
 
 ## Where PlaceholderAPI Expands
 
-XaliChat expands placeholders on the raw **template** before inserting player-typed text, so a player typing `%player_name%` into chat or `/msg` can never trigger placeholder resolution.
+Placeholders expand on the raw **template** before player-typed text is inserted, so player-typed `%placeholder%` values are never evaluated.
 
-| Location | Player Placeholders (`%...%`) | Relational (`%rel_...%`) | Subject & Viewer |
+| Location | Player (`%...%`) | Relational (`%rel_...%`) | Subject and Viewer |
 |---|---|---|---|
-| `chat-format` (`config.yml`) | Yes | Yes | Subject = chat sender; Viewer = each online recipient (when `%rel_` is present, rendered per viewer). |
-| `commands.message.player.sender` / `.target` (`language/<lang>.yml`) | Yes | Yes | Same-server PMs only: subject = the other party, viewer = the reader. Cross-server PMs skip PAPI expansion on the remote end. |
-| `commands.command-spy.format` (`language/<lang>.yml`) | Yes | Yes | Subject = command executor; Viewer = each spying staff member. |
-| `commands.social-spy.format` (`language/<lang>.yml`) | Yes | Yes | Subject = PM sender (when on this server); Viewer = each spying staff member. |
-| `interactive-chat.*.replacement` (`config.yml`) | Yes | No | Subject = player who typed the interactive token (`inventory`, `ender-chest`, `custom.*`). |
-| `announcements.yml` (`message`, `command`, `condition`) | Yes | No | When triggered for a target player (`/xannounce <key> <player>`), resolves for that player in messages, commands, and conditions. Without a target player (timers), resolves per viewer in `message` actions only. |
+| `chat-format` (`config.yml`) | Yes | Yes | Subject = chat sender; Viewer = each online recipient (per-viewer when `%rel_` is present). |
+| `commands.message.player.sender` / `.target` (`language/<lang>.yml`) | Yes | Yes | Same-server PMs only: subject = other party, viewer = reader. Cross-server PMs skip PAPI on the remote end. |
+| `commands.command-spy.format` (`language/<lang>.yml`) | Yes | Yes | Subject = command executor; Viewer = spying staff member. |
+| `commands.social-spy.format` (`language/<lang>.yml`) | Yes | Yes | Subject = PM sender (when on this server); Viewer = spying staff member. |
+| `interactive-chat.*.replacement` (`config.yml`) | Yes | No | Subject = player who typed the token (`inventory`, `ender-chest`, `custom.*`). |
+| `announcements.yml` (`message`, `command`, `condition`) | Yes | No | With target player (`/xannounce <key> <player>`), resolves for that player everywhere. Without target (timers), resolves per viewer in `message` actions only. |
 
 > [!TIP]
 > `/xbroadcast` and `/xgbroadcast` message text is never expanded through PlaceholderAPI.
@@ -41,7 +108,7 @@ Available in `interactive-chat.inventory.replacement`, `interactive-chat.ender-c
 | Placeholder | Meaning |
 |---|---|
 | `{player}` | Sender's username. |
-| `{placeholder}` | The exact literal token the player typed (for example `[inv]` or `[coords]`). |
+| `{placeholder}` | Exact literal token typed by the player (e.g. `[inv]`, `[coords]`). |
 | `%...%` | Any PlaceholderAPI placeholder resolved for the sender. |
 | `<glyph:...>` / `<shift:...>` | Expanded automatically when **Nexo** is installed. |
 
@@ -55,7 +122,7 @@ Available in `interactive-chat.inventory.replacement`, `interactive-chat.ender-c
 
 ## Interactive Chat Tokens
 
-Default player-typed chat tokens configured under `interactive-chat` in `plugins/XaliChat/config.yml` (see [Channels and Formatting](Channels-and-Formatting#interactive-chat)):
+Default player-typed tokens configured under `interactive-chat` in `plugins/XaliChat/config.yml` (see [Channels and Formatting](Channels-and-Formatting#interactive-chat)):
 
 | Type | Default Tokens | Default Output | Permission |
 |---|---|---|---|
@@ -67,11 +134,11 @@ Default player-typed chat tokens configured under `interactive-chat` in `plugins
 
 ## Language File Placeholders (`SafeFiller`)
 
-All messages in `plugins/XaliChat/language/<language>.yml` use XaliChat's `SafeFiller` named placeholder engine:
-- Values can appear in any order, multiple times, or be omitted entirely.
-- Every player-supplied or external value is wrapped verbatim automatically so it cannot inject color codes or MiniMessage tags—only pre-filtered fields (`{message}` and `{nickname}`) keep allowed formatting.
-- Filters such as `{elements|number}` (localized number formatting) and `{elements|plural:result,results}` (singular/plural selection) are supported directly in the template.
-- **Legacy compatibility**: Language files written before 1.6 that use positional `{0}`, `{1}`, `{2}` (matching the order listed in the comment above each key) continue to work.
+Messages in `plugins/XaliChat/language/<language>.yml` use `SafeFiller`:
+- Placeholders can appear in any order, repeat, or be omitted.
+- Player-supplied and external values are escaped verbatim automatically; only pre-filtered `{message}` and `{nickname}` keep allowed formatting.
+- Filters `{elements|number}` (localized number formatting) and `{elements|plural:one,many}` (singular/plural selection) work directly in templates.
+- Legacy positional `{0}`, `{1}`, `{2}` placeholders from pre-1.6 language files remain supported.
 
 | Section (`commands.*`) | Keys | Available Placeholders |
 |---|---|---|

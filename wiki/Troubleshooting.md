@@ -1,119 +1,203 @@
 # Troubleshooting
 
-Turn on `debug: true` in `plugins/XaliChat/config.yml` (Paper) or `plugins/xalichat/config.yml` (Velocity) and reload to see detailed diagnostics for chat rendering, permissions, proxy relay frames, Redis sync, interactive embeds, and nickname backends.
+> [!TIP]
+> Enable `debug: true` in `plugins/XaliChat/config.yml` (Paper) or `plugins/xalichat/config.yml` (Velocity) and reload to log detailed diagnostics for chat rendering, permissions, proxy relay frames, Redis sync, Discord embeds, and nicknames.
 
 ## Proxy Relay, Global Commands, and Cross-Server `/msg`
 
-### `/xgbroadcast` or `/xgannounce` runs on this server only (or says nobody is online)
+### `/xgbroadcast` or `/xgannounce` runs locally only (or reports nobody online)
 
-- **Cause 1 — Missing forwarding secret or proxy plugin**: Paper could not read `proxies.velocity.secret` (or `proxies.velocity.enabled` is `false` in `config/paper-global.yml`), or Velocity is missing `xali-chat-<version>-velocity.jar` / `forwarding.secret`.
-  - **Fix**: Verify `player-info-forwarding-mode = "modern"` and `forwarding-secret-file` in `velocity.toml` (or `VELOCITY_FORWARDING_SECRET`), confirm `proxies.velocity.enabled: true` and the identical secret in `config/paper-global.yml`, and restart.
-- **Cause 2 — Empty server**: Plugin messages on `xalichat:main` require at least one online player on the sending server (and on each target server) to carry the packet.
-  - **Fix**: Run global commands from a server with at least one online player. For announcements that must sync to empty servers, enable [Redis](Configuration#redis).
-- **Cause 3 — Clock skew > 60 seconds**: Every `SIGNED` frame includes a UTC timestamp rejected if more than 60 seconds off (`MAX_SKEW_MILLIS`). Velocity logs `Dropped a message from <server> with a missing or wrong signature`.
-  - **Fix**: Synchronize system clocks across Velocity and all Paper hosts using NTP (`chrony` or `systemd-timesyncd`).
+- **Cause**:
+  1. Velocity modern forwarding is disabled or secrets mismatch between Velocity and Paper, or `xali-chat-<version>-velocity.jar` is missing.
+  2. The sending or target server has no online players (`xalichat:main` requires at least one online player to carry plugin messages).
+  3. Host clocks differ by more than 60 seconds, causing Velocity to log `Dropped a message from <server> with a missing or wrong signature`.
+- **Fix**:
+  - Match secrets in `velocity.toml` (`player-info-forwarding-mode = "modern"`, `forwarding-secret-file = "forwarding.secret"`, or `VELOCITY_FORWARDING_SECRET`) and `config/paper-global.yml` (`proxies.velocity.enabled: true`, `proxies.velocity.secret`), then restart.
+  - Run global commands from a server with at least one online player. To sync announcements to empty servers, enable [Redis](Configuration#redis).
+  - Synchronize host clocks with NTP (`chrony` or `systemd-timesyncd`).
 
 ### Cross-server `/msg` reports a player as offline
 
-- **Cause 1 — Cross-server messaging disabled or server filtered**: `cross-server-messages` is `false` in either server's `config.yml`, or `cross-server-messages.enable` / `cross-server-messages.servers` in Velocity's `plugins/xalichat/config.yml` excludes either the sender's or receiver's server.
-  - **Fix**: Enable `cross-server-messages` on both Paper servers and verify both server names match `cross-server-messages.servers` (or leave it `[]` for all servers).
-- **Cause 2 — Target is vanished**: SuperVanish or PremiumVanish hides vanished targets from viewers who lack permission or sufficient see-level.
-  - **Fix**: Grant the appropriate vanish see permission (`pv.see.level<n>` for PremiumVanish; note real PremiumVanish requires a rejoin after level changes).
+- **Cause**:
+  1. `cross-server-messages` is `false` on either Paper server, or Velocity's `cross-server-messages.enable` / `cross-server-messages.servers` excludes either server.
+  2. The target is vanished in SuperVanish or PremiumVanish and hidden from the sender.
+- **Fix**:
+  - Set `cross-server-messages: true` on both Paper servers and check Velocity's filter:
 
-## Redis & Announcements
+    **File** `plugins/xalichat/config.yml`
+    ```yaml
+    cross-server-messages:
+      enable: true
+      servers: []
+    ```
+  - Reload with `/xalichat reload` and `/xalichatv reload`.
+  - For vanished targets, grant the vanish-see permission (`pv.see.level<n>` for PremiumVanish; rejoin after changing levels).
+
+## Redis and Announcements
 
 ### Announcements do not reach a server
 
-1. Verify `redis.enable: true` with identical `host`, `port`, credentials, and `prefix` in **both** the server's `plugins/XaliChat/config.yml` and Velocity's `plugins/xalichat/config.yml`.
-2. Confirm the announcement's `servers` list matches the server's name in `velocity.toml` **and** that `database.server-name` in the server's `config.yml` uses the exact same name.
-3. Remember that saving `announcements.yml` syncs the file, but **timers only update after `/xalichat reload` or `/xalichatv greload`**.
-4. Check the server console for `Redis is off (redis.enable in config.yml)` or `Dropped an update from Redis: announcements.yml doesn't parse` (fix invalid YAML; the last valid file is backed up in `announcements.yml.bak`).
+- **Cause**:
+  1. `redis.enable` is `false`, or `host`, `port`, credentials, or `prefix` differ between Paper and Velocity.
+  2. The announcement's `servers` filter does not match `database.server-name` and `velocity.toml`.
+  3. `announcements.yml` was saved without reloading (saving syncs over Redis; timers update only on reload).
+  4. Invalid YAML (`Dropped an update from Redis: announcements.yml doesn't parse`).
+- **Fix**:
+  - Match `redis` blocks on Velocity and Paper, and match `database.server-name` to `velocity.toml`.
+  - Repair broken YAML (last valid copy is kept in `announcements.yml.bak`).
+  - Run `/xalichatv greload` on Velocity or `/xalichat reload` on Paper.
 
 ### Deleted announcements reappear after a Redis restart
 
-- **Cause**: Redis restarted without persistence, so an offline server re-uploaded its local copy upon reconnecting, or `announcements.yml` was copied without `announcements.state.json`.
-- **Fix**: Enable AOF persistence (`appendonly yes`, `appendfsync everysec`) or RDB snapshots on a persistent volume in Redis/Valkey, and always keep `announcements.state.json` alongside `announcements.yml`.
+- **Cause**: Redis restarted without persistence, allowing an offline server to re-upload its local file on reconnect, or `announcements.yml` was copied without `announcements.state.json`.
+- **Fix**:
+  - Enable AOF persistence (or RDB snapshots) on a persistent volume:
 
-## Interactive Chat & DiscordSRV-Ascension
+    **File** `redis.conf`
+    ```conf
+    appendonly yes
+    appendfsync everysec
+    ```
+  - Always keep `announcements.state.json` alongside `announcements.yml`.
+
+## Interactive Chat and DiscordSRV-Ascension
 
 ### `[item]`, `[inv]`, `[ender]`, or `[ping]` stay as plain text
 
-- **Cause 1 — Missing permission**: Players need `xalichat.interactive.item`, `.inventory`, `.ender`, `.ping`, or the `permission` configured on a `custom` entry.
-- **Cause 2 — Empty hand or disabled config**: `[item]` does not expand when the player's main hand is empty; an empty `placeholders` list or `enable: false` disables that token type.
-- **Cause 3 — Cross-server private message**: `inventory` and `ender-chest` snapshots stay literal in cross-server `/msg` because `/xview` snapshots exist only on the sender's server. (`item`, `ping`, and `custom` do expand across servers.)
-- **Cause 4 — Duplicate placeholder**: If the same literal is listed under multiple types, the first enabled built-in type wins (check startup/reload warnings).
+- **Cause**:
+  1. Missing token permission (`xalichat.interactive.item`, `.inventory`, `.ender`, `.ping`, or custom `permission`).
+  2. Main hand is empty (`[item]`), or the token is disabled / has an empty `placeholders` list.
+  3. Sent in a cross-server `/msg`: `[inv]` and `[ender]` stay literal across servers because `/xview` snapshots live only on the sender's server (`[item]`, `[ping]`, and custom tokens expand normally).
+  4. Duplicate literal across multiple enabled token types (built-in tokens win; check reload warnings).
+- **Fix**:
+  - Grant the required permission:
+    ```text
+    /lp group default permission set xalichat.interactive.item true
+    ```
+  - Verify `interactive-chat` in `plugins/XaliChat/config.yml` and run `/xalichat reload`.
 
-### Clicking `[Inventory]` or `[Ender Chest]` says `"That preview has expired."`
+### Clicking `[Inventory]` or `[Ender Chest]` shows `"That preview has expired."`
 
-- **Cause**: XaliChat retains the 200 most recent snapshots in memory; older snapshots or snapshots from before a server restart are evicted.
+- **Cause**: Only the 200 newest snapshots remain in memory, and all snapshots clear on restart.
+- **Fix**: Send `[inv]` or `[ender]` again to capture a fresh snapshot.
 
 ### DiscordSRV interactive PNG embeds do not appear
 
-- **Cause 1 — Wrong DiscordSRV version**: XaliChat integrates with **DiscordSRV-Ascension (3.0)**, not legacy DiscordSRV 1.x.
-- **Cause 2 — Config or asset download**: Check `discord.interactive-embeds: true` and `discord.download-assets: true` in `plugins/XaliChat/config.yml`. The server needs outbound internet access once to cache `plugins/XaliChat/assets/<version>-client.jar`.
-- **Cause 3 — Custom resource pack not found**: If `discord.resource-pack` is set, verify the file exists (check console for `Configured discord.resource-pack not found`). Leave it empty to use Nexo's live pack or auto-detect Nexo/Oraxen/ItemsAdder zips.
+- **Cause**:
+  1. Legacy DiscordSRV 1.x is installed instead of **DiscordSRV-Ascension (3.0)**.
+  2. `discord.interactive-embeds` or `discord.download-assets` is `false`, or the server lacks outbound internet access to cache `plugins/XaliChat/assets/<version>-client.jar`.
+  3. `discord.resource-pack` points to a missing file (`Configured discord.resource-pack not found`).
+- **Fix**:
+  - Verify DiscordSRV-Ascension 3.0 is installed and check `plugins/XaliChat/config.yml`:
 
-## Database & Logging
+    **File** `plugins/XaliChat/config.yml`
+    ```yaml
+    discord:
+      interactive-embeds: true
+      download-assets: true
+      resource-pack: ""
+    ```
+  - Run `/xalichat reload` with internet access once to cache vanilla assets.
+
+## Database and Logging
 
 ### Schema initialization fails on MariaDB 11
 
-- **Symptom**: Errors mentioning `INFORMATION_SCHEMA` metadata when connecting to MariaDB.
-- **Cause**: `database.type` is set to `"mysql"` instead of `"mariadb"`.
-- **Fix**: Set `database.type: "mariadb"` in `config.yml` and restart.
+- **Cause**: `database.type` is set to `"mysql"` instead of `"mariadb"`; MySQL Connector/J cannot read MariaDB 11 `INFORMATION_SCHEMA` metadata.
+- **Fix**: Set `database.type: "mariadb"` on Paper and Velocity, then restart:
+
+  **File** `plugins/XaliChat/config.yml`
+  ```yaml
+  database:
+    type: "mariadb"
+  ```
 
 ### Logs appear in `latest.log` as `CHATLOG|...` / `CMDLOG|...` instead of the database
 
-- **Cause**: `logging.chat.database` or `logging.commands.database` is `false`, or a database write failed/timed out and triggered the console fallback.
-- **Fix**: Confirm both keys are `true` and inspect the server log for database connection errors.
+- **Cause**: `logging.chat.database` or `logging.commands.database` is `false`, or a database write failed and triggered the log-file fallback.
+- **Fix**: Check console for database errors and confirm database logging is enabled:
+
+  **File** `plugins/XaliChat/config.yml`
+  ```yaml
+  logging:
+    chat:
+      database: true
+    commands:
+      database: true
+  ```
 
 ### Velocity fails to read logs after an upgrade (`priority` column missing)
 
-- **Cause**: Velocity was upgraded and queried the log tables before any Paper server started to run schema migrations.
-- **Fix**: Upgrade and start at least one Paper server first so `MigrationUtils` adds new columns (such as `priority`, `version`, and `seen`), then start or reload Velocity.
+- **Cause**: Velocity queried the tables before any upgraded Paper server ran schema migrations. Velocity uses read-only access and never alters tables.
+- **Fix**: Start at least one upgraded Paper server first so migrations add new columns (`priority`, `version`, `seen`), then start or reload Velocity.
 
 ## Plan Web UI (`/xalichat`)
 
 ### `/xalichat` returns 403 Forbidden or refuses access
 
 - **Cause**: Plan web login is disabled, or the Plan web account lacks `xalichat.log` (or `xalichat.messages` for private messages).
-- **Fix**: Enable Plan's web authentication and assign the Plan web permission `xalichat.log` (and `xalichat.messages` if desired) to staff web accounts. Remember these are **Plan web permissions**, not Bukkit/LuckPerms permissions.
+- **Fix**: Enable Plan web login and grant `xalichat.log` (and `xalichat.messages` if desired) in **Plan's web permissions** (not LuckPerms).
 
 ### `/xalichat` returns 404 or server card shows all servers' logs
 
-- **Cause 1 — Plan web server runs on Velocity**: On a proxy network, Plan on Paper disables its web server, so Paper's `/xalichat` route is unreachable.
-  - **Fix**: Install `xali-chat-<version>-velocity.jar` on Velocity, set `plan.page: true`, and configure Velocity's `database` section to point at XaliChat's shared database (not Plan's database).
-- **Cause 2 — Server name mismatch**: A server's `database.server-name` does not match the name Plan knows that server by (case-insensitive), preventing per-server filtering and version reporting.
-  - **Fix**: Set `database.server-name` in `plugins/XaliChat/config.yml` to match Plan's server name and `velocity.toml`.
+- **Cause**:
+  1. On a Velocity network, Plan's web server runs on Velocity, so Paper's `/xalichat` route is inactive.
+  2. `database.server-name` does not match Plan's server name, preventing per-server filtering and version reporting.
+- **Fix**:
+  - Install `xali-chat-<version>-velocity.jar` on Velocity, set `plan.page: true`, and point Velocity's `database` block at XaliChat's database (not Plan's database).
+  - Match `database.server-name` in `plugins/XaliChat/config.yml` to Plan's server name and `velocity.toml`, then restart.
 
-## Formatting, Permissions, & Spying
+## Formatting, Permissions, and Spying
 
 ### `<click>`, `<hover>`, or `<newline>` tags are stripped even with `*` or `xalichat.*`
 
 - **Cause**: Risky MiniMessage tags ignore all wildcards (`*`, `xalichat.*`, `<prefix>.tag.*`) by design.
-- **Fix**: Grant each exact node individually (for example `xalichat.format.global.tag.hover`) or be an operator without an explicit `false` override. For automatic clickable URLs without raw `<click>` tags, grant `<prefix>.link` instead.
+- **Fix**: Grant each exact node individually (or be an operator without a `false` override), or grant `<prefix>.link` for automatic clickable URLs:
+  ```text
+  /lp group admin permission set xalichat.format.global.tag.hover true
+  /lp group vip permission set xalichat.format.global.link true
+  ```
 
 ### CMI gradients (`{#a0a>}text{#fff<}`) appear literally in `/broadcast` or announcements
 
-- **Cause**: Broadcasts and announcements use `Colorizer`, which does not parse CMI gradient syntax.
-- **Fix**: Use MiniMessage gradients (`<gradient:#a0a:#fff>text</gradient>`).
+- **Cause**: Broadcasts and announcements use `Colorizer`, which does not parse `{#a0a>}` CMI gradient syntax.
+- **Fix**: Use MiniMessage gradients:
+  ```text
+  /xbroadcast <gradient:#a0a:#fff>Server event starting now!</gradient>
+  ```
 
 ### Staff cannot see another player's commands or PMs in `/commandspy` or `/socialspy`
 
-- **Cause**: The target (or either party in a PM) has a higher spy priority (`xalichat.admin.spy.command.<n>` / `xalichat.admin.spy.social.<n>`, or operator/wildcard priority) than the spying staff member.
-- **Fix**: Check each player's effective priority nodes for that specific spy. Note that `xalichat.admin.spy.*` grants operator-level priority.
+- **Cause**: The target (or either PM participant) has a higher spy priority (`xalichat.admin.spy.command.<n>`, `xalichat.admin.spy.social.<n>`, or operator/wildcard priority) than the spying staff member.
+- **Fix**: Compare both players' effective priority nodes for that spy. Note that `xalichat.admin.spy.*` grants operator-level priority outranking all numbered nodes.
 
-## Command Conflicts, Offline Proxy, & Packet Plugins
+## Command Conflicts, Offline Proxy, and Packet Plugins
 
-### Another plugin (EssentialsX, CMI, vanilla) owns `/msg`, `/reply`, or `/nick`—or XaliChat took over a label you wanted another plugin to keep
+### Another plugin owns `/msg`, `/reply`, or `/nick` — or XaliChat claimed a label another plugin needs
 
-- **Keeping XaliChat in charge**: XaliChat automatically claims plain aliases at startup. If another plugin registers later, use the `x`-prefixed form (`/xreply`, `/xnick`) or `/xalichat <subcommand>`, or adjust plugin load order.
-- **Yielding plain aliases to another plugin**: Set the command's entry under `command-overrides` in `plugins/XaliChat/config.yml` (for example `command-overrides.nickname: false` or `command-overrides.message: false`) and restart.
+- **Cause**: XaliChat claims plain aliases automatically at startup unless disabled in `command-overrides`.
+- **Fix**:
+  - To yield plain aliases to another plugin, set them to `false` and restart (`x`-prefixed labels and `/xalichat <subcommand>` stay active):
+
+    **File** `plugins/XaliChat/config.yml`
+    ```yaml
+    command-overrides:
+      nickname: false
+      message: false
+    ```
+  - If another plugin loads later and overrides a plain alias, use the `x`-prefixed form (`/xreply`, `/xnick`) or `/xalichat <subcommand>`, or adjust load order.
 
 ### Velocity plugin fails to start offline
 
-- **Cause**: Velocity downloads its runtime libraries into `plugins/xalichat/libraries/` on its first start.
-- **Fix**: Start the proxy once with internet access so the libraries download and verify; subsequent restarts work offline.
+- **Cause**: Velocity downloads runtime libraries into `plugins/xalichat/libraries/` on first start.
+- **Fix**: Start Velocity once with internet access to populate and verify `plugins/xalichat/libraries/`; later starts work offline.
 
 ### Suspected packet plugin conflict (PacketEvents / ProtocolLib)
 
-- **Fix**: Set `protocolor: false` in `plugins/XaliChat/config.yml` and run `/xalichat reload` to unregister XaliChat's packet listeners without uninstalling PacketEvents or ProtocolLib.
+- **Cause**: `protocolor` packet listeners may conflict with another plugin modifying the same packets.
+- **Fix**: Disable `protocolor` and run `/xalichat reload` (PacketEvents/ProtocolLib can stay installed):
+
+  **File** `plugins/XaliChat/config.yml`
+  ```yaml
+  protocolor: false
+  ```
