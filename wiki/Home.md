@@ -18,19 +18,19 @@
 
 | Component | Requirement | Role |
 |---|---|---|
-| Paper / Folia | **Required** (`26.1+`, Java 25) | Runs `xali-chat-<version>-paper.jar` (`api-version: 26.1`, `folia-supported: true`). |
-| Velocity | Optional (`4.x`, Java 17+) | Runs `xali-chat-<version>-velocity.jar` for cross-server `/msg`, `/xgbroadcast`, `/xgannounce`, proxy command logging, and proxy-hosted Plan/XaliStaff logs. |
-| PlaceholderAPI | **Required** (Paper) | Expands placeholders in `chat-format`, private messages, spy formats, interactive replacements, and announcements. |
-| SignedVelocity | **Required** (Paper) | Keeps signed chat working behind Velocity. |
-| PacketEvents / ProtocolLib | Optional (Paper) | Powers `protocolor` packet formatting. PacketEvents is preferred when both are present. |
-| Vault / VaultUnlocked | Optional (Paper) | Provides `{vault_prefix}`, `{vault_suffix}`, and `{vault_group}`. |
-| DiscordSRV-Ascension (3.0) | Optional (Paper) | Bridges chat to Discord with rendered PNG embeds, slot pickers, and book viewers. |
-| Plan (Player Analytics) | Optional (Paper or Velocity) | Adds XaliChat stats to Plan pages and serves `/xalichat`. |
-| Nexo | Optional (Paper) | Expands `<glyph:...>` / `<shift:...>`, preserves custom chat glyphs, and supplies live resource pack textures to Discord embeds. |
-| SuperVanish / PremiumVanish | Optional (Paper / Velocity) | Hides vanished players from `/msg`, tab completion, and `NetworkPlayers`. |
+| [Paper](https://papermc.io/downloads/paper) / [Folia](https://papermc.io/software/folia) | **Required** (`26.1+`, Java 25) | Runs `xali-chat-<version>-paper.jar` (`api-version: 26.1`, `folia-supported: true`). |
+| [Velocity](https://papermc.io/downloads/velocity) | Optional (`4.x`, Java 17+) | Runs `xali-chat-<version>-velocity.jar` for cross-server `/msg`, `/xgbroadcast`, `/xgannounce`, proxy command logging, and proxy-hosted Plan/XaliStaff logs. |
+| [PlaceholderAPI](https://hangar.papermc.io/HelpChat/PlaceholderAPI) | **Required** (Paper) | Expands placeholders in `chat-format`, private messages, spy formats, interactive replacements, and announcements. |
+| [SignedVelocity](https://modrinth.com/plugin/signedvelocity) | **Required** (Paper) | Keeps signed chat working behind Velocity. |
+| [PacketEvents](https://modrinth.com/plugin/packetevents) / [ProtocolLib](https://github.com/dmulloy2/ProtocolLib/releases) | Optional (Paper) | Powers `protocolor` packet formatting. PacketEvents is preferred when both are present. |
+| [Vault](https://www.spigotmc.org/resources/vault.34315/) / [VaultUnlocked](https://modrinth.com/plugin/vaultunlocked) | Optional (Paper) | Provides `{vault_prefix}`, `{vault_suffix}`, and `{vault_group}`. |
+| [DiscordSRV-Ascension](https://github.com/DiscordSRV/Ascension) (3.0) | Optional (Paper) | Bridges chat to Discord with rendered PNG embeds, slot pickers, and book viewers. |
+| [Plan (Player Analytics)](https://github.com/plan-player-analytics/Plan) | Optional (Paper or Velocity) | Adds XaliChat stats to Plan pages and serves `/xalichat`. |
+| [Nexo](https://polymart.org/product/6901/nexo) | Optional (Paper) | Expands `<glyph:...>` / `<shift:...>`, preserves custom chat glyphs, and supplies live resource pack textures to Discord embeds. |
+| [SuperVanish](https://www.spigotmc.org/resources/supervanish-be-invisible.1331/) / [PremiumVanish](https://www.spigotmc.org/resources/premiumvanish-stay-hidden-bungee-velocity-support.14404/) | Optional (Paper / Velocity) | Hides vanished players from `/msg`, tab completion, and `NetworkPlayers`. |
 | XaliStaff | Optional (Paper / Velocity) | Routes spy/PM lines to client-mod channels and exposes database logs to staff history search. |
-| XaliFriends | Optional (Paper) | Uses `PrivateMessageGate` from `chat/api` for friends-only private messages. |
-| EssentialsX / CMI | Optional (Paper) | `/nickname` delegates to EssentialsX (or CMI if EssentialsX is absent). Plain aliases can be kept or yielded via `command-overrides`. |
+| [XaliFriends](https://wiki.xalitoria.com/xali-friends/) | Optional (Paper) | Uses `PrivateMessageGate` from `chat/api` for friends-only private messages. |
+| [EssentialsX](https://essentialsx.net/downloads.html) / [CMI](https://www.spigotmc.org/resources/cmi-298-commands-insane-kits-portals-essentials-economy-mysql-sqlite-much-more.3742/) | Optional (Paper) | `/nickname` delegates to EssentialsX (or CMI if EssentialsX is absent). Plain aliases can be kept or yielded via `command-overrides`. |
 
 ## Quick Start
 
@@ -70,3 +70,9 @@ See [Installation](Installation) for full standalone and network setup steps.
 | [Placeholders](Placeholders) | Template examples, PlaceholderAPI and `%rel_...%` placeholders, built-in tokens, interactive tokens, and `SafeFiller`. |
 | [Public API](Public-API) | Gradle/Maven setup (`net.xalitoria.chat:api`) and Kotlin/Java examples for `PrivateMessageGate` and `NetworkPlayers`. |
 | [Troubleshooting](Troubleshooting) | Cause-and-fix recipes for proxy relay, Redis, DiscordSRV, interactive chat, databases, Plan, and permissions. |
+
+## External Resources
+
+- **GitHub**: [Xalitoria/xali-chat](https://github.com/Xalitoria/xali-chat) ([Releases](https://github.com/Xalitoria/xali-chat/releases), [Issues](https://github.com/Xalitoria/xali-chat/issues), [License](https://github.com/Xalitoria/xali-chat/blob/main/LICENSE))
+- **Maven Repository**: [maven.xali.host/releases](https://maven.xali.host/releases) (`net.xalitoria.chat:api`)
+- **Documentation**: [PaperMC Docs](https://docs.papermc.io/paper/), [Velocity Docs](https://docs.papermc.io/velocity/), [Adventure MiniMessage](https://docs.advntr.dev/minimessage/format.html), [PlaceholderAPI Wiki](https://wiki.placeholderapi.com/), [DiscordSRV Ascension](https://github.com/DiscordSRV/Ascension), [Plan Wiki](https://github.com/plan-player-analytics/Plan/wiki)

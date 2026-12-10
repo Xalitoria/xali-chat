@@ -12,18 +12,18 @@ This page covers installing XaliChat on a standalone Paper or Folia server, conn
 
 | Plugin | Required | Role |
 |---|---|---|
-| PlaceholderAPI | **Yes** | Resolves placeholders in `chat-format`, private messages, spy formats, interactive replacements, and announcements. |
-| SignedVelocity | **Yes** | Preserves signed chat behind Velocity. |
-| PacketEvents | No | Packet-level color formatting (`protocolor`) for tab list, scoreboard, boss bars, titles, items, and entity names. Preferred over ProtocolLib when both are installed. |
-| ProtocolLib | No | Fallback backend for `protocolor` when PacketEvents is absent. |
-| Vault / VaultUnlocked | No | Supplies `{vault_prefix}`, `{vault_suffix}`, and `{vault_group}` in `chat-format`. |
-| DiscordSRV-Ascension (3.0) | No | Bridges chat to Discord and attaches rendered PNG embeds for `[item]`, `[inv]`, and `[ender]`. |
-| Plan (Player Analytics) | No | Displays chat, command, and PM stats on Plan pages and serves `/xalichat`. |
-| Nexo | No | Expands `<glyph:...>` / `<shift:...>`, preserves custom chat glyphs, and feeds live resource pack assets to Discord embeds. |
-| SuperVanish / PremiumVanish | No | Hides vanished players from `/msg`, tab completion, and `NetworkPlayers`. On Velocity, PremiumVanish filters cross-server tab completion and whispers per viewer. |
+| [PlaceholderAPI](https://hangar.papermc.io/HelpChat/PlaceholderAPI) | **Yes** | Resolves placeholders in `chat-format`, private messages, spy formats, interactive replacements, and announcements. |
+| [SignedVelocity](https://modrinth.com/plugin/signedvelocity) | **Yes** | Preserves signed chat behind Velocity. |
+| [PacketEvents](https://modrinth.com/plugin/packetevents) | No | Packet-level color formatting (`protocolor`) for tab list, scoreboard, boss bars, titles, items, and entity names. Preferred over ProtocolLib when both are installed. |
+| [ProtocolLib](https://github.com/dmulloy2/ProtocolLib/releases) | No | Fallback backend for `protocolor` when PacketEvents is absent. |
+| [Vault](https://www.spigotmc.org/resources/vault.34315/) / [VaultUnlocked](https://modrinth.com/plugin/vaultunlocked) | No | Supplies `{vault_prefix}`, `{vault_suffix}`, and `{vault_group}` in `chat-format`. |
+| [DiscordSRV-Ascension](https://github.com/DiscordSRV/Ascension) (3.0) | No | Bridges chat to Discord and attaches rendered PNG embeds for `[item]`, `[inv]`, and `[ender]`. |
+| [Plan (Player Analytics)](https://github.com/plan-player-analytics/Plan) | No | Displays chat, command, and PM stats on Plan pages and serves `/xalichat`. |
+| [Nexo](https://polymart.org/product/6901/nexo) | No | Expands `<glyph:...>` / `<shift:...>`, preserves custom chat glyphs, and feeds live resource pack assets to Discord embeds. |
+| [SuperVanish](https://www.spigotmc.org/resources/supervanish-be-invisible.1331/) / [PremiumVanish](https://www.spigotmc.org/resources/premiumvanish-stay-hidden-bungee-velocity-support.14404/) | No | Hides vanished players from `/msg`, tab completion, and `NetworkPlayers`. On Velocity, PremiumVanish filters cross-server tab completion and whispers per viewer. |
 | XaliStaff | No | Routes spy/PM lines into client-mod channels (`social-spy`, `command-spy`) and exposes database logs to staff history search on Velocity. |
-| EssentialsX | No | `/nickname` delegates to EssentialsX when enabled. Plain aliases are claimed automatically unless disabled in `command-overrides`. |
-| CMI | No | When EssentialsX is absent, `/nickname` delegates to CMI. |
+| [EssentialsX](https://essentialsx.net/downloads.html) | No | `/nickname` delegates to EssentialsX when enabled. Plain aliases are claimed automatically unless disabled in `command-overrides`. |
+| [CMI](https://www.spigotmc.org/resources/cmi-298-commands-insane-kits-portals-essentials-economy-mysql-sqlite-much-more.3742/) | No | When EssentialsX is absent, `/nickname` delegates to CMI. |
 
 ### Modules
 
