@@ -104,32 +104,34 @@ Key database rules:
 
 ## Building from Source
 
-XaliChat is built as part of the Xali multi-repository Gradle workspace (Gradle 9.9.2 wrapper, Kotlin 2.4.21, Java 25). Descriptor and library-loader settings live in [build.gradle.kts](https://github.com/Xalitoria/xali-chat/blob/main/build.gradle.kts).
+XaliChat builds with the repository Gradle wrapper (Gradle 9.9.2, Kotlin 2.4.21, Java 25). Descriptor and library-loader settings live in [build.gradle.kts](https://github.com/Xalitoria/xali-chat/blob/main/build.gradle.kts).
 
 > [!NOTE]
-> `chat/paper` compiles against the **DiscordSRV-Ascension 3.0** API (`com.discordsrv:discordsrv-api:3.0.0-SNAPSHOT`), which is not hosted on a public Maven repository yet. Before building, publish it to your local Maven repository (`~/.m2`) either by running `scripts/xali bootstrap` in the Xali workspace or by cloning [DiscordSRV/Ascension](https://github.com/DiscordSRV/Ascension) and running `./gradlew :api:publishToMavenLocal`.
+> `paper` compiles against the **DiscordSRV-Ascension 3.0** API (`com.discordsrv:discordsrv-api:3.0.0-SNAPSHOT`), which is not hosted on a public Maven repository yet. Before building, clone [DiscordSRV/Ascension](https://github.com/DiscordSRV/Ascension) and publish it to your local Maven repository (`~/.m2`) with `./gradlew :api:publishToMavenLocal`.
 
-From the workspace root:
+Clone the repository and build the Paper and Velocity jars:
 
 ```console
-user $ ./gradlew :chat:paper:shadowJar :chat:velocity:shadowJar
+user $ git clone https://github.com/Xalitoria/xali-chat.git
+user $ cd xali-chat
+user $ ./gradlew :paper:shadowJar :velocity:shadowJar
 ```
 
 Built jars are written to:
-- `build/libs/chat/xali-chat-<version>-paper.jar`
-- `build/libs/chat/xali-chat-<version>-velocity.jar`
+- `paper/build/libs/xali-chat-<version>-paper.jar`
+- `velocity/build/libs/xali-chat-<version>-velocity.jar`
 
 To run the unit test suite without a live server:
 
 ```console
-user $ ./gradlew :chat:common:test :chat:paper:test :chat:velocity:test
+user $ ./gradlew test
 ```
 
-To start the local Folia dev server or Velocity dev proxy with XaliChat installed:
+To start a local Paper/Folia dev server or Velocity dev proxy with XaliChat installed:
 
 ```console
-user $ ./gradlew :chat:paper:runServer
-user $ ./gradlew :chat:velocity:runProxy
+user $ ./gradlew :paper:runServer
+user $ ./gradlew :velocity:runProxy
 ```
 
 ## Removal
