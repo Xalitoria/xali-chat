@@ -18,7 +18,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("net.xalitoria.chat:api:1.8.0")
+    compileOnly("net.xalitoria.chat:api:1.9.0")
 }
 ```
 
@@ -31,7 +31,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly "net.xalitoria.chat:api:1.8.0"
+    compileOnly "net.xalitoria.chat:api:1.9.0"
 }
 ```
 
@@ -50,7 +50,7 @@ dependencies {
     <dependency>
         <groupId>net.xalitoria.chat</groupId>
         <artifactId>api</artifactId>
-        <version>1.8.0</version>
+        <version>1.9.0</version>
         <scope>provided</scope>
     </dependency>
 </dependencies>
