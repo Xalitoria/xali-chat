@@ -1,18 +1,18 @@
 # XaliChat
 
-**XaliChat** is a chat plugin for **Paper** and **Folia** (`26.1+`) with an optional **Velocity** (`4.x`) proxy plugin. It handles public chat formatting, private messages, nicknames, announcements, staff spying, and searchable chat logs.
+**XaliChat** is a chat plugin for **Paper** and **Folia** (`26.1+`), with an optional **Velocity** (`4.x`) proxy plugin. It styles each server's public chat and adds private messages, nicknames, item previews, announcements, staff spying, and searchable chat logs.
 
-## Features
+## What XaliChat Does
 
-- **Public chat and signs** — Supports `&` color codes, `&#RRGGBB` hex colors, gradients, MiniMessage tags, clickable links, Vault rank prefixes, PlaceholderAPI placeholders, and Nexo custom icons.
-- **Interactive chat items** — Players can share `[item]`, `[inv]`, `[ender]`, `[ping]`, and custom tags in chat or private messages. Clicking `[Inventory]` or `[Ender Chest]` opens a safe read-only preview, and DiscordSRV renders them as images.
-- **Private messages** — Send local or cross-server `/msg` and `/reply` messages. Players can manage who reaches them with `/ignore`, `/silence`, and `/msgtoggle`.
-- **Nicknames** — Store nicknames in a local file or shared database, or let EssentialsX or CMI handle them automatically.
-- **Character filter** — Optionally alert, strip, or block non-ASCII characters (letters and symbols outside a standard English keyboard) in chat while keeping custom server font icons working.
-- **Command and social spy** — Watch live commands and private messages with separate staff priority levels, plus optional XaliStaff client tabs.
-- **Announcements** — Run timed or manual announcements with messages, commands, delays, and conditions. Sync them across your network with Redis while keeping your YAML comments intact.
-- **Searchable logs and Plan stats** — Save chat, commands, and optional private messages to SQLite, MariaDB, or MySQL. Search public chat logs in game with `/chatlog`, or view all logs on the web through Plan.
-- **Packet colors (`protocolor`)** — Optionally apply color formatting to tab lists, scoreboards, boss bars, titles, items, and entity names using PacketEvents or ProtocolLib.
+- **Custom chat and signs** — Add rank prefixes, `&` color codes, hex colors (`&#RRGGBB`), smooth color gradients, MiniMessage tags, clickable links, placeholders, and custom Nexo icons.
+- **Share items in chat** — Players can type `[item]`, `[inv]`, `[ender]`, `[ping]`, or custom tags in chat and private messages. Hovering shows the item, clicking `[Inventory]` or `[Ender Chest]` opens a safe read-only preview, and DiscordSRV turns them into images.
+- **Private messages and mute toggles** — Message friends on your server or across a Velocity network with `/msg` and `/reply`. Players can block spam with `/ignore`, `/silence`, and `/msgtoggle`.
+- **Nicknames** — Save nicknames in XaliChat's database, or automatically let EssentialsX or CMI handle `/nickname`.
+- **Character filter** — Optionally warn, clean, or block special characters outside a standard English keyboard while keeping custom server icons working.
+- **Staff spying** — Moderators can watch live commands (`/commandspy`) and private messages (`/socialspy`) with rank-based privacy levels and optional XaliStaff client tabs.
+- **Scheduled and manual announcements** — Send timed reminders or run console commands with conditions and delays. Sync `announcements.yml` across servers with Redis while keeping your comments untouched.
+- **Searchable chat logs** — Save public chat, commands, and optional private messages to SQLite, MariaDB, or MySQL. Search chat in game with `/chatlog`, or browse logs on the web with Plan.
+- **Extra packet colors (`protocolor`)** — Optionally color tab lists, scoreboards, boss bars, titles, item text, and entity names using PacketEvents or ProtocolLib.
 
 ## Requirements
 
@@ -20,29 +20,29 @@
 |---|---|---|
 | [Paper](https://papermc.io/downloads/paper) or [Folia](https://papermc.io/software/folia) | **Required** (`26.1+`, Java 25) | Runs `xali-chat-<version>-paper.jar`. |
 | [PlaceholderAPI](https://hangar.papermc.io/HelpChat/PlaceholderAPI) | **Required** (Paper) | Fills placeholders in chat formats, private messages, spy formats, interactive tags, and announcements. |
-| [SignedVelocity](https://modrinth.com/plugin/signedvelocity) | **Required** (Paper) | Keeps signed Minecraft chat working behind Velocity. |
+| [SignedVelocity](https://modrinth.com/plugin/signedvelocity) | **Required** (Paper) | Keeps Minecraft's signed chat working smoothly behind Velocity. |
 | [Velocity](https://papermc.io/downloads/velocity) | Optional (`4.x`, Java 25) | Runs `xali-chat-<version>-velocity.jar` for cross-server `/msg`, global broadcasts, global announcements, and proxy-hosted logs. |
 | [PacketEvents](https://modrinth.com/plugin/packetevents) or [ProtocolLib](https://github.com/dmulloy2/ProtocolLib/releases) | Optional (Paper) | Powers `protocolor` formatting. PacketEvents is used first if both are installed. |
 | [Vault](https://www.spigotmc.org/resources/vault.34315/) or [VaultUnlocked](https://modrinth.com/plugin/vaultunlocked) | Optional (Paper) | Adds `{vault_prefix}`, `{vault_suffix}`, and `{vault_group}` rank placeholders. |
-| [DiscordSRV-Ascension](https://github.com/DiscordSRV/Ascension) (3.0) | Optional (Paper) | Bridges chat to Discord and renders PNG previews for `[item]`, `[inv]`, and `[ender]`. |
+| [DiscordSRV-Ascension](https://github.com/DiscordSRV/Ascension) (3.0) | Optional (Paper) | Bridges chat to Discord and creates PNG images for `[item]`, `[inv]`, and `[ender]`. |
 | [Plan (Player Analytics)](https://github.com/plan-player-analytics/Plan) | Optional (Paper or Velocity) | Adds XaliChat stats to Plan and hosts the `/xalichat` web log viewer. |
-| [Nexo](https://polymart.org/product/6901/nexo) | Optional (Paper) | Expands `<glyph:...>` and `<shift:...>` tags and supplies custom textures for Discord item images. |
-| [SuperVanish](https://www.spigotmc.org/resources/supervanish-be-invisible.1331/) or [PremiumVanish](https://www.spigotmc.org/resources/premiumvanish-stay-hidden-bungee-velocity-support.14404/) | Optional (Paper / Velocity) | Hides vanished players from `/msg` and tab completion. |
+| [Nexo](https://polymart.org/product/6901/nexo) | Optional (Paper) | Expands `<glyph:...>` and `<shift:...>` icons and supplies custom textures for Discord item images. |
+| [SuperVanish](https://www.spigotmc.org/resources/supervanish-be-invisible.1331/) or [PremiumVanish](https://www.spigotmc.org/resources/premiumvanish-stay-hidden-bungee-velocity-support.14404/) | Optional (Paper / Velocity) | Hides vanished staff from `/msg` and tab completion. |
 | XaliStaff | Optional (Paper / Velocity) | Sends spy lines to dedicated client tabs and connects chat logs to staff history search. |
-| [XaliFriends](https://wiki.xalitoria.com/xali-friends/) | Optional (Paper) | Lets players limit private messages to friends only. |
+| [XaliFriends](https://wiki.xalitoria.com/xali-friends/) | Optional (Paper) | Lets players restrict private messages to friends only. |
 | [EssentialsX](https://essentialsx.net/downloads.html) or [CMI](https://www.spigotmc.org/resources/cmi-298-commands-insane-kits-portals-essentials-economy-mysql-sqlite-much-more.3742/) | Optional (Paper) | Handles `/nickname` automatically when installed. You can keep or release plain command aliases in `command-overrides`. |
 
 ## Quick Start
 
-1. Put `xali-chat-<version>-paper.jar`, **PlaceholderAPI**, and **SignedVelocity** into `plugins/` on each Paper or Folia server.
-2. Start the server once with internet access so Paper can download runtime libraries and generate `plugins/XaliChat/config.yml`, `language/en-us.yml`, and `announcements.yml`.
-3. Edit your chat format and interactive tags, then run `/xalichat reload`:
+1. Drop `xali-chat-<version>-paper.jar`, **PlaceholderAPI**, and **SignedVelocity** into `plugins/` on each Paper or Folia server.
+2. Start the server once with internet access. Paper downloads XaliChat's libraries and creates `plugins/XaliChat/config.yml`, `language/en-us.yml`, and `announcements.yml`.
+3. Out of the box, public chat looks like `<Steve> Hello!`. To add rank prefixes and item sharing, edit `config.yml` and run `/xalichat reload`:
 
    **File:** `plugins/XaliChat/config.yml`
    ```yaml
-   # Public chat format shown to players
+   # Public chat layout shown to everyone on this server
    chat-format: "{vault_prefix}{player}{vault_suffix}&7: &f{message}"
-   # Format colors in tab lists, scoreboards, and items when PacketEvents or ProtocolLib is installed
+   # Color tab lists, scoreboards, and items when PacketEvents or ProtocolLib is installed
    protocolor: true
 
    interactive-chat:
@@ -56,17 +56,19 @@
        placeholders: ["[inv]"]
    ```
 
+   To see the full example below, install **Vault** (plus a rank plugin like LuckPerms for the `[VIP]` prefix), hold an item in your main hand, and grant `xalichat.interactive.item` and `xalichat.interactive.inventory`.
+
    **What players see when `[VIP] Steve` types `Check out my [item] and [inv]!`:**
 
    ```text
    [VIP] Steve: Check out my [Diamond Sword] and [Inventory]!
    ```
 
-   Hovering over `[Diamond Sword]` shows the item tooltip, and clicking `[Inventory]` opens a read-only copy of Steve's inventory.
+   Hovering over `[Diamond Sword]` shows the item tooltip. Clicking `[Inventory]` opens a safe read-only copy of Steve's inventory.
 
-4. Running a Velocity network? Add `xali-chat-<version>-velocity.jar` to Velocity's `plugins/` folder, match your Velocity forwarding secrets, and set up shared MariaDB/MySQL and Redis. Restart after changing `database`, `command-overrides`, `plan`, or `nickname.enable`.
+4. Running a Velocity network? Put `xali-chat-<version>-velocity.jar` into Velocity's `plugins/` folder, match your Velocity forwarding secrets, and set up shared MariaDB/MySQL and Redis. Restart after changing `database`, `command-overrides`, `plan`, or `nickname.enable`.
 
-See [Installation](Installation) for full standalone and network setup steps.
+See [Installation](Installation) for full single-server and multi-server setup steps.
 
 ## Documentation
 

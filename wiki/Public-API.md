@@ -1,13 +1,13 @@
 # Public API
 
-The `chat/api` library (`net.xalitoria.chat:api`) lets other Paper and Folia plugins control private message delivery (`PrivateMessageGate`) and check cross-server player status (`NetworkPlayers`) through Bukkit's `ServicesManager`.
+The `api/` library (`net.xalitoria.chat:api`) lets other Paper and Folia plugins block or allow private messages (`PrivateMessageGate`) and check if a player is online across a Velocity network (`NetworkPlayers`) using Bukkit's `ServicesManager`.
 
 > [!NOTE]
-> `chat/api` is included inside `xali-chat-<version>-paper.jar` and uses **only JDK and Bukkit/Paper types** in its public methods — never Kotlin stdlib or third-party types. Both Java and Kotlin plugins can call it safely without classloader conflicts.
+> `net.xalitoria.chat:api` is licensed under **MPL-2.0**, so any plugin (open-source or private) can compile against it without changing its own license. It is already bundled inside `xali-chat-<version>-paper.jar` and uses **only Java and Bukkit/Paper types** — never Kotlin's built-in library or third-party types — so Java and Kotlin plugins never clash at runtime.
 
 ## Dependency Setup
 
-Add `net.xalitoria.chat:api` as `compileOnly` (Gradle) or `provided` (Maven) so it is never shaded into your plugin jar.
+Add `net.xalitoria.chat:api` as `compileOnly` (Gradle) or `provided` (Maven). That tells your build tool to compile against the API without packing a second copy inside your plugin jar.
 
 ### Gradle (Kotlin DSL)
 
@@ -72,7 +72,7 @@ dependencies:
 
 ### Optional Dependency Guard
 
-When `XaliChat` is optional (`required: false`), check whether it is enabled before touching any class that imports `net.xalitoria.chat.*`:
+When `XaliChat` is optional (`required: false`), check whether it is enabled before touching any class that imports `net.xalitoria.chat.*`. In the examples below, `FriendCache` is your own plugin's in-memory storage class:
 
 **Kotlin:**
 
@@ -108,15 +108,17 @@ fun interface PrivateMessageGate {
 }
 ```
 
-Register a `PrivateMessageGate` in `ServicesManager` to allow or deny local and cross-server `/msg` and `/reply` deliveries to players on this server.
+Register a `PrivateMessageGate` in `ServicesManager` to allow or block local and cross-server `/msg` and `/reply` messages sent to players on this server.
 
 ### Rules and Thread Safety
 
 - **All gates must approve**: Delivery succeeds only if every registered gate returns `true`. If any gate returns `false`, XaliChat cancels the message and sends `commands.message.declined` (`"{player} isn't accepting messages from you."`) to the sender.
 - **`sender`**: The sender's `UUID`, or `null` for console and non-player senders.
 - **Bypass**: Senders with `xalichat.bypass.message.ignore` skip all gates.
-- **Keep it fast**: `allows` runs on the server or player thread for every private message. Never run database queries, network requests, or blocking code inside `allows` — read from an in-memory cache (like a `ConcurrentHashMap` loaded on join).
+- **Keep it fast**: `allows` runs directly on the server or player thread for every private message. Never run database queries, web requests, or slow blocking code inside `allows` — read from a fast in-memory map (like a `ConcurrentHashMap` loaded on join).
 - **Cleanup**: Bukkit automatically unregisters your service when your plugin disables.
+
+Here is a complete example where `FriendCache` is a small in-memory class inside **your own plugin**:
 
 ### Kotlin Example
 
@@ -124,6 +126,15 @@ Register a `PrivateMessageGate` in `ServicesManager` to allow or deny local and 
 import net.xalitoria.chat.PrivateMessageGate
 import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.ServicePriority
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+// Example in-memory storage inside your own plugin
+class FriendCache {
+    private val friendsByPlayer = ConcurrentHashMap<UUID, Set<UUID>>()
+    fun canMessage(sender: UUID, receiver: UUID): Boolean =
+        friendsByPlayer[receiver]?.contains(sender) ?: false
+}
 
 class XaliChatHook(private val plugin: Plugin, private val friends: FriendCache) {
     fun register() {
@@ -145,6 +156,19 @@ class XaliChatHook(private val plugin: Plugin, private val friends: FriendCache)
 import net.xalitoria.chat.PrivateMessageGate;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.ServicePriority;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+
+// Example in-memory storage inside your own plugin
+final class FriendCache {
+    private final Map<UUID, Set<UUID>> friendsByPlayer = new ConcurrentHashMap<>();
+
+    boolean canMessage(UUID sender, UUID receiver) {
+        return friendsByPlayer.getOrDefault(receiver, Set.of()).contains(sender);
+    }
+}
 
 public final class XaliChatHook {
     public static void register(Plugin plugin, FriendCache friends) {
@@ -172,10 +196,14 @@ fun interface NetworkPlayers {
 }
 ```
 
-XaliChat registers `NetworkPlayers` on startup. Call `isOnline(name, viewer)` to check if a player is online anywhere on the Velocity network and visible to `viewer` (respecting SuperVanish and PremiumVanish).
+XaliChat registers `NetworkPlayers` on startup. Call `isOnline(name, viewer)` to check whether a player is online on this server or anywhere else behind Velocity and visible to `viewer`:
 
-- Pass `null` for `viewer` when checking from console or non-player code.
-- On a single server (or before Velocity's first update), `NetworkPlayers` falls back to local online players.
+- **Local players**: Checks `Bukkit.getPlayerExact(name)` and SuperVanish/PremiumVanish hooks.
+- **Other Velocity servers**: Checks the cached player list and hidden vanish map sent by Velocity (when `cross-server-messages: true`).
+- **When `viewer` is `null`** (such as console or non-player code): Vanished players count as offline (hidden).
+- **Single server**: If Velocity has not sent a player list (or on a standalone server), it checks local online players only.
+
+When XaliChat is not installed, fall back to a local Bukkit check (note that `Bukkit.getPlayerExact` alone does not hide vanished players when `viewer == null` unless you check your vanish plugin yourself):
 
 ### Kotlin Example
 
@@ -186,11 +214,12 @@ import org.bukkit.entity.Player
 
 fun isPlayerOnlineOnNetwork(targetName: String, viewer: Player?): Boolean {
     val provider = Bukkit.getServicesManager().load(NetworkPlayers::class.java)
-    return if (provider != null) {
-        provider.isOnline(targetName, viewer)
-    } else {
-        Bukkit.getPlayerExact(targetName)?.let { viewer == null || viewer.canSee(it) } ?: false
+    if (provider != null) {
+        return provider.isOnline(targetName, viewer)
     }
+    // Fallback when XaliChat is absent (local server only; does not filter vanish plugins when viewer == null)
+    val local = Bukkit.getPlayerExact(targetName) ?: return false
+    return viewer == null || viewer.canSee(local)
 }
 ```
 
@@ -207,6 +236,7 @@ public final class NetworkLookup {
         if (provider != null) {
             return provider.isOnline(targetName, viewer);
         }
+        // Fallback when XaliChat is absent (local server only; does not filter vanish plugins when viewer == null)
         Player local = Bukkit.getPlayerExact(targetName);
         return local != null && (viewer == null || viewer.canSee(local));
     }
@@ -215,6 +245,6 @@ public final class NetworkLookup {
 
 ## Folia Compatibility Notes
 
-- XaliChat never uses Bukkit's legacy scheduler; player work runs on the player's owning region thread and global tasks run on the global region thread.
-- `NetworkPlayers.isOnline` reads a thread-safe snapshot of network and local players, so it is safe to call from any region thread.
-- Back `PrivateMessageGate.allows` with thread-safe in-memory data so concurrent Folia region threads never block each other.
+- XaliChat never uses Bukkit's old scheduler. Anything that touches a player runs on that player's region thread (the Folia thread running that player's area of the world), and server-wide work runs on the global thread.
+- `NetworkPlayers.isOnline` reads cached proxy lists for remote players, and checks local players plus SuperVanish/PremiumVanish hooks for players on this server. Call it on a safe server or region thread when vanish plugins are installed.
+- Back `PrivateMessageGate.allows` with thread-safe in-memory data (like `ConcurrentHashMap`) so different Folia region threads never block or corrupt each other.

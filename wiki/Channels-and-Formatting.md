@@ -1,9 +1,9 @@
 # Channels and Formatting
 
-XaliChat handles public chat, private messages, signs, nicknames, interactive chat tags, character filtering, personal moderation (`/ignore`, `/silence`, `/msgtoggle`), and staff spying.
+This page covers XaliChat's four message streams — public server chat, private messages (PMs), broadcasts, and announcements — along with signs, nicknames, interactive item tags, character filtering, personal moderation, and staff spying.
 
 > [!NOTE]
-> XaliChat provides one formatted public chat stream per server, private messages (`/msg` and `/reply`), and opt-in XaliStaff spy tabs (`social-spy` and `command-spy`). It does not add player-switched chat rooms, `@mention` pings, or a word filter.
+> XaliChat does **not** have player-switched chat rooms (like `/ch trade`), `@mention` pings, or a word filter. Every server gets one formatted public chat stream, plus private messages (`/msg`, `/reply`), broadcasts, announcements, and optional XaliStaff spy channels (`social-spy` and `command-spy`).
 
 ## Public Chat Formatting
 
@@ -28,7 +28,7 @@ When a player sends a public chat message, XaliChat processes it in this order:
 3. Expands `{vault_prefix}`, `{vault_suffix}`, `{vault_group}`, PlaceholderAPI placeholders, and Nexo icons **only in your config template** before inserting `{message}`. Players can never trigger `%placeholder%` tags themselves.
 4. Strips any color codes or formatting tags the player does not have permission to use.
 5. Turns plain web links into clickable links (if the sender has `xalichat.format.global.link`) and expands enabled interactive chat tags.
-6. Builds one shared message for everyone — or builds a separate copy per viewer if `chat-format` uses relational PlaceholderAPI placeholders (`%rel_...%`).
+6. Builds one shared message for everyone — or builds a custom copy per viewer if `chat-format` uses relational placeholders (`%rel_...%`, which change depending on who is reading, like ally vs. enemy colors).
 7. Hides the message from viewers who ignored the sender or enabled `/silence players` (unless the sender has a bypass permission).
 
 ## Formatting Syntax
@@ -39,7 +39,7 @@ Public chat, private messages, broadcasts, announcements, nicknames, and signs a
 |---|---|---|
 | Legacy `&` codes | `&aHello &lworld` | `<prefix>.color`, `<prefix>.decor.<name>` |
 | Hex colors | `&#55ff55Hello` | `<prefix>.color` |
-| CMI gradients | `{#a0a>}XaliChat{#fff<}` | `<prefix>.gradient` |
+| CMI gradients | `{#a0a>}XaliChat{#fff<}` *(color-fade shorthand from CMI)* | `<prefix>.gradient` |
 | MiniMessage tags | `<gradient:#a0a:#fff>XaliChat</gradient>`, `<rainbow>Hi</rainbow>` | `<prefix>.color`, `<prefix>.gradient`, `<prefix>.decor.<name>` |
 
 > [!NOTE]
@@ -112,13 +112,13 @@ interactive-chat:
     placeholders:
     - "[ping]"
   custom:
-    pos:
+    coords:
       enable: true
       placeholders:
-      - "[pos]"
       - "[coords]"
+      - "[pos]"
       replacement: "&a[%player_x%, %player_y%, %player_z%]"
-      permission: "xalichat.interactive.custom.pos"
+      permission: "xalichat.interactive.custom.coords"
 ```
 
 | Tag Type | Default Words | Default Output | Permission |
@@ -129,7 +129,7 @@ interactive-chat:
 | `ping` | `[ping]` | `[<ms>ms]` | `xalichat.interactive.ping` |
 | `custom.<key>` | Your word list | Your `replacement` template | Your `permission` (`""` = everyone) |
 
-**What players see when Steve types `Trading [item] at [pos] ([ping])`:**
+**What players see when Steve types `Trading [item] at [coords] ([ping])`:**
 
 ```text
 [VIP] Steve: Trading [Netherite Pickaxe] at [142, 64, -88] ([22ms])
@@ -137,8 +137,8 @@ interactive-chat:
 
 ### Inventory Previews (`/xview`) and Private Messages
 
-- **Read-only `/xview <id>` snapshots**: Clicking `[Inventory]` or `[Ender Chest]` opens a safe read-only copy of the player's items. Players cannot take, move, or drop items inside it. Snapshots expire after **15 minutes**, after **200** newer snapshots are created, or when the server restarts.
-- **Same-server private messages**: All enabled tags (`item`, `inventory`, `ender-chest`, `ping`, and `custom`) expand inside `/msg` and `/reply`. However, **PM `/xview` snapshots can only be opened by the sender and recipient** — SocialSpy staff see the chat line, not the inventory snapshot.
+- **Read-only `/xview <id>` snapshots**: Clicking `[Inventory]` or `[Ender Chest]` opens a frozen, read-only copy (a snapshot) of the player's items. Players cannot take, move, or drop items inside it. Snapshots expire after **15 minutes**, after **200** newer snapshots are created, or when the server restarts.
+- **Same-server private messages (PMs)**: All enabled tags (`item`, `inventory`, `ender-chest`, `ping`, and `custom`) expand inside `/msg` and `/reply`. However, **PM `/xview` snapshots can only be opened by the sender and recipient** — SocialSpy staff see the chat line, not the inventory snapshot.
 - **Cross-server private messages**: `item` (with its full hover tooltip), `ping`, and `custom` tags expand on the sender's server and display normally on the recipient's server. `inventory` and `ender-chest` stay as plain text across servers because `/xview` snapshots only exist on the sender's server.
 - **`replacement` templates**: Support `&` codes, `&#RRGGBB`, CMI gradients, MiniMessage (`<hover>`, `<click>`), `{player}`, `{placeholder}`, `{vault_prefix}`, `{vault_suffix}`, `{vault_group}`, Nexo tags, and PlaceholderAPI placeholders resolved for the sender.
 - **Matching order**: Longer tags match first. If two enabled tags share the same word, built-in tags (`item` > `inventory` > `ender-chest` > `ping`) beat `custom` tags, and XaliChat logs a warning on reload.
@@ -149,9 +149,9 @@ With **DiscordSRV-Ascension (3.0)** installed, formatting codes are cleaned up f
 
 | Tag | Shown in Discord | Interactive Controls |
 |---|---|---|
-| `[item]` | Item icon (2D/3D textures, armor trims, dyes, and glint) plus a tooltip image (custom styles, lore, durability, Nexo icons, and shulker/bundle grids). | Books add a **Read Book** button with **Previous** and **Next** page controls. Shulker boxes and bundles add a slot picker dropdown. |
-| `[inv]` | Full inventory screen (armor, offhand, XP level, storage, hotbar). | Slot picker dropdown showing private item tooltips. |
-| `[ender]` | Full ender chest screen. | Slot picker dropdown showing private item tooltips. |
+| `[item]` | Item icon (2D/3D textures, armor trims, dyes, and glint) plus a tooltip image (custom styles, lore, durability, Nexo icons, and shulker/bundle grids). | Books add a **Read Book** button with **Previous** and **Next** page controls. Shulker boxes and bundles add a Discord dropdown menu so readers can pick a slot to inspect its item. |
+| `[inv]` | Full inventory screen (armor, offhand, XP level, storage, hotbar). | Dropdown menu where readers can pick any slot to see a private item tooltip. |
+| `[ender]` | Full ender chest screen. | Dropdown menu where readers can pick any slot to see a private item tooltip. |
 
 - **Textures and resource packs**: With `discord.download-assets: true`, XaliChat caches vanilla textures, models, fonts, and item names in `plugins/XaliChat/assets/<version>-client.jar`. If `discord.resource-pack` is empty, it reads **Nexo**'s live pack (updating when Nexo reloads) or auto-detects Nexo, Oraxen, or ItemsAdder zip files.
 - **Discord to game**: Formatting uses the linked online Minecraft player's `xalichat.format.discord.*` permissions (unlinked **and offline** linked Discord users send plain text). Players who enabled `/silence players` do not see Discord chat.
@@ -184,41 +184,48 @@ Who is exempt:
 
 | Command | Aliases | Purpose |
 |---|---|---|
-| `/msg <target> <message>` | `/xmessage`, `/message`, `/pm`, `/tell`, `/t`, `/whisper`, `/w` | Send a local or cross-server private message (exact name, or the start of a name — picks the first match on Paper, or the shortest match on Velocity). Messaging `console` or `server` needs `xalichat.message.console` or `.server`. |
-| `/reply <message>` | `/xreply`, `/r` | Reply to the last player you messaged on any server (clears when you disconnect). |
+| `/msg <target> <message>` | `/xmessage`, `/message`, `/pm`, `/tell`, `/t`, `/whisper`, `/w` | Send a local or cross-server private message. You can type a full name or just the start of a name: on one server, the first matching name wins; across a Velocity network, the shortest matching name wins. Messaging `console` or `server` needs `xalichat.message.console` or `xalichat.message.server`. |
+| `/reply <message>` | `/xreply`, `/r` | Reply to the last person you exchanged private messages with on any server (clears when you leave the server). |
 | `/ignore <player>` | `/xignore` | Hide a player's public chat and block their private messages. |
 | `/silence <players\|broadcasts\|messages>` | `/xsilence` | Save personal mute settings in the database. |
 | `/msgtoggle` | `/xmsgtoggle`, `/pmtoggle`, `/togglemsg`, `/togglepm` | Quick toggle for `/silence messages`. |
 
 - **Vanish support**: Vanished players (SuperVanish or PremiumVanish) look offline to anyone who cannot see them — both locally and across Velocity.
 - **Friends-only and plugin gates**: Addon plugins like [XaliFriends](https://wiki.xalitoria.com/xali-friends/) can block private messages (for example, allowing messages from friends only).
-- **Bypass permissions**: `xalichat.bypass.message.ignore` bypasses `/ignore`, `/msgtoggle`, and plugin message gates. `xalichat.bypass.mute.players` and `xalichat.bypass.mute.broadcasts` bypass `/silence players` and `/silence broadcasts`.
+- **Bypass permissions**: `xalichat.bypass.message.ignore` bypasses `/ignore`, `/msgtoggle`, and plugin message gates. `xalichat.bypass.mute.players` bypasses `/silence players`, and `xalichat.bypass.mute.broadcasts` bypasses `/silence broadcasts` for broadcasts (not announcements).
 
 ## Nicknames
 
-```text
-/nickname &dAlex          # Set your own nickname
-/nickname reset           # Clear your nickname (or /nickname off)
-/nickname Steve &bStevie  # Set another player's nickname (works for offline players and UUIDs)
-```
+Players and staff can set or clear nicknames with `/nickname`:
 
-- **Where nicknames are stored**: If **EssentialsX** is installed, XaliChat hands `/nickname` off to EssentialsX. If EssentialsX is absent and **CMI** is installed, it hands `/nickname` off to CMI. Otherwise XaliChat stores nicknames itself — in `plugins/XaliChat/nicknames.db` when `nickname.remote: false`, or in the shared MariaDB/MySQL database when `nickname.remote: true`.
-- **Checks**: Spaces are blocked. Colors follow `xalichat.format.nickname.*` (or `.others.*`). Visible length cannot exceed `nickname.max-length` (up to `64`). When `nickname.unique: true`, players cannot copy another player's nickname or real username.
+| Command | What It Does |
+|---|---|
+| `/nickname &dAlex` | Set your own nickname. |
+| `/nickname reset` | Clear your nickname (`/nickname off` works too). |
+| `/nickname Steve &bStevie` | Set another player's nickname (works for offline players and UUIDs). |
+
+- **Where nicknames are stored**:
+  - If **EssentialsX** is installed, XaliChat hands `/nickname` off to EssentialsX.
+  - If EssentialsX is absent and **CMI** is installed, it hands `/nickname` off to CMI.
+  - Otherwise, XaliChat stores nicknames itself: inside your main `plugins/XaliChat/xalichat.db` when `database.type` is `sqlite`, inside a separate `plugins/XaliChat/nicknames.db` when using MariaDB/MySQL with `nickname.remote: false`, or inside the shared MariaDB/MySQL database when `nickname.remote: true`.
+- **Checks**: Spaces are blocked. Colors follow `xalichat.format.nickname.*` (or `.others.*`). Visible length cannot pass `nickname.max-length` (up to `64`). When `nickname.unique: true`, players cannot copy another player's nickname or real username.
 
 ## Spying and XaliStaff Tabs
 
 - **`/commandspy`** (`xalichat.admin.spy.command`) and **`/socialspy`** (`xalichat.admin.spy.social`) toggle live spying on your current server (resets when you switch servers).
-- **Separate priority levels**: Rank staff separately using `xalichat.admin.spy.command.<n>` and `xalichat.admin.spy.social.<n>` (default `0`; operators and wildcards have the highest priority). A staff member only sees a command or private message when their priority for **that spy** is at least as high as every participant's priority. Database logs save the same priority for XaliStaff history search.
+- **Separate priority levels**: Rank staff separately using `xalichat.admin.spy.command.<n>` and `xalichat.admin.spy.social.<n>` (default `0`; operators and wildcards have the highest priority). A staff member only sees a command or private message when their number for **that spy** is at least as high as every participant's number. Database logs save the same priority for XaliStaff history search.
+
+Example LuckPerms spy setup (`mod` = priority `10`, `admin` = priority `50`, assuming both groups already exist):
 
 ```text
-# Example LuckPerms spy hierarchy (helper < mod < admin)
-/lp group helper permission set xalichat.admin.spy.social true
-/lp group helper permission set xalichat.admin.spy.social.10 true
-/lp group mod    permission set xalichat.admin.spy.social.20 true
-/lp group mod    permission set xalichat.admin.spy.command true
-/lp group mod    permission set xalichat.admin.spy.command.20 true
-/lp group admin  permission set xalichat.admin.spy.social.30 true
-/lp group admin  permission set xalichat.admin.spy.command.30 true
+/lp group mod permission set xalichat.admin.spy.command true
+/lp group mod permission set xalichat.admin.spy.command.10 true
+/lp group mod permission set xalichat.admin.spy.social true
+/lp group mod permission set xalichat.admin.spy.social.10 true
+/lp group admin permission set xalichat.admin.spy.command true
+/lp group admin permission set xalichat.admin.spy.command.50 true
+/lp group admin permission set xalichat.admin.spy.social true
+/lp group admin permission set xalichat.admin.spy.social.50 true
 ```
 
-- **XaliStaff client mod**: When XaliStaff is installed on Paper, turning on `/commandspy` or `/socialspy` opens dedicated `command-spy` and `social-spy` tabs (named in `language/<language>.yml`). Without the mod, spy lines appear in normal chat.
+- **XaliStaff client mod**: When XaliStaff is installed on Paper, XaliChat sends live spy output to XaliStaff's `command-spy` and `social-spy` channels (requiring `xalistaff.channel.command-spy` and `xalistaff.channel.social-spy`). XaliStaff's client mod groups those channels into dedicated tabs named in `language/<language>.yml`. Without the mod, spy lines appear in normal chat.

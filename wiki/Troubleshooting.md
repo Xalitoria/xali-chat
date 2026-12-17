@@ -5,19 +5,31 @@ Common problems and clear fixes for XaliChat proxy relays, Redis sync, interacti
 > [!TIP]
 > Set `debug: true` in `plugins/XaliChat/config.yml` (Paper) or `plugins/xalichat/config.yml` (Velocity) and reload to see detailed logs for chat formatting, permissions, proxy relay messages, Redis sync, Discord embeds, and nicknames.
 
+## Startup and Required Dependencies
+
+### XaliChat Does Not Enable on Paper or Folia
+
+**Why this happens:**
+XaliChat requires **PlaceholderAPI** and **SignedVelocity** on every Paper/Folia server (plus Java 25 and Paper/Folia `26.1+`). If either plugin is missing or failed to load, Paper refuses to enable XaliChat.
+
+**How to fix it:**
+- Put both [PlaceholderAPI](https://hangar.papermc.io/HelpChat/PlaceholderAPI) and [SignedVelocity](https://modrinth.com/plugin/signedvelocity) into `plugins/` alongside `xali-chat-<version>-paper.jar`, then restart.
+- Check the startup console log for missing-dependency or Java-version errors.
+
 ## Proxy Relay, Global Commands, and Cross-Server `/msg`
 
 ### `/xgbroadcast` or `/xgannounce` Only Runs Locally (or Says Nobody Is Online)
 
 **Why this happens:**
-1. Velocity modern forwarding is off, the secrets do not match between Velocity and Paper, or `xali-chat-<version>-velocity.jar` is not installed.
-2. The sending or target server has no online players (Minecraft plugin messaging needs at least one online player to carry messages).
-3. The clocks on Velocity and Paper differ by more than 60 seconds, causing Velocity to drop signed messages.
+- **Runs locally with a warning**: Velocity modern forwarding is off in `config/paper-global.yml`, so XaliChat treats the server as standalone and falls back to local-only.
+- **Reports nobody is online to carry the message**: Modern forwarding is on, but the sending server has zero online players. Minecraft plugin messages need at least one online player to carry them to Velocity.
+- **Nothing arrives on other servers**: `xali-chat-<version>-velocity.jar` is not installed on Velocity, the forwarding secrets do not match, target servers have no online players, or host clocks are more than 60 seconds apart (causing Velocity to drop signed packets).
 
 **How to fix it:**
+- Install `xali-chat-<version>-velocity.jar` into Velocity's `plugins/` folder and restart Velocity.
 - Match your forwarding secret in `velocity.toml` (`player-info-forwarding-mode = "modern"`, `forwarding-secret-file = "forwarding.secret"`, or `VELOCITY_FORWARDING_SECRET`) and `config/paper-global.yml` (`proxies.velocity.enabled: true`, `proxies.velocity.secret`), then restart both.
-- Run global commands from a server that has at least one online player. To sync announcements to empty servers, turn on [Redis](Configuration#redis).
-- Sync system clocks on all hosts using NTP (automatic network clock sync, such as Linux's `chrony` or `systemd-timesyncd` service).
+- Run global commands from a server with at least one online player. To sync `announcements.yml` to empty servers, turn on [Redis](Configuration#redis).
+- Sync system clocks on Velocity and every Paper host using NTP (automatic network clock sync, such as Linux's `chrony` or `systemd-timesyncd` service).
 
 ### Cross-Server `/msg` Says a Player Is Offline
 
@@ -46,7 +58,7 @@ Common problems and clear fixes for XaliChat proxy relays, Redis sync, interacti
 1. `redis.enable` is `false`, or `host`, `port`, login details, or `prefix` do not match between Paper and Velocity.
 2. The announcement's `servers` filter does not match `database.server-name` and `velocity.toml`.
 3. `announcements.yml` was saved, but the server was never reloaded (saving syncs over Redis, while running timers update only on reload).
-4. The file has invalid YAML syntax (`announcements.yml doesn't parse`).
+4. The file has a YAML syntax mistake (the console logs `announcements.yml doesn't parse`).
 
 **How to fix it:**
 - Match your `redis` blocks across Velocity and all Paper servers, and match `database.server-name` to `velocity.toml`.
@@ -139,7 +151,7 @@ database:
 `logging.chat.database` or `logging.commands.database` is `false`, or a database error triggered the server-log fallback. (Note: `/chatlog` only reads `CHATLOG|...` text lines when `logging.chat.database` is `false`, not during a database outage.)
 
 **How to fix it:**
-Check console for database connection errors and confirm database logging is turned on:
+Check the console for database connection errors and confirm database logging is turned on:
 
 **File:** `plugins/XaliChat/config.yml`
 ```yaml
@@ -171,11 +183,12 @@ Enable Plan web login and grant `xalichat.log` (and `xalichat.messages` if neede
 ### `/xalichat` Returns 404 or Shows Logs From Every Server
 
 **Why this happens:**
-1. A `404` error means the web page was not found. On a Velocity network, Plan's web server runs on Velocity, so Paper's `/xalichat` page is inactive.
+1. A `404` error means the web page was not found. On a standalone Paper server, `plan.enable` or `plan.page` may be `false`. Behind Velocity, if Plan's web server runs on Velocity, Paper's `/xalichat` page is inactive and Velocity must serve it instead.
 2. `database.server-name` does not match Plan's server name, so per-server filtering cannot match the server.
 
 **How to fix it:**
-- Install `xali-chat-<version>-velocity.jar` on Velocity, set `plan.page: true`, and point Velocity's `database` block at XaliChat's database (not Plan's database).
+- **Standalone Paper (Plan web server on Paper)**: Set `plan.enable: true` and `plan.page: true` in `plugins/XaliChat/config.yml`, then restart Paper.
+- **Velocity network (Plan web server on Velocity)**: Install `xali-chat-<version>-velocity.jar` on Velocity, set `plan.page: true`, and point Velocity's `database` block at XaliChat's database (not Plan's database).
 - Match `database.server-name` in `plugins/XaliChat/config.yml` to Plan's server name and `velocity.toml`, then restart.
 
 ## Formatting, Permissions, and Spying
@@ -238,7 +251,7 @@ XaliChat claims plain aliases automatically on startup unless you disable them i
 Velocity downloads its runtime libraries into `plugins/xalichat/libraries/` on its first startup.
 
 **How to fix it:**
-Start Velocity once with internet access so `plugins/xalichat/libraries/` downloads and verifies. Later starts work completely offline.
+Start Velocity once with internet access so Velocity can download and verify the required libraries into `plugins/xalichat/libraries/`. Later starts work completely offline.
 
 ### Packet Plugin Conflict (PacketEvents or ProtocolLib)
 

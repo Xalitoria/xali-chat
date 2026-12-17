@@ -5,9 +5,20 @@ XaliChat uses **PlaceholderAPI** to fill placeholders in your templates, plus bu
 > [!NOTE]
 > XaliChat only **reads** PlaceholderAPI placeholders. It does not register its own `%xchat_...%` placeholders, and it does not use MiniPlaceholders.
 
+> [!TIP]
+> You can test any PlaceholderAPI placeholder in game before putting it into XaliChat:
+>
+> ```text
+> /papi parse me %player_ping%
+> ```
+>
+> If it prints the placeholder unchanged instead of a value, install its PlaceholderAPI expansion (for example `/papi ecloud download Player` or `/papi ecloud download Vault`, then `/papi reload`).
+
 ## Examples
 
 ### Public Chat Format
+
+Needs **Vault** + a rank plugin for `{vault_prefix}`/`{vault_suffix}`, and PlaceholderAPI's **Player** expansion for `%player_world%` and `%player_ping%`:
 
 **File:** `plugins/XaliChat/config.yml`
 ```yaml
@@ -21,9 +32,11 @@ chat-format: "{vault_prefix}<hover:show_text:'&7World: &f%player_world%\n&7Ping:
 [VIP] Steve » Hello everyone!
 ```
 
-Hovering over `Steve` displays `World: world` and `Ping: 24ms`. If you add a relational placeholder like `%rel_factionsuuid_relation_color%`, XaliChat automatically renders a custom line for each viewer.
+Hovering over `Steve` shows `World: world` and `Ping: 24ms`. If you add a relational placeholder (one that changes per reader, like `%rel_factionsuuid_relation_color%`), XaliChat builds a custom line for each viewer automatically.
 
 ### Custom Interactive Chat Tags
+
+The `coords` tag below uses PlaceholderAPI's **Player** expansion (`%player_x%`, `%player_y%`, `%player_z%`). The `website` tag needs no extra expansions:
 
 **File:** `plugins/XaliChat/config.yml`
 ```yaml
@@ -47,12 +60,21 @@ interactive-chat:
 
 **What players see:**
 
+Typing `Meet me at [coords]`:
+
 ```text
-Meet me at [142, 64, -88]               # From "Meet me at [coords]"
-Check [Website] for rules               # From "Check [website] for rules" (clickable link)
+Meet me at [142, 64, -88]
+```
+
+Typing `Check [website] for rules` (clickable link):
+
+```text
+Check [Website] for rules
 ```
 
 ### Announcement Template
+
+Needs PlaceholderAPI's **Vault** expansion plus an economy plugin for `%vault_eco_balance_formatted%`:
 
 **File:** `plugins/XaliChat/announcements.yml`
 ```yaml
@@ -70,7 +92,9 @@ Check [Website] for rules               # From "Check [website] for rules" (clic
 Current balance: $1,250
 ```
 
-### Language File Templates
+### Customized Language File Templates
+
+Below is a customized example of `language/en-us.yml` (out of the box, `/chatlog` uses `Showing page 1/2 (14 results)`):
 
 **File:** `plugins/XaliChat/language/en-us.yml`
 ```yaml
@@ -85,14 +109,24 @@ commands:
     header: "&7Page &f{current_page}&7/&f{last_page} &8(&f{elements|number} {elements|plural:result,results}&8)"
 ```
 
-**What players see:**
+**What players see with those custom templates:**
 
-```text
-[Me -> Alex] Hey there!                 # Shown to sender
-[Steve -> Me] Hey there!                # Shown to recipient
-BROADCAST » Event starts in 5 minutes!  # Shown to everyone
-Page 1/3 (24 results)                   # Shown in /chatlog header
-```
+- Sender of `/msg Alex Hey there!`:
+  ```text
+  [Me -> Alex] Hey there!
+  ```
+- Recipient (`Alex`):
+  ```text
+  [Steve -> Me] Hey there!
+  ```
+- Everyone online during `/xbroadcast Event starts in 5 minutes!`:
+  ```text
+  BROADCAST » Event starts in 5 minutes!
+  ```
+- Staff running `/chatlog`:
+  ```text
+  Page 1/3 (24 results)
+  ```
 
 ## Where PlaceholderAPI Works
 
@@ -164,7 +198,7 @@ Messages in `plugins/XaliChat/language/<language>.yml` use safe named placeholde
 - Put placeholders in any order, repeat them, or leave them out.
 - Player names and user input are escaped automatically so they cannot inject fake colors or click commands. Only `{message}` and `{nickname}` keep the formatting that player has permission to use.
 - Number formatting (`{elements|number}`) and singular/plural words (`{elements|plural:result,results}`) work directly in templates.
-- Older `{0}`, `{1}`, and `{2}` placeholders from older language files remain backward compatible.
+- Numbered `{0}`, `{1}`, and `{2}` placeholders from earlier versions still work.
 
 ### Help, Messaging, and Personal Moderation
 

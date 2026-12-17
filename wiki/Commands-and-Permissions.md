@@ -27,9 +27,16 @@ Every XaliChat Paper command has an `x`-prefixed primary name (like `/xmessage` 
 
 **What players see when Steve runs `/msg Alex Meet at spawn?`:**
 
+Steve sees:
+
 ```text
-To Alex: Meet at spawn?         # Shown to Steve
-From Steve: Meet at spawn?      # Shown to Alex
+To Alex: Meet at spawn?
+```
+
+Alex sees:
+
+```text
+From Steve: Meet at spawn?
 ```
 
 **Moderators**
@@ -64,7 +71,7 @@ The **Aliases** column lists bare aliases. Multi-letter aliases also work with a
 | Command | Aliases | Description | Permission |
 |---|---|---|---|
 | `/xmessage <target> <message>` | `message`, `msg`, `pm`, `tell`, `t`, `whisper`, `w` | Send a local or cross-server private message. Messaging `console` or `server` also requires `xalichat.message.console` or `xalichat.message.server`. | `xalichat.message` |
-| `/xreply <message>` | `reply`, `r` | Reply to the last player you messaged on any server (resets on disconnect). | `xalichat.message` |
+| `/xreply <message>` | `reply`, `r` | Reply to the last person you exchanged private messages with on any server (clears when you leave the server). | `xalichat.message` |
 | `/xignore <player>` | `ignore` | Hide a player's public chat and block their private messages. | `xalichat.ignore` |
 | `/xsilence players` | `silence players` | Toggle hiding public chat from other players. | `xalichat.setting.mute.players` |
 | `/xsilence broadcasts` | `silence broadcasts` | Toggle hiding broadcasts and announcements. | `xalichat.setting.mute.broadcasts` |
@@ -85,8 +92,8 @@ The **Aliases** column lists bare aliases. Multi-letter aliases also work with a
 |---|---|---|---|
 | `/xbroadcast <message>` | `broadcast`, `bcast`, `bc` | Send a formatted broadcast on this server. | `xalichat.admin.broadcast` |
 | `/xgbroadcast <message>` | `gbroadcast`, `gbcast`, `gbc` | Send a formatted broadcast to every server behind Velocity. | `xalichat.admin.broadcast.global` |
-| `/xannounce <announcement> [player]` | `announce`, `ann` | Play an announcement from `announcements.yml` on this server (optionally for `[player]`). | `xalichat.admin.announce` |
-| `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play a master announcement on every server matching its `servers` filter. | `xalichat.admin.announce.global` |
+| `/xannounce <announcement> [player]` | `announce`, `ann` | Play an announcement from `announcements.yml` on this server. Optional `[player]` sets the subject for placeholders and conditions, while `message` steps still go to everyone online who has not muted broadcasts. | `xalichat.admin.announce` |
+| `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play a master announcement on every server matching its `servers` filter. Optional `[player]` sets the subject for placeholders and conditions, while `message` steps still go to everyone online who has not muted broadcasts. | `xalichat.admin.announce.global` |
 
 > [!NOTE]
 > Global commands (`/xgbroadcast`, `/xgannounce`) need Velocity modern forwarding and at least one online player on the sending server. Without forwarding, they fall back to local-only with a warning. On an empty server behind Velocity, they report that nothing was sent.
@@ -95,15 +102,15 @@ The **Aliases** column lists bare aliases. Multi-letter aliases also work with a
 
 | Command | Aliases | Description | Permission |
 |---|---|---|---|
-| `/xalichat` | `chat` | Show command help (also runs every command above as `/xalichat <name>`). | none |
+| `/xalichat` | `chat` | Show command help (also runs every Paper command above except `/xview` as `/xalichat <name>`). | none |
 | `/xalichat reload` | `chat reload` | Reload `config.yml`, `language/<language>.yml`, and `announcements.yml`. | `xalichat.reload` |
 | `/xcommandspy` | `commandspy` | Toggle live command spy for players at or below your command spy priority. | `xalichat.admin.spy.command` |
 | `/xsocialspy` | `socialspy` | Toggle live social spy for private messages at or below your social spy priority. | `xalichat.admin.spy.social` |
-| `/xchatlog [filters]` | `chatlog` | Search public chat logs (`player:<name\|uuid>`, `since:<dur>`, `text:<word>`, `server:<name\|*>`, `page:<n>`), 9 results per page. | `xalichat.admin.chatlog` |
+| `/xchatlog [filters]` | `chatlog` | Search public chat logs (`player:<name\|uuid>`, `since:<dur>`, `text:<word>`, `server:<name\|*>`, `page:<n>`). Returns up to **500** newest matches, shown 9 per page. | `xalichat.admin.chatlog` |
 | `/xchatlog help` | `chatlog help` | Show `/chatlog` filter help. | `xalichat.admin.chatlog` |
-| `/xchatlog export <filename> [filters]` | `chatlog export` | Save matching logs to `plugins/XaliChat/exports/<filename>.txt`. | `xalichat.admin.chatlog.export` |
-| `/xchatlog import <filename>` | `chatlog import` | View an exported log file read-only in chat. | `xalichat.admin.chatlog.import` |
-| `/xspam say <repeat> <message>` | `spam` | Have online non-vanished players say `<message>` across `<repeat>` ticks (`1..200`, one per tick; blocks messages starting with `/`). | `xalichat.spam` |
+| `/xchatlog export <filename> [filters]` | `chatlog export` | Save up to **500** matching entries into `plugins/XaliChat/exports/` (up to 64 chars, no leading `.`; adds `.txt` only when the name has no dot). | `xalichat.admin.chatlog` + `xalichat.admin.chatlog.export` |
+| `/xchatlog import <filename>` | `chatlog import` | View an exported log file read-only in chat. | `xalichat.admin.chatlog` + `xalichat.admin.chatlog.import` |
+| `/xspam say <repeat> <message>` | `spam` | Makes online, non-vanished players say `<message>` once per game tick, repeated `1` to `200` times. Blocks text starting with `/`. | `xalichat.spam` |
 | `/xspam stop` | `spam stop` | Stop your active `/xspam` task. | `xalichat.spam` |
 
 ## Velocity Commands
@@ -174,14 +181,20 @@ Command and social spy (priority `10`), chat logs, character alerts, local broad
 
 ### Admins (`admin`)
 
-Reloading, global broadcasts/announcements, higher spy priority (`50`), nickname editing for others, and Velocity reload commands:
+Reloading, global broadcasts/announcements, full `/chatlog` access, higher spy priority (`50`), and nickname editing for others (if `admin` inherits from `mod` in LuckPerms, you can skip repeating the base spy and `chatlog` nodes):
+
+**On Paper:**
 
 ```text
 /lp group admin permission set xalichat.reload true
 /lp group admin permission set xalichat.admin.broadcast.global true
 /lp group admin permission set xalichat.admin.announce.global true
+/lp group admin permission set xalichat.admin.spy.command true
 /lp group admin permission set xalichat.admin.spy.command.50 true
+/lp group admin permission set xalichat.admin.spy.social true
 /lp group admin permission set xalichat.admin.spy.social.50 true
+/lp group admin permission set xalichat.admin.chatlog true
+/lp group admin permission set xalichat.admin.chatlog.export true
 /lp group admin permission set xalichat.admin.chatlog.import true
 /lp group admin permission set xalichat.command.nickname.others true
 /lp group admin permission set xalichat.format.nickname.others.color true
@@ -189,12 +202,17 @@ Reloading, global broadcasts/announcements, higher spy priority (`50`), nickname
 /lp group admin permission set xalichat.format.broadcast.gradient true
 /lp group admin permission set xalichat.bypass.mute.broadcasts true
 /lp group admin permission set xalichat.message.console true
-/lp group admin permission set xalichatv.reload true
-/lp group admin permission set xalichatv.greload true
+```
+
+**On Velocity (run with `/lpv`):**
+
+```text
+/lpv group admin permission set xalichatv.reload true
+/lpv group admin permission set xalichatv.greload true
 ```
 
 > [!TIP]
-> Grant `xalichat.log` (and optionally `xalichat.messages`) in **Plan's web permissions** for `/xalichat` web access, and on **Velocity** alongside `xalistaff.history` for XaliStaff proxy history.
+> Grant `xalichat.log` (and optionally `xalichat.messages`) in **Plan's web permissions** for `/xalichat` web access, and on **Velocity** (`/lpv`) alongside `xalistaff.history` for XaliStaff proxy history.
 
 ## Permissions Reference
 
@@ -205,11 +223,10 @@ Reloading, global broadcasts/announcements, higher spy priority (`50`), nickname
 | Permission | Description |
 |---|---|
 | `xalichat.message` | Use `/msg` and `/reply`. |
-| `xalichat.message.console` | Send private messages to `console` (either this or `.server` works). |
-| `xalichat.message.server` | Send private messages to `server` / console. |
+| `xalichat.message.console` | Let players send private messages to the server console (`/msg console ...` or `/msg server ...`). Granting either `.console` or `.server` works. |
+| `xalichat.message.server` | Alternate node for sending private messages to the server console (works the same as `xalichat.message.console`). |
 | `xalichat.ignore` | Use `/xignore`. |
-| `xalichat.setting.mute` | Parent node for personal silence settings. |
-| `xalichat.setting.mute.players` | Use `/xsilence players`. |
+| `xalichat.setting.mute.players` | Use `/xsilence players`. (Grant the three specific `.players`, `.broadcasts`, and `.messages` nodes — bare `xalichat.setting.mute` alone does not unlock `/xsilence`.) |
 | `xalichat.setting.mute.broadcasts` | Use `/xsilence broadcasts`. |
 | `xalichat.setting.mute.messages` | Use `/xsilence messages` and `/xmsgtoggle`. |
 
@@ -226,9 +243,9 @@ Reloading, global broadcasts/announcements, higher spy priority (`50`), nickname
 |---|---|
 | `xalichat.admin.spy.command` | Toggle `/xcommandspy`. |
 | `xalichat.admin.spy.social` | Toggle `/xsocialspy`. |
-| `xalichat.admin.chatlog` | Search public chat logs with `/chatlog`. |
-| `xalichat.admin.chatlog.export` | Export chat logs with `/chatlog export`. |
-| `xalichat.admin.chatlog.import` | View exported logs with `/chatlog import`. |
+| `xalichat.admin.chatlog` | Search public chat logs with `/chatlog` (also required to use `export` and `import`). |
+| `xalichat.admin.chatlog.export` | Export chat logs with `/chatlog export` (also requires `xalichat.admin.chatlog`). |
+| `xalichat.admin.chatlog.import` | View exported logs with `/chatlog import` (also requires `xalichat.admin.chatlog`). |
 | `xalichat.admin.alert.characters` | Receive alerts when `characters.mode` is `alert`. |
 
 #### Broadcasts, Announcements, and Admin Tools
@@ -301,12 +318,12 @@ Wildcards (`*`, `xalichat.*`, `<prefix>.*`, `<prefix>.tag.*`) **never** grant th
 |---|---|
 | `xalichat.bypass.message.ignore` | Cannot be ignored; bypasses `/ignore`, `/msgtoggle` (`/silence messages`), and plugin private-message gates. |
 | `xalichat.bypass.mute.players` | Public chat still reaches players with `/silence players`. |
-| `xalichat.bypass.mute.broadcasts` | Broadcasts and announcements still reach players with `/silence broadcasts`. |
+| `xalichat.bypass.mute.broadcasts` | `/xbroadcast` and `/xgbroadcast` still reach players who turned on `/silence broadcasts` (announcement messages still respect `/silence broadcasts`). |
 | `xalichat.bypass.characters` | Skips `characters` filtering in public chat and private messages. |
 
 ### Spy Priority Permissions
 
-Command spy and social spy rank staff separately. A player's priority is the highest non-negative integer `<n>` they have under that spy (`0` if none; operators and wildcards have the highest possible priority). A staff member sees an entry only when their priority for that spy is **greater than or equal to** every participant's priority.
+Command spy and social spy rank staff separately using whole numbers (`0`, `10`, `50`, and so on). If a player has multiple numbers, their highest number wins (no number means `0`, while operators and wildcards sit at the top). A staff member sees a command or private message only when their number for that spy is **at least as high** as every player involved.
 
 | Permission | Effect |
 |---|---|
@@ -329,4 +346,4 @@ Command spy and social spy rank staff separately. A player's priority is the hig
 | `xalichat.messages` | Plan Web / Velocity (XaliStaff) | View logged private messages in Plan's `/xalichat` page and XaliStaff history (requires `logging.messages.enable: true`). |
 
 > [!IMPORTANT]
-> `xalichat.log` and `xalichat.messages` are **Plan web permissions** (not Bukkit permissions) for Plan's UI, and **Velocity permissions** for XaliStaff history. They are intentionally separate because Plan treats shorter prefixes as parent permissions.
+> Set `xalichat.log` and `xalichat.messages` inside **Plan's web permissions** for Plan's website, and on **Velocity** (`/lpv`) for XaliStaff history. They have separate names on purpose: in Plan, a shorter permission automatically unlocks longer permissions under it, so keeping `xalichat.log` and `xalichat.messages` separate prevents chat-log viewers from seeing private messages by mistake.
