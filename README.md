@@ -1,8 +1,9 @@
 # XaliChat
 
-**XaliChat** is a chat plugin for Paper and Folia. It provides formatted chat, private messages, nicknames, ignore and
-silence settings, command and social spying, chat logging, interactive chat tokens, scheduled announcements and an
-optional DiscordSRV 3.0 (Ascension) integration. A small Velocity plugin relays what the servers send each other.
+**XaliChat** is a chat plugin for Paper and Folia. It gives you formatted chat, private messages, nicknames, ignore and silence settings, command and social spying, chat logs, interactive chat tokens, scheduled announcements, and optional DiscordSRV 3.0 (Ascension) support. A small Velocity plugin relays messages between servers on a network.
+
+> [!NOTE]
+> **AI assistance:** We use AI to help write code, tests, and docs. A human carefully reviews and tests everything before release.
 
 ## Contents
 
@@ -12,29 +13,36 @@ optional DiscordSRV 3.0 (Ascension) integration. A small Velocity plugin relays 
   [Formatting syntax](#formatting-syntax)
 - [Usage](#usage): [Commands](#commands), [Searching the chat log](#searching-the-chat-log),
   [Interactive chat](#interactive-chat)
-- [Announcements](#announcements), [Proxy sync](#proxy-sync), [Working with other plugins](#working-with-other-plugins)
-- [Permissions](#permissions)
+- [Announcements](#announcements): [Actions](#actions), [How announcements are shared](#how-announcements-are-shared), [Redis](#redis)
+- [Proxy sync](#proxy-sync): [Velocity relay](#velocity-relay)
+- [Working with other plugins](#working-with-other-plugins): [XaliStaff](#xalistaff), [Plan](#plan)
+- [Permissions](#permissions): [Formatting](#formatting), [Bypass](#bypass), [Spy priority](#spy-priority)
 - [Troubleshooting](#troubleshooting)
 - [Architecture](#architecture)
 - [Development](#development)
 - [See also](#see-also)
+- [External resources](#external-resources)
+- [License](#license)
 
 ## Installation
 
 ### Requirements
 
-| Plugin | Needed | Purpose |
+| Software | Needed | Purpose |
 |---|---|---|
-| PlaceholderAPI | Yes | Placeholders in chat, messages and announcements. |
+| Paper or Folia 26.1+ | Yes | The Minecraft server (requires Java 25). |
+| Velocity 4 | For a network | Optional proxy relay for cross-server messages, global broadcasts/announcements, and Plan's network log page. |
+| PlaceholderAPI | Yes | Placeholders in chat, messages, and announcements. |
 | SignedVelocity | Yes | Keeps signed chat working behind Velocity. |
-| PacketEvents, ProtocolLib | No | Colored tab list, scoreboard, boss bars, titles, items and entity names, plus chat-session debug logging (`protocolor` in `config.yml`). Auto-detected; PacketEvents is preferred when both are installed. |
-| Vault, VaultUnlocked | No | Prefix, suffix and group for the chat format. |
+| PacketEvents, ProtocolLib | No | Colored tab list, scoreboard, boss bars, titles, items, and entity names, plus chat-session debug logging (`protocolor` in `config.yml`). Auto-detected; PacketEvents is preferred when both are installed. |
+| Vault, VaultUnlocked | No | Prefix, suffix, and group for the chat format. |
 | DiscordSRV-Ascension | No | Chat bridge to Discord. |
-| Plan | No | Chat, command and private message log on Plan's pages, see [Plan](#plan). On a network, Plan on the proxy serves it. |
-| SuperVanish, PremiumVanish | No | Vanished players are hidden from player lists and private messages. |
-| [XaliStaff](../staff/README.md) | No | Private messages and the social spy and command spy lines go to the channels of a player who has its client mod, see [XaliStaff](#xalistaff). |
-| Essentials | No | Plain labels it owns are taken over once the server has started, whatever the load order, see [Commands](#commands). When enabled, `/nickname` reads and updates EssentialsX's own nickname data instead of XaliChat's table. |
-| CMI | No | When enabled (and Essentials is not), `/nickname` reads and updates CMI's own nickname data instead of XaliChat's table. |
+| Plan | No | Chat, command, and private message logs on Plan's web pages, see [Plan](#plan). On a network, Plan on the proxy serves them. |
+| SuperVanish, PremiumVanish | No | Hides vanished players from player lists and private messages. |
+| [XaliStaff](../staff/README.md) | No | Routes private messages, social spy, and command spy lines to channels in the XaliStaff client mod, see [XaliStaff](#xalistaff). |
+| Essentials | No | XaliChat takes over shared plain command labels at startup, whatever the load order, see [Commands](#commands). When enabled, `/nickname` reads and updates EssentialsX's nickname data instead of XaliChat's table. |
+| CMI | No | When enabled (and Essentials is not), `/nickname` reads and updates CMI's nickname data instead of XaliChat's table. |
+| Nexo, Oraxen, ItemsAdder | No | Optional custom resource-pack support: Nexo enables `<glyph:...>` / `<shift:...>` expansion in `chat-format` and live pack rendering for Discord embeds; Oraxen and ItemsAdder packs are also auto-detected for Discord embeds. |
 
 ### Modules
 
@@ -130,10 +138,20 @@ reloads the proxy's own plugin and `/xalichatv greload` the proxy and every serv
 | `characters` | `allow` | Limits chat to [basic characters](#limiting-characters): `allow`, `alert`, `strip` or `block`. |
 | `plan` | on | See [Plan](#plan). |
 | `discord` | on | DiscordSRV-Ascension interactive embeds: `interactive-embeds` (PNG embeds and interactive controls), `download-assets` (cache vanilla client assets into `plugins/XaliChat/assets/`), `resource-pack` (optional overlay pack zip; empty auto-detects Nexo, Oraxen or ItemsAdder). Applies on reload. |
-| `logging` | database | `chat.database`, `commands.database` and `commands.ignored-commands`. Without the database, entries go to the server log as `CHATLOG|...` and `CMDLOG|...` lines. `messages.enable` (off) also records private messages, in the database only. |
+| `logging` | database | `chat.database`, `commands.database`, and `commands.ignored-commands`. Without the database, entries go to the server log as `CHATLOG\|...` and `CMDLOG\|...` lines. `messages.enable` (off) also records private messages in the database only. |
 
-`database.type: mariadb` uses MariaDB's driver and `mysql` MySQL's. The MySQL driver cannot read MariaDB 11's metadata,
-so use `mariadb` for a MariaDB server.
+`database.type: mariadb` uses MariaDB's driver and `mysql` MySQL's. The MySQL driver cannot read MariaDB 11's metadata, so use `mariadb` for a MariaDB server.
+
+Minimal starter `config.yml`:
+
+```yaml
+language: en-us
+chat-format: "{vault_prefix}<{player}> {message}"
+database:
+  type: sqlite   # sqlite | mariadb | mysql
+  table-prefix: xalichat_
+  server-name: lobby
+```
 
 ### Limiting characters
 
@@ -173,9 +191,7 @@ limited by the [format permissions](#formatting).
 
 ### Commands
 
-Every command's main label starts with `x`. Each alias works with and without the `x` (`/xbroadcast`, `/broadcast`,
-`/xbc`, `/bc`), and each user-facing command is also a subcommand of `/xalichat` under its canonical name without the `x`
-(`/xalichat broadcast`, `/xalichat message`). The tables list the main label and the aliases without the `x`.
+Every command's main label starts with `x`. Each multi-letter alias works with and without the `x` (`/xbroadcast`, `/broadcast`, `/xbc`, `/bc`; 1-letter aliases like `t`, `w`, and `r` stay bare), and each user-facing command is also a subcommand of `/xalichat` under its canonical name without the `x` (`/xalichat broadcast`, `/xalichat message`). The tables list the main label and the aliases without the `x`.
 
 When another plugin (EssentialsX, for one) already owns a plain label such as `/reply` or `/nickname`, XaliChat takes it
 over at startup and logs which labels it took. `/xsilence` has no `/mute` alias, so punishment plugins keep `/mute`.
@@ -184,23 +200,27 @@ To leave a command's plain aliases to vanilla or another plugin (while keeping X
 
 | Command | Aliases | Description | Permission |
 |---|---|---|---|
-| `/xalichat reload` | `chat` | Reload the config, messages and `announcements.yml`; the announcements that run are the ones in the file now. | `xalichat.reload` |
-| `/xmessage <target> [message]` | `message`, `msg` | Send a private message to a player on any server behind the proxy. | `xalichat.message` |
-| `/xreply <message>` | `reply`, `r` | Answer the last player exchanging private messages with the sender, on any server. Forgotten when the sender leaves the server. | `xalichat.message` |
+| `/xalichat` | `chat` | Show command help for XaliChat. | none |
+| `/xalichat reload` | `chat` | Reload the config, messages, and `announcements.yml`. The announcements that run are the ones in the file now. | `xalichat.reload` |
+| `/xmessage <target> [message]` | `message`, `msg`, `pm`, `tell`, `t`, `whisper`, `w` | Send a private message to a player on any server behind the proxy. | `xalichat.message` |
+| `/xreply <message>` | `reply`, `r` | Answer the last player who exchanged private messages with you, on any server. Forgotten when you leave the server. | `xalichat.message` |
 | `/xspam say <repeat> <message>` | `spam` | Send a message repeatedly. | `xalichat.spam` |
 | `/xspam stop` | | Stop the repeating message. | `xalichat.spam` |
-| `/xignore <player>` | `ignore` | Toggle ignoring a player's chat and messages. | `xalichat.ignore` |
+| `/xignore <player>` | `ignore` | Toggle ignoring a player's chat and private messages. | `xalichat.ignore` |
 | `/xsilence players` | `silence` | Toggle hiding global chat from other players (a personal setting). | `xalichat.setting.mute.players` |
 | `/xsilence broadcasts` | `silence` | Toggle hiding broadcasts and announcements (a personal setting). | `xalichat.setting.mute.broadcasts` |
-| `/xcommandspy` | `commandspy` | Toggle seeing other players' commands, those of players of your command [spy priority](#spy-priority) or lower. | `xalichat.admin.spy.command` |
-| `/xsocialspy` | `socialspy` | Toggle seeing private messages, those between players of your social [spy priority](#spy-priority) or lower. | `xalichat.admin.spy.social` |
-| `/xnickname <nickname\|reset\|off>` | `nickname`, `nick` | Set or clear the sender's nickname. | `xalichat.command.nickname` |
-| `/xnickname <player\|uuid> <nickname\|reset\|off>` | `nickname`, `nick` | Set or clear another player's nickname, offline players included. | `xalichat.command.nickname.others` |
-| `/xbroadcast <message>` | `broadcast`, `bcast`, `bc` | Announce to every online player on this server. The console gets `Broadcast by <sender>`, not the message. | `xalichat.admin.broadcast` |
-| `/xgbroadcast <message>` | `gbroadcast`, `gbcast`, `gbc` | The same on every server behind the proxy. | `xalichat.admin.broadcast.global` |
-| `/xannounce <announcement> [player]` | `announce`, `ann` | Play an [announcement](#announcements) on this server, for that player if one is given. | `xalichat.admin.announce` |
-| `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play it on every server its `servers` list names, from any server: a server holds only the announcements that name it, so the proxy's master decides what exists, and the command tells you if it has no such announcement, it is disabled, or nobody is online on any server it applies to. Tab completion offers the master's keys too. | `xalichat.admin.announce.global` |
-| `/xview <id>` | | Open an item, inventory or ender chest snapshot from chat. Used by the clickable tokens. | none |
+| `/xsilence messages` | `silence` | Toggle blocking private messages from other players (a personal setting). | `xalichat.setting.mute.messages` |
+| `/xmsgtoggle` | `msgtoggle`, `pmtoggle`, `togglemsg`, `togglepm` | Shortcut for `/xsilence messages` — toggle blocking private messages from other players. | `xalichat.setting.mute.messages` |
+| `/xcommandspy` | `commandspy` | Toggle seeing commands run by players at or below your command [spy priority](#spy-priority). | `xalichat.admin.spy.command` |
+| `/xsocialspy` | `socialspy` | Toggle seeing private messages between players at or below your social [spy priority](#spy-priority). | `xalichat.admin.spy.social` |
+| `/xnickname <nickname\|reset\|off>` | `nickname`, `nick` | Set or clear your own nickname. | `xalichat.command.nickname` |
+| `/xnickname <player\|uuid> <nickname\|reset\|off>` | `nickname`, `nick` | Set or clear another player's nickname, including offline players. | `xalichat.command.nickname.others` |
+| `/xbroadcast <message>` | `broadcast`, `bcast`, `bc` | Announce to every online player on this server. Console receives `Broadcast by <sender>`, not the message body. | `xalichat.admin.broadcast` |
+| `/xgbroadcast <message>` | `gbroadcast`, `gbcast`, `gbc` | Broadcast to every server behind the proxy. | `xalichat.admin.broadcast.global` |
+| `/xannounce <announcement> [player]` | `announce`, `ann` | Play an [announcement](#announcements) on this server, optionally targeting one player. | `xalichat.admin.announce` |
+| `/xgannounce <announcement> [player]` | `gannounce`, `gann` | Play an announcement on every server matching its `servers` list. Uses the proxy's master list (including tab completion) and reports if a key is missing, disabled, or no matching server has players online. | `xalichat.admin.announce.global` |
+| `/xchatlog [...]` | `chatlog` | Search, export, or inspect logged chat—see [Searching the chat log](#searching-the-chat-log). | `xalichat.admin.chatlog` |
+| `/xview <id>` | | Open an item, inventory, or ender chest snapshot from chat. Used by clickable tokens. | none |
 
 The `g` commands (global) travel through the proxy, so they need [Velocity forwarding](#proxy-sync) and a player online
 to carry the message. Without Velocity forwarding they fall back to this server only and say so; when forwarding is on
@@ -215,32 +235,32 @@ supported there; use `<gradient:#a0a:#fff>` instead.
 
 ### Searching the chat log
 
-`/chatlog` searches logged chat. Every filter is optional, and filters combine.
+`/xchatlog` (alias `/chatlog`) searches logged chat. Every filter is optional, and you can combine them.
 
 | Subcommand | Description | Permission |
 |---|---|---|
-| `/chatlog [player:<name\|uuid>] [since:<dur>] [text:<word>] [server:<name\|*>] [page:<n>]` | Search and page through logged chat, 9 entries per page. `since` takes durations such as `30m`, `2h` or `1d`. `server` defaults to this server and `*` searches all. `page:<n>` alone reuses the last search for 5 minutes. | `xalichat.admin.chatlog` |
-| `/chatlog help` | Show usage. | `xalichat.admin.chatlog` |
-| `/chatlog export <filename> [filters]` | Write the matching entries as plain text to `plugins/XaliChat/exports/<filename>.txt`. Takes the same filters as a search, except `page`. | `xalichat.admin.chatlog.export` |
-| `/chatlog import <filename>` | View a previously exported file in the chat menu. Read-only: it never writes to the stored logs. | `xalichat.admin.chatlog.import` |
+| `/xchatlog [player:<name\|uuid>] [since:<dur>] [text:<word>] [server:<name\|*>] [page:<n>]` | Search and page through logged chat (9 entries per page). `since` takes durations like `30m`, `2h`, or `1d`. `server` defaults to this server (`*` searches all). `page:<n>` alone reuses your last search for 5 minutes. | `xalichat.admin.chatlog` |
+| `/xchatlog help` | Show usage. | `xalichat.admin.chatlog` |
+| `/xchatlog export <filename> [filters]` | Write matching entries as plain text to `plugins/XaliChat/exports/<filename>.txt`. Accepts the same filters as a search, except `page`. | `xalichat.admin.chatlog.export` |
+| `/xchatlog import <filename>` | View a previously exported file in chat. Read-only: it never writes back to the stored logs. | `xalichat.admin.chatlog.import` |
 
 Export lines look like `2026-09-26 14:03:11 | <uuid> | <username> | <message>`. Filenames may only contain letters,
-numbers, `.`, `_` and `-`, so they always stay inside the `exports` folder.
+numbers, `.`, `_`, and `-`, so they always stay inside the `exports` folder.
 
 ### Interactive chat
 
-Configured placeholders typed in public chat — and in private messages (`/msg`, `/reply`) while `interactive-chat.private-messages` is `true` — are replaced in a single pass (longest match first) with hoverable, clickable, or formatted components.
-`interactive-chat.enable: false` switches the whole feature off, `interactive-chat.private-messages: false` limits tokens to public chat, and each type (`item`, `inventory`, `ender-chest`, `ping`) has its
-own `enable` toggle and `placeholders` list. Blank entries in `placeholders` (such as `""`) are ignored, and an empty list disables
-that type even when `enable` is `true`.
+When players type configured tokens in public chat — or in `/msg` and `/reply` while `interactive-chat.private-messages` is `true` — XaliChat replaces them in a single pass (longest match first) with hoverable, clickable, or formatted text.
 
-On the same server, all enabled tokens work in `/msg` and `/reply` (including clickable `/xview` snapshots for `inventory` and `ender-chest`, visible to the sender, recipient, and social spies). Across servers behind Velocity, `item` (with full hover tooltips), `ping`, and `custom` tokens expand and travel with the message, while `inventory` and `ender-chest` stay literal because snapshots live on the sender's server.
+- Set `interactive-chat.enable: false` to turn the whole feature off.
+- Set `interactive-chat.private-messages: false` to allow tokens in public chat only.
+- Each built-in type (`item`, `inventory`, `ender-chest`, `ping`) has its own `enable` toggle and `placeholders` list. Blank entries like `""` are ignored, and an empty list disables that type.
 
-`inventory` and `ender-chest` also take a `replacement` string that controls the clickable text shown in chat (and its plain-text
-stand-in on Discord); leave it blank to keep the typed placeholder styled in underlined aqua. Under `custom`, administrators can define
-arbitrary named replacements with their own `enable`, `placeholders`, `replacement`, and optional `permission` (empty allows everyone).
-Every `replacement` template supports `&` codes, `&#RRGGBB`, CMI gradients, MiniMessage tags (`<hover>`, `<click>`), `{player}`,
-`{placeholder}`, and PlaceholderAPI placeholders (resolved for the sender).
+How tokens behave in private messages (`/msg` and `/reply`):
+
+- **Same server:** All enabled tokens work, including clickable `/xview` snapshots for `inventory` and `ender-chest`. The sender, recipient, and social spies can all view them.
+- **Across servers behind Velocity:** `item` (with full hover tooltips), `ping`, and `custom` tokens expand and travel with the message. `inventory` and `ender-chest` stay as plain text because those snapshots live on the sender's server.
+
+For `inventory` and `ender-chest`, you can also set a `replacement` string to control the clickable text shown in chat (and its plain-text stand-in on Discord). Leave it blank to keep the typed token in underlined aqua. Under `custom`, you can add your own named tokens with `enable`, `placeholders`, `replacement`, and an optional `permission` (leave blank for everyone). Every `replacement` template supports `&` codes, `&#RRGGBB`, CMI gradients, MiniMessage tags (`<hover>`, `<click>`), `{player}`, `{placeholder}`, and PlaceholderAPI placeholders for the sender.
 
 **File** `config.yml`
 
@@ -341,7 +361,7 @@ empty file at once.
   - message:
     - "========================================"
     - ""
-    - "Join the Discord: https://discord.gg/rosaic"
+    - "Join the Discord: https://discord.gg/example"
     - ""
     - "========================================"
   - command: "playsound @a pling"
@@ -363,7 +383,7 @@ empty file at once.
     'false':
     - message:
       - "&cLink your Discord first"
-      - "<click:open_url:'https://discord.gg/rosaic'>Join here</click>"
+      - "<click:open_url:'https://discord.gg/example'>Join here</click>"
 ```
 
 | Key | Default | Meaning |
@@ -394,7 +414,7 @@ A server with nobody online runs nothing, an announcement's commands included. A
 that it did not run anywhere when nobody is online here to carry it to the proxy or when none of the servers it applies
 to has a player online.
 
-#### Actions
+### Actions
 
 `actions` is a list; each item is a map with exactly one of these keys, and they run top to bottom.
 
@@ -431,26 +451,16 @@ Announcements are shared through [Redis](#redis), so the servers and the proxy a
 The proxy's `announcements.yml` holds every announcement; a server's file holds only the ones whose `servers` name it. An
 announcement can be edited on any server, or in the master on the proxy, and ends up where it belongs:
 
-- **Saving the file** offers each key that changed (new, edited or deleted) to Redis, which tells everyone else. Each
-  server the key names writes it into its own file. Nothing is reloaded by it: the new announcements run after a
-  `/xalichat reload` there, or a `/xalichatv greload` for every server. Only keys whose own lines changed count,
-  [comments and layout](#comments-and-layout) included. Every update that changes something is logged, with or without `debug`:
-  `Synced announcements.yml from Redis: updated a, b; removed c; it runs after /xalichat reload here, or /xalichatv greload on every server`,
-  and `Sent 1 changed announcement (a) to Redis` for a save made there.
-- **The newest save wins.** Every key carries the time its file was saved, and an older copy never replaces a newer
-  one. An edit made on a server while it was down loses to a later one made elsewhere.
-- **A first start** has no file: the server reads what Redis holds and creates `announcements.yml` from the keys that
-  name it. The file is empty if none do, or after ten seconds if Redis does not answer; what arrives later is added.
-- **Connecting** (startup, `/xalichat reload` and a reconnect after the connection was lost) reads everything Redis holds and writes what is
-  newer into the file; after a startup or a reload that is also what runs, after a reconnect it waits for the next
-  reload. It then offers everything in the file, so a Redis that was wiped or down during an edit catches up. A key that
-  was deleted elsewhere, or no longer names this server, is dropped from the file then. Dropping a key that only
-  stopped naming this server is not a deletion: it stays in Redis and in the proxy's master, and is never offered back
-  as a removal. Making an announcement specific to other servers therefore moves it off this server's file and nothing
-  else.
-- A file that fails to parse is logged, the announcements already loaded stay, nothing is sent and it is not written:
-  an update from Redis that arrives meanwhile is dropped and read again with the next sync. The last working version is
-  written beside it as `announcements.yml.bak`.
+- **Saving the file:** Each changed key (new, edited, or deleted — including [comments and layout](#comments-and-layout)) is sent to Redis, and matching servers write it into their own `announcements.yml`.
+  - Saving never auto-reloads running timers. Run `/xalichat reload` on one server or `/xalichatv greload` on every server to activate changes.
+  - Every sync logs a clear summary (`Synced announcements.yml from Redis: updated a, b; removed c...` or `Sent 1 changed announcement (a) to Redis`).
+- **The newest save wins:** Every key stores the time it was saved, so an older copy never overwrites a newer one (an edit made while a server was down loses to a newer edit made elsewhere).
+- **First start:** With no `announcements.yml` yet, the server pulls matching keys from Redis and writes the file (creating an empty file if none match or if Redis does not answer within 10 seconds).
+- **On connect (startup, reload, reconnect):**
+  - The server pulls newer keys from Redis into `announcements.yml` (activated right away on startup/reload, or at the next reload after a reconnect).
+  - It then pushes its local keys back so a wiped Redis catches up.
+  - Keys deleted elsewhere—or changed so they no longer name this server—leave this server's file. Leaving a server's `servers` list does **not** delete the announcement from Redis or the proxy master.
+- **Parse errors stay safe:** If `announcements.yml` has invalid YAML, XaliChat logs the error, keeps the last working set active, saves a `announcements.yml.bak` copy, and waits to sync again once fixed.
 
 The times are kept in `announcements.state.json` beside the file (on the proxy too), so a file should not be copied
 without it.
@@ -488,7 +498,7 @@ announcement on.
 
 ### Redis
 
-Add the same section to the `config.yml` of every server and of the proxy plugin (`plugins/xalichat/config.yml`).
+Redis is an optional fast shared memory server that keeps announcements and log pings in sync across your network. Add the same `redis` section to `config.yml` on every server and on the proxy plugin (`plugins/xalichat/config.yml`).
 
 **File** `config.yml`
 
@@ -504,7 +514,7 @@ redis:
 log-pings: true # tell the others when logs were written, see below
 ```
 
-The `redis` section is the one every Xali plugin that uses Redis has (`RedisConfig` in the `redis` library of [util](../util/README.md#redis-a-connection-that-is-kept-and-values-where-the-newest-save-wins)); `log-pings` is chat's own and sits beside it.
+The `redis` section is the one every Xali plugin that uses Redis has (`RedisConfig` in the `redis` library of [util](../util/README.md#redis-auto-reconnecting-client-and-versioned-hashes)); `log-pings` is chat's own and sits beside it.
 It used to be inside `redis`: a `redis.log-pings: false` from an older config is no longer read, so move it out.
 
 `/xalichat reload` closes the connection and opens a new one from these settings, so a changed host or password needs no
@@ -544,27 +554,20 @@ pending in `announcements.state.json` and is never compared with Redis's times u
 - Keys that stop naming a server leave its file at the next sync.
 
 > [!WARNING]
-> The hash is the only copy servers can refill each other from. A Redis that restarts empty is not a disaster (the next
-> sync gives back what the servers hold), but a deletion made while a server was off can come back from it. Turn on
-> persistence: `appendonly yes` with `appendfsync everysec` for Redis or Valkey, with the data directory on a volume
-> that survives the container (in a Pelican panel, the egg's data folder). RDB snapshots (`save 60 1`) alone are enough
-> if losing the last minute is acceptable.
-
-> [!WARNING]
-> Unlike the plugin channel below, nothing here is signed. Anyone who can write to the hash can add announcements that
-> run console commands. Give Redis a password and keep it off the public internet.
+> **Keep Redis safe and persistent:**
+> - **Turn on persistence.** The Redis hash is the only shared copy servers sync from. If Redis restarts empty, servers refill it on the next sync, but an announcement deleted while a server was offline can come back. Enable `appendonly yes` with `appendfsync everysec` (or RDB snapshots like `save 60 1`) on a volume that survives restarts.
+> - **Protect it with a password.** Unlike the plugin channel below, Redis messages are not signed. Anyone who can write to Redis could add an announcement that runs console commands. Always set a password and keep Redis off the public internet.
 
 ## Proxy sync
 
-Velocity forwarding switches on three things between the servers and the proxy plugin, all over the `xalichat:main`
-plugin channel: `/xgbroadcast`, `/xgannounce` and the player list for `/msg` completion. Announcement sync uses
-[Redis](#redis) instead.
+Velocity forwarding turns on cross-server features over the `xalichat:main` plugin channel (a hidden message channel between Paper and Velocity): `/xgbroadcast`, `/xgannounce`, cross-server `/msg` and `/reply`, tab completion player lists, `/xalichatv greload`, proxy command logging, and spy-priority/vanish reports. Announcement file sync uses [Redis](#redis) instead.
 
-The signing secret is the forwarding secret the server already has: `secret` under `proxies.velocity` in Paper's
-`config/paper-global.yml` (with `enabled: true`), read once at startup. The proxy plugin takes the same value from the
-file named by `forwarding-secret-file` in `velocity.toml` (`forwarding.secret` by default), so setting up Velocity's
-modern forwarding is all it takes. Without it these features are off. The secret signs every message, because a client
-can send to a plugin channel too, and a forged announcement would run console commands.
+Every plugin message carries an HMAC-SHA256 signature (a secret tamper-proof stamp) made with Velocity's forwarding secret:
+
+- **Paper servers** read `secret` under `proxies.velocity` in `config/paper-global.yml` (with `enabled: true`) once at startup.
+- **Velocity** checks the `VELOCITY_FORWARDING_SECRET` environment variable first, then falls back to the file named by `forwarding-secret-file` in `velocity.toml` (`forwarding.secret` by default).
+
+Turning on Velocity's modern forwarding is all you need. Without a secret, these cross-server features stay off. Signing stops forged messages from players, since clients can also send raw plugin channel data.
 
 A plugin message needs a player's connection to ride on, so a message needs a player online. This is the format the
 proxy and the servers speak (the code is in `chat/common`). All integers are big-endian, and strings use Java's
@@ -572,12 +575,17 @@ proxy and the servers speak (the code is in `chat/common`). All integers are big
 
 | Frame | Layout | Meaning |
 |---|---|---|
-| `SIGNED` | `UTF "SIGNED"`, 32-byte HMAC-SHA256 of the rest, then the message | Wraps every message below. The HMAC is computed with the forwarding secret, as UTF-8 bytes. |
-| `CHUNK` | `UTF "CHUNK"`, `UTF id`, `int index`, `int total`, bytes | One slice (at most 30 000 bytes) of a message too big for one plugin message (Bukkit's limit is 32 766). The slices, in index order, are the whole `SIGNED` frame. At most 64 slices; an unfinished transfer is dropped after 30 seconds. |
+| `SIGNED` | `UTF "SIGNED"`, 32-byte HMAC-SHA256 of `[long timestamp \| long nonce \| message]`, then `long timestamp`, `long nonce`, and the message | Wraps every message below using Velocity's forwarding secret (UTF-8 bytes). Rejects frames outside a ±60-second clock window or with a previously seen nonce (stopping replay attacks). |
+| `CHUNK` | `UTF "CHUNK"`, `UTF id`, `int index`, `int total`, bytes | One slice (at most 30,000 bytes) of a message too big for one plugin message (Bukkit's limit is 32,766). The slices, in index order, reassemble the full `SIGNED` frame (at most 64 slices; incomplete transfers drop after 30 seconds). |
 | `BROADCAST` | `UTF "BROADCAST"`, `boolean bypassMute`, Adventure JSON of the message | Server to proxy from `/xgbroadcast`; proxy to every server, including the sender. |
-| `ANNOUNCE` | `UTF "ANNOUNCE"`, `UTF key`, `UTF uuid` (empty for no player), `UTF name` (may be empty), then `UTF id` (empty if none) and `boolean known` | Server to proxy from `/xgannounce`: `id` ties the answer to the command, and `known` says the sender's own file holds the key (for a proxy without a copy, Redis off). Proxy to the servers the master's `servers` list names, without `id` and `known`. A sender that stops after `name` is an older one that never asks for an answer. |
-| `ANNOUNCE_ACK` | `UTF "ANNOUNCE_ACK"`, `UTF id`, `byte status` (0 played, 1 unknown, 2 disabled, 3 nobody online) | Proxy to the server that asked. Unknown: the master has no such key and the sender did not hold it. Nobody online: no matching server had a player online to receive the relay. |
-| `ANNOUNCEMENT_KEYS` | `UTF "ANNOUNCEMENT_KEYS"`, `int count`, `UTF key` for each | Proxy to every server with a player, for tab completion of `/xgannounce`. Empty while Redis is off. |
+| `ANNOUNCE` | `UTF "ANNOUNCE"`, `UTF key`, `UTF uuid` (empty for no player), `UTF name` (may be empty), then `UTF id` (empty if none) and `boolean known` | Server to proxy from `/xgannounce` (`id` matches the reply; `known` marks that the sender holds the key when Redis is off). Proxy forwards to matching servers without `id` and `known`. |
+| `ANNOUNCE_ACK` | `UTF "ANNOUNCE_ACK"`, `UTF id`, `byte status` (0 played, 1 unknown, 2 disabled, 3 nobody online) | Proxy reply to the server that ran `/xgannounce`. |
+| `ANNOUNCEMENT_KEYS` | `UTF "ANNOUNCEMENT_KEYS"`, `int count`, `UTF key` for each | Proxy to every server with a player, for `/xgannounce` tab completion (empty while Redis is off). |
+| `WHISPER`, `WHISPER_RICH`, `WHISPER_ACK` | Cross-server private message packets (plain or pre-rendered interactive JSON, plus delivery/ignored/not-found replies and social spy priorities) | Server to proxy to target server and back for cross-server `/msg` and `/reply`. |
+| `PLAYERS` | Network online player list (filtered for PremiumVanish visibility) | Proxy to servers for `/msg` tab completion. |
+| `SPY_PRIORITY` | Player command-spy and social-spy priority numbers | Server to proxy on join/toggle so proxy history respects spy ranks. |
+| `PROXY_COMMAND` | Command executed on Velocity | Proxy to backend/logging pipeline for proxy command logs. |
+| `RELOAD` | Remote reload trigger | Proxy to every server with a player online when `/xalichatv greload` runs. |
 
 Unsigned or wrongly signed frames are ignored.
 
@@ -587,37 +595,17 @@ Install `xali-chat-<version>-velocity.jar` in the proxy's `plugins` folder. It n
 used or Plan runs on the proxy (see the [log page](#on-a-network-plan-on-the-proxy)). The relay finds the forwarding secret the way Velocity does (the `VELOCITY_FORWARDING_SECRET` variable, else the
 file named by `forwarding-secret-file` in `velocity.toml`), registers the channel with the servers, and then:
 
-- keeps the master `plugins/xalichat/announcements.yml` (with its `announcements.state.json`) and shares it through
-  [Redis](#redis) when `redis.enable` is on. A master edited by hand is shared the same way;
-- relays a global broadcast to every server, the sender included, and logs it to its own console
-  (`Broadcast from <server>`, without the text);
-- plays a global announcement on the servers its `servers` list in the master names, the sender included, and answers
-  the sender: played, no such announcement, disabled, or nobody online on any matching server. An announcement the master
-  lacks is relayed to every server only if the sender holds it itself (Redis off); the servers then decide. It logs
-  `Announcement <key>`, with ` for <player>` when it is about one, when at least one server received it. The master's
-  keys go to the servers for tab completion, after changes and whenever someone joins or leaves;
-- sends every server the names of everyone on the proxy, for tab completion of `/msg`, whenever someone joins, leaves
-  or vanishes (a burst of those sends one list, after `tab-completion.debounce`). With PremiumVanish on the proxy, a
-  vanished player is left out for each player who cannot see them, as PremiumVanish decides;
-- finds the player a `/msg` is for when they are on another server (by name, or the start of one), passes the message to
-  that server, and tells the sender's server how it went: delivered, no such player online, or ignored (the receiving
-  server checks the ignore list, since it holds it). Social spies are told on both servers. This is skipped when
-  `cross-server-messages` is off;
-- drops anything a player sends on the channel, and anything with a missing or wrong signature;
-- with Plan on the proxy, serves the [log page](#on-a-network-plan-on-the-proxy) from the servers' database;
-- has the command `/xalichatv`: `reload` reads the proxy's `config.yml` and the master `announcements.yml` again and
-  reconnects to Redis with the settings as they are now (a `config.yml` that doesn't parse is logged and the settings
-  stay); `greload` does that and also asks every server to run its `/xalichat reload`. They need `xalichatv.reload` and
-  `xalichatv.greload` (the console may always). The request is a signed message like the others, and a plugin message
-  can only travel with a player, so a server with nobody on is not reached: `greload` names those (and the servers
-  without XaliChat count as such), and `/xalichat reload` has to be run on them.
+- **Master announcements:** Keeps `plugins/xalichat/announcements.yml` (with `announcements.state.json`) and syncs it through [Redis](#redis) when `redis.enable` is on. Hand edits to the master file sync the same way.
+- **Global broadcasts:** Relays `/xgbroadcast` to every server (including the sender) and logs `Broadcast from <server>` to proxy console without the body.
+- **Global announcements:** Runs `/xgannounce` on matching servers in the master list and replies with the status (played, unknown, disabled, or nobody online). Sends master announcement keys to servers for tab completion on changes and joins/leaves.
+- **Cross-server `/msg` & tab completion:** Pushes the online player list for `/msg` tab completion (debounced by `tab-completion.debounce` and respecting PremiumVanish on the proxy). Routes `/msg` across servers, returns delivered/not-found/ignored replies, and notifies social spies on both servers (skipped when `cross-server-messages` is off).
+- **Security:** Drops anything sent directly by a Minecraft client on `xalichat:main`, as well as any frame with a missing, invalid, expired, or replayed signature.
+- **Proxy Plan logs:** With Plan installed on Velocity, serves the [log page](#on-a-network-plan-on-the-proxy) from the shared database.
+- **Proxy reload commands (`/xalichatv`):**
+  - `/xalichatv reload` (`xalichatv.reload`): Reloads proxy `config.yml`, master `announcements.yml`, and the Redis connection.
+  - `/xalichatv greload` (`xalichatv.greload`): Does the same and sends a signed reload request to every server with at least one player online. Empty servers cannot receive plugin messages, so `greload` lists them for you to reload locally.
 
-Private messages between servers can be switched off for the whole proxy (`cross-server-messages.enable` in its
-`config.yml`), limited to some servers (`cross-server-messages.servers`, wildcards such as `skyblock-*`; a message needs
-the sender's and the receiver's server both listed), or switched off for one server with `cross-server-messages: false`
-in that server's `config.yml`. A server that is out gets "not found" for players elsewhere and is not found itself. A
-vanished player (SuperVanish or PremiumVanish) that the sender cannot see counts as not found, on this server and
-through the proxy.
+You can control cross-server private messages in three ways: turn off `cross-server-messages.enable` on the proxy, restrict `cross-server-messages.servers` (supports wildcards like `skyblock-*`; both servers must match), or set `cross-server-messages: false` on a single backend server. A server excluded from cross-server messaging sees players on other servers as "not found" and cannot be messaged from outside. Vanished players (SuperVanish or PremiumVanish) whom the sender cannot see also count as not found.
 
 The first start writes `plugins/xalichat/config.yml` (`debug`, `tab-completion`, `cross-server-messages`, `redis`, `log-pings`) and a
 master `announcements.yml` with two switched-off examples, so there is something to edit.
@@ -668,10 +656,14 @@ the plugin's own message file, see XaliStaff's [Identifying a message](../staff/
 XaliChat uses `net.xalitoria.staff.StaffChannels` of [XaliStaff's API](../staff/README.md#the-api) for this, asks for it each time it sends, and
 touches it only from `external/StaffHook`.
 
-**History for staff.** The proxy plugin also registers the chat, command and private message logs as a source of XaliStaff's [history](../staff/README.md#the-history): a staff member with the mod's staff tools open
-presses **Search the server's log** in its chat search, or scrolls up past the top of a tab in the chat, and gets what was said before they joined, from the same database as the [log page](#searching-the-chat-log) (the proxy's `database` section; it is read, never written).
-XaliStaff decides who is shown what, and the lines say what they need: chat is in the `general` channel, commands in `command-spy` (so staff who are given that channel), and private messages in `social-spy` (so staff who are given that channel); chat and commands need the permission `xalichat.log`
-and private messages `xalichat.messages` (the nodes of the Plan page, now checked on the proxy for the staff member), on top of `xalistaff.history`. Commands and private messages are also limited by the staff member's command and social [spy priority](#spy-priority): they are shown only those of players of that priority or lower. `player:` is matched exactly against a name or uuid here. In the proxy's `config.yml`:
+**History for staff.** The proxy plugin also registers chat, command, and private message logs as a source for XaliStaff's [history](../staff/README.md#the-history). Staff with the mod open can click **Search the server's log** or scroll up past the top of a chat tab to read earlier entries. It reads from the same shared database as the [log page](#the-log-page) (using the proxy's `database` section; read-only).
+
+XaliStaff checks who may see each channel:
+- Chat goes to `general` and commands go to `command-spy` (needs `xalichat.log` plus `xalistaff.history`).
+- Private messages go to `social-spy` (needs `xalichat.messages` plus `xalistaff.history`).
+- Commands and private messages also respect your command and social [spy priority](#spy-priority): you only see lines from players at or below your priority. `player:` filters match exact names or UUIDs.
+
+In the proxy's `config.yml`:
 
 | Key | Default | Description |
 |---|---|---|
@@ -762,8 +754,8 @@ server, and a click on a server name or *Show only <server>* in the right-click 
 
 | Page | Footer |
 |---|---|
-| A server's or player's page | `XaliChat Server 0.10.1 · Proxy 0.10.1`: that server's version and the proxy's. Without a proxy (Plan on the server) it is the one version. |
-| The network's page, `/xalichat` | `XaliChat Proxy 0.10.1 · Servers 0.10.1 ×2, 0.10.0`: the proxy's, then each version in use with how many servers run it. |
+| A server's or player's page | `XaliChat Server 1.9.1 · Proxy 1.9.1`: that server's version and the proxy's. Without a proxy (Plan on the server), it shows just one version. |
+| The network's page, `/xalichat` | `XaliChat Proxy 1.9.1 · Servers 1.9.1 ×2, 1.9.0`: the proxy's version, then each server version in use with how many servers run it. |
 
 The proxy knows its own version. A server tells the database its version when it starts and every five minutes after, in
 two columns of the `servers` table (`version`, `seen`, added by the plugin on its own); a server counts as in use when it
@@ -858,9 +850,7 @@ proxy together.
 | `xalichat.format.nickname.others` | Nicknames set on others. |
 | `xalichat.format.sign` | Text written on signs. |
 
-Decoration names: `obfuscated`/`magic`/`k`, `bold`/`b`/`l`, `strikethrough`/`st`/`m`, `underline`/`u`/`n`,
-`italic`/`i`/`em`/`o`, `reset`/`r`. Tag names: `click`, `head`, `hover`, `insert`, `key`, `score`, `sprite`,
-`data`/`nbt`, `selector`/`sel`.
+Decoration names: `obfuscated`/`magic`/`k`, `bold`/`b`/`l`, `strikethrough`/`st`/`m`, `underline`/`u`/`n`, `italic`/`i`/`em`/`o`, `reset`/`r`. Tag names: `click`, `head`, `hover`, `insert`, `key`, `score`, `sprite`, `data`/`nbt`, `selector`/`sel`, `font`, `newline`, `lang` (`tr`, `translate`, `lang_or`, `tr_or`, `translate_or`).
 
 #### Risky tags
 
@@ -888,10 +878,6 @@ relied on a wildcard now grants the nodes they want one by one.
 | `newline` | Starts a new line, so a message can look like several. |
 | `lang` (also `tr`, `translate`, `lang_or`, `tr_or`, `translate_or`) | Shows a translation key. |
 
-`rainbow`, `transition` and `pride` follow `xalichat.format.message.gradient`. Any other `xalichat.format.*` prefix keeps
-its rule above: `tag.*` counts there. Those also let a few tags through that this rule covers (`font`, `newline`, `lang`):
-give those prefixes the same rule when it matters to the server.
-
 ### Bypass
 
 | Permission | Effect |
@@ -903,40 +889,33 @@ give those prefixes the same rule when it matters to the server.
 
 ### Spy priority
 
-Not every spy may read every player, and the two spies rank players separately: **command spy** and **social spy** each have a priority. A player's priority for a spy is the highest `xalichat.admin.spy.<spy>.<n>` they hold, with `<spy>`
-`command` or `social` and `<n>` a whole number from 0 up, and 0 when they hold none. An **operator** has the highest priority of all in both, and so has a wildcard. A spy reads a command or a private message only when their priority **for that spy** is
-**at least** that of every player in it (the one who ran the command; the sender *and* the receiver of a message), so a moderator never reads an administrator, an administrator never reads an operator, and an operator reads everyone. Players with
-no node are all 0 and read each other. The numbers mean only their order, and the two spies need not agree: a senior moderator can be `xalichat.admin.spy.command.50` and `xalichat.admin.spy.social.10`.
+Command spy and social spy rank players separately using numbered permission nodes (`xalichat.admin.spy.<spy>.<n>`, where `<spy>` is `command` or `social` and `<n>` is `0` or higher; default is `0`).
+
+- **How rank checks work:** A spy only sees a command or private message if their priority for that spy is **equal to or higher than** every player involved (the command runner, or both sender and receiver of a message).
+- **Operators and wildcards:** Operators and wildcard holders outrank every number. Two ranks do not have to match—a senior moderator can have `xalichat.admin.spy.command.50` and `xalichat.admin.spy.social.10`.
+- **Base command node still required:** Numbered nodes do not grant `/commandspy` or `/socialspy` by themselves; staff still need `xalichat.admin.spy.command` or `xalichat.admin.spy.social`. Be careful with wildcards (`xalichat.admin.spy.*`), since they also give maximum priority.
 
 | Permission | Effect |
 |---|---|
-| `xalichat.admin.spy.command.<n>` | The player's command spy priority is `n`, or the highest of those they hold. |
-| `xalichat.admin.spy.social.<n>` | The player's social spy priority is `n`, or the highest of those they hold. |
-| `xalichat.admin.spy.command.*`, `xalichat.admin.spy.social.*` | As an operator's, for that spy only: nothing outranks it. |
-| `xalichat.admin.spy.*` | As an operator's, for both spies. |
+| `xalichat.admin.spy.command.<n>` | Sets the player's command spy priority to `n` (uses the highest node held). |
+| `xalichat.admin.spy.social.<n>` | Sets the player's social spy priority to `n` (uses the highest node held). |
+| `xalichat.admin.spy.command.*`, `xalichat.admin.spy.social.*` | Maximum priority (same as operator) for that spy only. |
+| `xalichat.admin.spy.*` | Maximum priority (same as operator) for both spies. |
 
-The numbers are children of the permissions of the commands (`xalichat.admin.spy.command`, `xalichat.admin.spy.social`), which are still what allows `/commandspy` and `/socialspy`: a player with only `xalichat.admin.spy.command.50` cannot spy, and
-one with only `xalichat.admin.spy.command` can, at priority 0. Beware that granting a command's wildcard (`xalichat.admin.spy.*`, or `xalichat.admin.spy.command.*`) therefore makes the player outrank everyone for that spy.
+Where spy priority applies:
 
-The rule is the same everywhere a spy line can be read:
-
-- **Live**: `/commandspy` and `/socialspy` (and the `command-spy` and `social-spy` channels of the [mod](#xalistaff)) pass on only what the spy outranks or equals, by that spy's priority. The console counts as an operator when it sends a private message, so only operators spy on it.
-- **History**: each command is stored with the command priority of the player who ran it, and each private message with the highest social priority of the two players, as they were when it happened (a receiver on another server is told back with the answer), so what is read
-  later from the database follows the same rule even when the player is offline or their permissions have changed since. XaliStaff's history of the proxy plugin applies the staff member's own priority of each spy to the lines of that spy; chat has none and is not limited by it.
-  Rows from before the column existed are priority 0, which every spy reads.
-- A server tells the proxy both priorities of a player when they join, if either is above 0, and again when they toggle a spy, since the proxy has neither operators nor the server's permissions. The proxy forgets them when the player leaves or moves to another
-  server, which tells it again; a staff member whose server has not said anything has priority 0 in the history. A priority changed in the middle of a session reaches the history at their next join or spy toggle.
-
-The log page of Plan has its own [web permissions](#plan) and is not limited by this. Update the servers before the proxy: a server adds the `priority` column to the log tables on its first start, and a proxy that reads the log before that finds none.
+- **Live spy:** `/commandspy`, `/socialspy`, and the XaliStaff `command-spy`/`social-spy` channels filter out anyone who outranks the viewer. Console counts as an operator.
+- **Stored history:** Every logged command and private message saves the priority at the time it happened (older rows default to `0`). XaliStaff proxy history applies the viewer's current priority to those rows; public chat has no priority filter.
+- **Syncing to the proxy:** Paper sends a player's priorities to Velocity on join (if above `0`) and when toggling spy. Update Paper servers before Velocity so the `priority` column exists in the database first. Plan's log page uses its own [web permissions](#plan) instead of spy priority.
 
 ### Everything else
 
 `xalichat.reload`, `xalichat.message`, `xalichat.spam`, `xalichat.ignore`, `xalichat.setting.mute`,
-`xalichat.setting.mute.players`, `xalichat.setting.mute.broadcasts`, `xalichat.command.nickname`,
+`xalichat.setting.mute.players`, `xalichat.setting.mute.broadcasts`, `xalichat.setting.mute.messages`, `xalichat.command.nickname`,
 `xalichat.command.nickname.others`, `xalichat.admin.spy.command`, `xalichat.admin.spy.social` (and the numbered [spy priority](#spy-priority) nodes under them),
 `xalichat.admin.chatlog`, `xalichat.admin.chatlog.export`, `xalichat.admin.chatlog.import`,
 `xalichat.admin.broadcast`, `xalichat.admin.broadcast.global`, `xalichat.admin.announce`,
-`xalichat.admin.announce.global`, `xalichat.admin.alert.characters` (told when `characters.mode` is `alert`) and the four `xalichat.interactive.*` nodes are described in the tables above.
+`xalichat.admin.announce.global`, `xalichat.admin.alert.characters` (notified when `characters.mode` is `alert`), and the four `xalichat.interactive.*` nodes are described in the tables above.
 
 ## Troubleshooting
 
@@ -1015,7 +994,7 @@ chat/common ──────▶ chat/paper  (shades common and api; libraries 
 the configuration files; the database (Hikari pool, Exposed, schema statements generated
 by `MigrationUtils`, this server's row in `servers`). After those: log writers and pings, packet listeners (auto-detecting
 PacketEvents first and falling back to ProtocolLib when `protocolor` is on),
-Brigadier commands (registered in the `COMMANDS` lifecycle event), the proxy messenger, announcements, vanish
+Brigadier commands (Minecraft's command system, registered in the `COMMANDS` lifecycle event), the proxy messenger, announcements, vanish
 support, the Plan hook (whenever Plan enables, whichever loads first), the services other plugins use, interactive chat,
 DiscordSRV, and the event listeners.
 
@@ -1030,11 +1009,7 @@ DiscordSRV, and the event listeners.
 | `external` | Everything that names another plugin's classes: PacketEvents, ProtocolLib, Vault, vanish plugins, DiscordSRV, Plan, EssentialsX and CMI. Each is touched only when that plugin is present. |
 | `concurrent/ProxyMessenger` | The server end of `xalichat:main`: signs and sends, reassembles chunks, and acts on what the proxy sends. |
 
-**Threads.** Chat events arrive asynchronously. Database work runs on a coroutine scope (`Dispatchers.IO`), and results
-that touch a player or the world go back to the server through `util/Scheduling.kt`, which is built on the schedulers of
-[`util`](../util/README.md#usage) (0.2.1 and later), never the Bukkit scheduler (which Folia doesn't have): a reply to a player or a change to one runs on the thread that owns them (their region on Folia,
-the main thread on Paper), and console commands and conditions on the global region. Plan calls the log page off the
-server thread, so the page reads the database directly.
+**Threads.** Chat events arrive off the main thread. Database work runs on background coroutines (`Dispatchers.IO`). Any reply or change that touches a player or the world goes back through `util/Scheduling.kt`, built on [`util`](../util/README.md#usage) instead of Bukkit's scheduler (which Folia does not have). Player actions run on that player's region thread (the Folia thread that owns a player or area, or the main thread on Paper), and console commands run on the global region. Plan calls the log page off the server thread, so it reads the database directly.
 
 ### Following a chat message
 
@@ -1114,24 +1089,25 @@ Sources are under `chat/<submodule>/kotlin`, tests under `chat/<submodule>/test`
 | `chat/common` `LogPings` | Log pings: one a window however many writes, none to the sender itself, and a plain count without Redis. Needs a real Redis: skipped unless `XALI_REDIS_TEST` is set. |
 | `chat/paper` `RemoteDatabase` | The schema setup and the log page's queries (newest-first search, an escaped `LIKE`, the timeline's grouping) on a real MariaDB and MySQL server, each with its own driver. Needs both: skipped unless `XALI_MARIADB_TEST` and `XALI_MYSQL_TEST` (`host:port`, root, empty `xalichat` database, over TLS) and `XALI_DB_PASSWORD` are set. |
 | `chat/paper` `LogSearch` | The merged log search, the spy priority limit on commands and private messages and its focus window, the timeline's histogram, the page's search syntax and framed scope, the pings' short answer, and who the log page lets in. It tests code that lives in `chat/common` (`logs`) and runs here because it needs the Paper side's database setup. Uses a temporary SQLite database. |
-| `chat/velocity` `ChatHistories` | What the log tells XaliStaff's history: the channel and the permission of each kind of line (chat in `general` and commands in `command-spy` with `xalichat.log`, private messages in `social-spy` with `xalichat.messages`), private messages left out by the config, a channel filter asking only the kinds of that channel, what goes to the database against what is checked afterwards, a page asking for the rows before a time, batches read until there are enough matches, and the priority of the staff member asking limiting commands and private messages, each by its own spy (a staff member the servers never vouched for reads priority 0). The database is a stand-in, except in the test that runs on a SQLite database. |
+| `chat/velocity` `ChatHistories` | XaliStaff history queries: channel and permission mapping (`general`/`command-spy` need `xalichat.log`; `social-spy` needs `xalichat.messages`), hiding private messages by config, channel filters, paging and batching, database vs afterward checks, and per-spy priority limits. Uses a stand-in database plus one real SQLite test. |
 | `chat/velocity` `ProxyConfigFile` | The proxy's `config.yml` is written when it is missing, and one that is there is never written. |
 | `chat/velocity` `ProxyAnnounce` | Proxy `/xgannounce` routing: disabled, unknown, relayed to matching servers, and `NOBODY_ONLINE` when no matching server has a player online. |
 | `chat/common` `SpyPriorities` | Spy priority: what the nodes give for each spy (the highest, bad numbers ignored, the wildcards and operators above any number, one spy's nodes not counting for the other) and who may read whom. |
 | `chat/paper` `Characters` | The basic-character rule: what it allows (private-use glyphs and `allow` included), strips and reports, and stripping a component without losing its colors. |
 | `chat/paper` `Protocolor` | The colored-packet pass (`protocolor`): click values stay as written, backend auto-detection prefers PacketEvents over ProtocolLib, and PacketEvents item/entity-metadata re-coloring. |
-| `chat/paper` `InteractiveRenderTest` | Asset pack resolution (2D items, 3D Blockbench/vanilla `elements` rasterization, `select`/`condition`/`range_dispatch`/`composite`/tints, legacy `overrides`, `pack.mcmeta` overlays, custom `tooltip_style`, `en_us.json` placeholders, merged vanilla + overlay `bitmap`/`space`/`reference` font providers), Nexo `ShadowColor`/negative-shift/tall-glyph rendering and Discord plain-text sanitization, headless rendering without `fontconfig` or downloaded assets, and PNG rendering for item icons, tooltips, shulker/ender containers, player inventories and book pages, on a generated pack and (skipped unless `XALI_CLIENT_JAR` names a Minecraft client jar) on the real one. |
+| `chat/paper` `InteractiveRenderTest` | Discord PNG renderer: 2D/3D item models, tints, `pack.mcmeta` overlays, custom `tooltip_style`, bitmap/space fonts, Nexo `ShadowColor`/glyph rendering, headless pixel fallback, and PNG output for items, tooltips, containers, inventories, and books. Runs on a generated pack (plus a real client jar when `XALI_CLIENT_JAR` is set). |
 | `chat/common` `AnnouncementSummary` | The log line that names what Redis updated and removed. |
 | `chat/paper` `Announce` | Whether an announcement starts (unknown, disabled, server filter, nobody online) and default language messages for empty servers. |
 | `chat/paper` `Injection` | Text from a player without the permissions never becomes a tag that clicks, hovers or inserts, in chat, private messages or broadcasts, with random mixes of the pieces. |
 | `chat/paper` `Messages` | The language file and `chat-format`: values filled by name, files that use positions, and a spied command that cannot run anything. |
 | `chat/paper` `NicknameStore` | Nickname backend selection (EssentialsX, CMI, local), legacy `§`/`&` serialization and plain-text stripping across formats, uniqueness matching, and local SQLite persistence. |
-| `chat/paper` `InteractiveChatConfigTest` | `interactive-chat` YAML schema (`config-version`, `private-messages`, per-type `enable` and `placeholders`, `inventory`/`ender-chest` `replacement`, `custom` entries, blank/null filtering, legacy scalar and `replacements` decoding), single-pass longest-first expansion with tag-injection safety, private-message & SocialSpy body composition with JSON round-trip, and comment-preserving `config.yml` v1-to-v2 auto-migration with backups. |
+| `chat/paper` `InteractiveChatConfigTest` | `interactive-chat` YAML schema (`config-version`, `private-messages`, per-type toggles, `custom` entries, legacy decoding), single-pass token expansion with tag-injection safety, private-message & SocialSpy JSON round-trip, and comment-preserving v1-to-v2 auto-migration with backups. |
+| `chat/paper` `InteractiveGuardTest` | Interactive snapshot viewing (`/xview`) guards, expiry, and read-only click protection. |
 | `chat/paper` `CommandOverridesTest` | `command-overrides` defaults, partial YAML decoding, serialized comments, and `XCommand.resolveAliases` with plain overrides enabled vs disabled. |
 | `chat/paper` `DiscordComponentIdsTest` | DiscordSRV interactive select-menu and book-button component IDs: `ComponentIdentifier` pattern compliance, per-instance ownership routing across servers sharing a Discord bot, legacy/malformed ID rejection, and slot-option value parsing. |
 
 ```console
-user $ ./gradlew :chat:common:test :chat:paper:test
+user $ ./gradlew :chat:test
 user $ docker run -d --rm --name xali-redis-test -p 6390:6379 redis:7-alpine redis-server --requirepass secret
 user $ XALI_REDIS_TEST=127.0.0.1:6390 XALI_REDIS_PASSWORD=secret ./gradlew :chat:common:test --rerun-tasks
 ```
@@ -1237,9 +1213,7 @@ with `xalichat.bypass.message.ignore`):
 | On | The gate decides: a friend is delivered, a stranger is told "isn't accepting messages from you", bypass skips it, `/reply` goes through it. | The receiver's server asks its own gate, so the same answers (a refusal comes back as the sender's "isn't accepting"); a friendship, an unfriending or a changed setting counts at once, also on the other server. |
 | Off, in any of the ways | The same: the gate still decides. | Nothing crosses, not even a friend's message or one that bypasses the gate; the sender is told the player is offline and never that they are declining (nobody learns who takes messages from whom). |
 
-XaliFriends makes private messages friends-only for a new player, which refuses what `msg.js` sends, so `setup.sh` sets `defaults.private-messages: ENABLED` for it. XaliStaff runs with no password
-(`security.password.required: false`) and every test player is a `helper` (`perms.sh`). XaliCrates (`hide-radius`, which hides players with its own `hidePlayer(plugin, ...)` and so leaves PremiumVanish's alone) and the
-XaliMenu essentials extension (EssentialsX's own vanish) are not part of this network.
+`setup.sh` sets `defaults.private-messages: ENABLED` explicitly in XaliFriends (matching its default, which allows messages from everyone) so `msg.js` tests open messaging before `friendmsg.js` switches individual players to friends-only and disabled. XaliStaff runs with no password (`security.password.required: false`) and every test player is a `helper` (`perms.sh`). XaliCrates (`hide-radius`, which hides players with its own `hidePlayer(plugin, ...)` and leaves PremiumVanish's alone) and the XaliMenu essentials extension (EssentialsX's vanish) are not part of this network.
 
 ## See also
 
@@ -1258,4 +1232,4 @@ XaliMenu essentials extension (EssentialsX's own vanish) are not part of this ne
 
 ## License
 
-Copyright (C) 2026 Xalitoria. Licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`), see [`LICENSE`](LICENSE). The `api` module is licensed under the **GNU Lesser General Public License v3.0 or later** (`LGPL-3.0-or-later`), see [`api/LICENSE`](api/LICENSE).
+Copyright (C) 2026 Xalitoria. Licensed under the **GNU General Public License v3.0 or later** (`GPL-3.0-or-later`), see [`LICENSE`](LICENSE). The `api` module is licensed under the **Mozilla Public License Version 2.0** (`MPL-2.0`), see [`api/LICENSE`](api/LICENSE).
