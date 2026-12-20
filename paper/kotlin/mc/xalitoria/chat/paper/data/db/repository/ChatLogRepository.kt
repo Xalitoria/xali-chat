@@ -53,7 +53,7 @@ object ChatLogRepository {
         val conditions = mutableListOf<Op<Boolean>>()
         if (server != null) {
             val serverId = ServerTable.selectAll().where { ServerTable.name eq server }.singleOrNull()?.get(ServerTable.id)
-                ?: return@dbTransaction emptyList()
+                ?: return@dbTransaction []
             val onServer = ChatLogTable.server eq serverId
             conditions += if (server == DatabaseManager.serverName) onServer or ChatLogTable.server.isNull() else onServer
         }
@@ -104,7 +104,12 @@ object ChatLogRepository {
             .orderBy(ChatLogTable.timestamp to SortOrder.DESC, ChatLogTable.id to SortOrder.DESC)
             .limit(limit)
             .map {
-                ChatLogEntry(it[ChatLogTable.timestamp], it[ChatLogTable.uniqueId].toJavaUuid(), it[ChatLogTable.username], it[ChatLogTable.message])
+                ChatLogEntry(
+                    it[ChatLogTable.timestamp],
+                    it[ChatLogTable.uniqueId].toJavaUuid(),
+                    it[ChatLogTable.username],
+                    it[ChatLogTable.message],
+                )
             }
         val current = fetch(ChatLogTable.server eq DatabaseManager.serverId)
         val legacy = fetch(ChatLogTable.server.isNull())

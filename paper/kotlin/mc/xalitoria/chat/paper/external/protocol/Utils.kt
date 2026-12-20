@@ -3,7 +3,9 @@ package mc.xalitoria.chat.paper.external.protocol
 import com.comphenix.protocol.reflect.StructureModifier
 import com.comphenix.protocol.wrappers.WrappedChatComponent
 import com.comphenix.protocol.wrappers.WrappedDataWatcher
-import com.xalitoria.util.message.*
+import com.xalitoria.util.message.GCOMP
+import com.xalitoria.util.message.MINI
+import com.xalitoria.util.message.toComponent
 import java.util.Optional
 
 /** Re-colorizes a ProtocolLib [WrappedChatComponent] through Adventure and returns the updated wrapper. */
@@ -58,9 +60,11 @@ internal fun Any.protocolor(): Any = when (this) {
         if (colorized.json != component.json) colorized.handle else handle
     }
 
-    is String ->
-        if (isBlank()) this
-        else replace("\\n", "\n").toComponent().let(MINI::serialize)
+    is String -> protocolorPlainText(this)
 
     else -> this
 }
+
+internal fun protocolorPlainText(text: String): String =
+    if (text.isBlank()) text
+    else MINI.escapeTags(text.replace("\\n", "\n")).toComponent().let(MINI::serialize)

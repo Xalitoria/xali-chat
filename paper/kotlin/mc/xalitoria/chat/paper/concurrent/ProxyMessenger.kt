@@ -4,11 +4,10 @@ import com.xalitoria.chat.protocol.Message
 import com.xalitoria.chat.protocol.Protocol
 import com.xalitoria.chat.protocol.Reassembler
 import com.xalitoria.chat.spy.SpyPriority
-import com.xalitoria.util.bukkit.forwardingSecret
-import com.xalitoria.util.bukkit.runOwned
-import com.xalitoria.util.bukkit.runTask
+import com.xalitoria.util.paper.forwardingSecret
+import com.xalitoria.util.paper.runOwned
+import com.xalitoria.util.paper.runTask
 import com.xalitoria.util.message.GCOMP
-import com.xalitoria.util.message.send
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import mc.xalitoria.chat.paper.XaliChat
@@ -35,6 +34,7 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.messaging.PluginMessageListener
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+import java.util.logging.Level
 import kotlin.time.Duration.Companion.milliseconds
 
 /** HMAC-signed Velocity plugin-messaging bridge for cross-server whispers, global announcements, player lists, and reloads. */
@@ -59,11 +59,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
 
     private val reassembler = Reassembler()
 
-    override fun onPluginMessageReceived(
-        channel: String,
-        player: Player,
-        message: ByteArray
-    ) {
+    override fun onPluginMessageReceived(channel: String, player: Player, message: ByteArray) {
         if (channel != CHANNEL) return
         runCatching { handle(message) }.onFailure { debug("Ignored a malformed proxy message: {0}", it) }
     }
@@ -80,7 +76,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
             Protocol.SIGNED -> when (val opened = Protocol.open(secret, frame)) {
                 is Message.Broadcast -> {
                     val component = GCOMP.deserialize(opened.json)
-                    plugin.announcements.send(opened.bypassMute, console = false) { listOf(component) }
+                    plugin.announcements.send(opened.bypassMute, console = false) { [component] }
                     plugin.logger.info("Broadcast from the proxy")
                 }
                 is Message.Announce -> plugin.announcements.announce(opened.key, opened.uuid, opened.name, respectServers = true)
@@ -94,7 +90,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
                     plugin.logger.info("The proxy asked for a reload.")
                     // util's runTask: the global region on Folia, the main thread on Paper.
                     plugin.runTask {
-                        runCatching { plugin.reload() }.onFailure { plugin.logger.log(java.util.logging.Level.WARNING, "The reload the proxy asked for failed", it) }
+                        runCatching { plugin.reload() }.onFailure { plugin.logger.log(Level.WARNING, "The reload the proxy asked for failed", it) }
                     }
                 }
                 is Message.ProxyCommand -> plugin.commandLog.record(opened.uuid, opened.name, opened.command, qualify = false)
@@ -106,9 +102,6 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
             else -> debug("Ignored proxy message {0}", subchannel)
         }
     }
-
-    private fun carrier(): Player? =
-        Bukkit.getOnlinePlayers().firstOrNull()
 
     /**
      * Sends a private message to a player on another server, through the proxy, and waits for how it went: delivered
@@ -127,9 +120,8 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
         bodyJson: String? = null,
     ): Message.WhisperAck? {
         if (!plugin.config.data.crossServerMessages) return null
-        val player = sender as? Player
         val whisper = Message.Whisper(
-            UUID.randomUUID(), sender.name, player?.uniqueId,
+            UUID.randomUUID(), sender.name, (sender as? Player)?.uniqueId,
             bypassIgnore, seesVanished, priority, to, text, links, bodyJson,
         )
         val deferred = CompletableDeferred<Message.WhisperAck>()
@@ -172,7 +164,7 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
     private fun receiveWhisper(whisper: Message.Whisper) {
         val target = plugin.server.getPlayerExact(whisper.to)
         if (!plugin.config.data.crossServerMessages || target == null) {
-            val ack = Message.WhisperAck(whisper.id, Message.WhisperAck.Status.NOT_FOUND, null)
+            val ack = Message.WhisperAck(whisper.id, NOT_FOUND, null)
             debug("Whisper {0} from {1} to {2}: {3}", whisper.id, whisper.from, whisper.to, ack.status)
             send(ack)
             return
@@ -184,13 +176,13 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
             else if (localSender != null) !VanishAPI.canSee(localSender, target)
             else !whisper.seesVanished && VanishAPI.isVanished(target)
             val ack = when {
-                hidden -> Message.WhisperAck(whisper.id, Message.WhisperAck.Status.NOT_FOUND, null)
+                hidden -> Message.WhisperAck(whisper.id, NOT_FOUND, null)
                 !whisper.bypassIgnore && whisper.fromUuid?.let { IgnoreCache.isIgnoring(target.uniqueId, it) } == true ->
-                    Message.WhisperAck(whisper.id, Message.WhisperAck.Status.IGNORED, target.name)
+                    Message.WhisperAck(whisper.id, IGNORED, target.name)
                 !whisper.bypassIgnore && SettingCache.isEnabled(target.uniqueId, Setting.MUTE_MESSAGES) ->
-                    Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
+                    Message.WhisperAck(whisper.id, DECLINED, target.name)
                 !whisper.bypassIgnore && !PrivateMessageGates.allows(whisper.fromUuid, target) ->
-                    Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DECLINED, target.name)
+                    Message.WhisperAck(whisper.id, DECLINED, target.name)
                 else -> {
                     val body = whisper.bodyJson?.let { json ->
                         runCatching { GCOMP.deserialize(json) }
@@ -212,13 +204,13 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
                     ReplyTracker.remember(target, whisper.from)
                     val priority = SpyPriorities.of(target, SpyPriority.Kind.SOCIAL)
                     SpyNotifier.notify(plugin, whisper.from, target.name, whisper.text, maxOf(whisper.priority, priority), body = body) { it.uniqueId == target.uniqueId }
-                    Message.WhisperAck(whisper.id, Message.WhisperAck.Status.DELIVERED, target.name, priority)
+                    Message.WhisperAck(whisper.id, DELIVERED, target.name, priority)
                 }
             }
             debug("Whisper {0} from {1} to {2}: {3}", whisper.id, whisper.from, whisper.to, ack.status)
             send(ack)
         }, {
-            send(Message.WhisperAck(whisper.id, Message.WhisperAck.Status.NOT_FOUND, null))
+            send(Message.WhisperAck(whisper.id, NOT_FOUND, null))
         })
     }
 
@@ -229,18 +221,18 @@ class ProxyMessenger(private val plugin: XaliChat) : PluginMessageListener {
     fun sendWithStatus(message: Message): SendStatus {
         if (secret.isEmpty()) {
             debug("Proxy message {0} not sent: no Velocity secret in paper-global.yml", message::class.simpleName)
-            return SendStatus.NO_SECRET
+            return NO_SECRET
         }
-        val carrier = carrier() ?: run {
+        val carrier = Bukkit.getOnlinePlayers().firstOrNull() ?: run {
             debug("Proxy message {0} not sent: no player to carry it", message::class.simpleName)
-            return SendStatus.NO_CARRIER
+            return NO_CARRIER
         }
         val frames = Protocol.seal(secret, message)
         debug("Sending {0} to the proxy in {1} frames", message::class.simpleName, frames.size)
         carrier.runOwned(plugin) {
             if (carrier.isOnline) frames.forEach { carrier.sendPluginMessage(plugin, CHANNEL, it) }
         }
-        return SendStatus.SENT
+        return SENT
     }
 
     /**

@@ -1,8 +1,11 @@
 package mc.xalitoria.chat.paper.modal.ic
 
 import io.papermc.paper.datacomponent.DataComponentTypes
-import mc.xalitoria.chat.paper.data.config.MainConfig
+import io.papermc.paper.registry.RegistryAccess
+import io.papermc.paper.registry.RegistryKey
+import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat
 import mc.xalitoria.chat.paper.external.NexoHook
+import mc.xalitoria.chat.paper.modal.ic.Interactives.Token
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.TextDecoration
@@ -90,7 +93,7 @@ object ItemDetails {
     /** Snapshots captured from one chat message for DiscordSRV embed rendering. */
     data class InteractiveCapture(
         val playerName: String,
-        val descriptions: Map<Interactives.Token, String>,
+        val descriptions: Map<Token, String>,
         val item: ItemSnapshot? = null,
         val inventory: InventorySnapshot? = null,
         val ender: ContainerSnapshot? = null,
@@ -100,10 +103,11 @@ object ItemDetails {
         val hasVisuals: Boolean get() = item != null || inventory != null || ender != null
 
         /** Replaces every matched interactive placeholder in [text] with its plain-text stand-in in a single pass. */
-        fun replacePlaceholders(text: String): String {
+        fun replacePlaceholders(text: String, transform: (String) -> String = { it }): String {
             if (replacements.isEmpty()) return text
-            val pattern = MainConfig.InteractiveChat.buildCombinedPattern(replacements.keys)
-            return pattern.toRegex().replace(text) { match -> replacements[match.value] ?: match.value }
+            return InteractiveChat.buildCombinedPattern(replacements.keys).toRegex().replace(text) {
+                replacements[it.value]?.let(transform) ?: it.value
+            }
         }
     }
 
@@ -111,56 +115,40 @@ object ItemDetails {
     fun captureItem(stack: ItemStack, includeNested: Boolean = true): ItemSnapshot {
         val materialKey = stack.type.key.asString()
         val itemModelKey = stack.getData(DataComponentTypes.ITEM_MODEL)?.asString() ?: materialKey
-        val rawCmd = stack.getData(DataComponentTypes.CUSTOM_MODEL_DATA)
-        val cmdFull = if (rawCmd != null) {
+        val cmdFull = stack.getData(DataComponentTypes.CUSTOM_MODEL_DATA)?.let { rawCmd ->
             CustomModelDataSnapshot(
                 floats = rawCmd.floats().map { it.toDouble() },
                 flags = rawCmd.flags().toList(),
                 strings = rawCmd.strings().toList(),
                 colors = rawCmd.colors().map { Color(it.red, it.green, it.blue) },
             )
-        } else {
-            CustomModelDataSnapshot()
-        }
-        val cmd = cmdFull.floats.firstOrNull()
+        } ?: CustomModelDataSnapshot()
         val rarity = stack.getData(DataComponentTypes.RARITY)
         val rarityColor = rarity?.color()?.let { Color(it.value()) } ?: Color.WHITE
 
         val customName = stack.getData(DataComponentTypes.CUSTOM_NAME)
-        val baseName = customName ?: stack.effectiveName()
-        val displayName = if (customName != null) {
-            baseName.colorIfAbsent(rarity?.color() ?: NamedTextColor.WHITE)
-                .decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.TRUE)
-        } else {
-            baseName.colorIfAbsent(rarity?.color() ?: NamedTextColor.WHITE)
-        }
-        val accentColor = firstColorOf(displayName) ?: rarityColor
+        val displayName = (customName ?: stack.effectiveName())
+            .colorIfAbsent(rarity?.color() ?: NamedTextColor.WHITE)
+            .let { if (customName != null) it.decorationIfAbsent(TextDecoration.ITALIC, TextDecoration.State.TRUE) else it }
 
         val tooltipDisplay = stack.getData(DataComponentTypes.TOOLTIP_DISPLAY)
-        val hideTooltip = tooltipDisplay?.hideTooltip() == true
         val hiddenComponents = tooltipDisplay?.hiddenComponents().orEmpty()
-        val tooltipStyle = stack.getData(DataComponentTypes.TOOLTIP_STYLE)?.asString()
 
-        val lines = mutableListOf<Component>()
-        lines.add(displayName)
+        val lines = mutableListOf(displayName)
 
         // Enchantments & stored enchantments (enchanted books).
         val enchants = stack.getData(DataComponentTypes.ENCHANTMENTS)?.enchantments().orEmpty()
         val storedEnchants = stack.getData(DataComponentTypes.STORED_ENCHANTMENTS)?.enchantments().orEmpty()
-        if (DataComponentTypes.ENCHANTMENTS !in hiddenComponents) {
-            enchants.forEach { [ench, level] -> lines.add(ench.displayName(level)) }
-        }
-        if (DataComponentTypes.STORED_ENCHANTMENTS !in hiddenComponents) {
-            storedEnchants.forEach { [ench, level] -> lines.add(ench.displayName(level)) }
-        }
+        if (DataComponentTypes.ENCHANTMENTS !in hiddenComponents) enchants.forEach { [ench, level] -> lines.add(ench.displayName(level)) }
+        if (DataComponentTypes.STORED_ENCHANTMENTS !in hiddenComponents) storedEnchants.forEach { [ench, level] -> lines.add(ench.displayName(level)) }
 
         // Armor trim.
         val trim = stack.getData(DataComponentTypes.TRIM)?.armorTrim()
-        val trimMaterial = trim?.material?.key?.key
         if (trim != null && DataComponentTypes.TRIM !in hiddenComponents) {
+            val materialDesc = trim.material.description()
             lines.add(Component.translatable("item.minecraft.smithing_template.upgrade", NamedTextColor.GRAY))
-            lines.add(Component.text(" ").append(trim.pattern.description()))
-            lines.add(Component.text(" ").append(trim.material.description()))
+            lines.add(Component.text(" ").append(trim.pattern.description().mergeStyle(materialDesc)))
+            lines.add(Component.text(" ").append(materialDesc))
         }
 
         // Potion effects.
@@ -170,9 +158,8 @@ object ItemDetails {
                 val secs = effect.duration / 20
                 val time = if (effect.duration < 0) "∞" else "%d:%02d".format(secs / 60, secs % 60)
                 val amp = if (effect.amplifier > 0) " ${roman(effect.amplifier + 1)}" else ""
-                val effectName = Component.translatable(effect.type.translationKey())
                 val color = if (effect.type.effectCategory.name == "HARMFUL") NamedTextColor.RED else NamedTextColor.BLUE
-                lines.add(effectName.append(Component.text("$amp ($time)")).color(color))
+                lines.add(Component.translatable(effect.type.translationKey()).append(Component.text("$amp ($time)")).color(color))
             }
         }
 
@@ -184,11 +171,7 @@ object ItemDetails {
 
         // Lore lines.
         val lore = stack.getData(DataComponentTypes.LORE)?.lines().orEmpty()
-        if (DataComponentTypes.LORE !in hiddenComponents) {
-            for (line in lore) {
-                lines.add(line.colorIfAbsent(NamedTextColor.DARK_PURPLE))
-            }
-        }
+        if (DataComponentTypes.LORE !in hiddenComponents) for (line in lore) lines.add(line.colorIfAbsent(NamedTextColor.DARK_PURPLE))
 
         // Unbreakable & durability.
         val unbreakable = stack.hasData(DataComponentTypes.UNBREAKABLE)
@@ -198,63 +181,50 @@ object ItemDetails {
         val maxDamage = stack.getData(DataComponentTypes.MAX_DAMAGE) ?: 0
         val damage = stack.getData(DataComponentTypes.DAMAGE) ?: 0
         if (!unbreakable && maxDamage > 0 && damage > 0) {
-            val remaining = (maxDamage - damage).coerceAtLeast(0)
-            lines.add(Component.text("Durability: $remaining / $maxDamage", NamedTextColor.GRAY))
+            lines.add(Component.text("Durability: ${(maxDamage - damage).coerceAtLeast(0)} / $maxDamage", NamedTextColor.GRAY))
         }
 
         // Dye, potion, and firework tint colors for item icon rendering.
         val dyedColor = stack.getData(DataComponentTypes.DYED_COLOR)?.color()?.let { Color(it.red, it.green, it.blue) }
         val potionColor = potion?.computeEffectiveColor()?.let { Color(it.red, it.green, it.blue) }
-        val fireworkColor = averageFireworkColor(stack)
-        val tint = dyedColor ?: potionColor ?: fireworkColor
+        val fireworkColor = (stack.getData(DataComponentTypes.FIREWORK_EXPLOSION)?.colors
+            ?: stack.getData(DataComponentTypes.FIREWORKS)?.effects()?.firstOrNull()?.colors)
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { colors -> Color(colors.sumOf { it.red } / colors.size, colors.sumOf { it.green } / colors.size, colors.sumOf { it.blue } / colors.size) }
 
-        val enchanted = (stack.getData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE) == true) ||
-            enchants.isNotEmpty() || storedEnchants.isNotEmpty()
-
-        val maxStackSize = stack.getData(DataComponentTypes.MAX_STACK_SIZE) ?: stack.maxStackSize.coerceAtLeast(1)
-        val componentKeys = runCatching { stack.dataTypes.mapTo(HashSet()) { it.key().asString() } }.getOrDefault(emptySet())
-        val nexoId = NexoHook.itemId(stack)
-
-        // Container contents (shulker boxes, chests, bundles) — one level deep to avoid recursion loops.
-        val container = if (includeNested) captureContainer(stack, displayName) else null
-        val book = captureBook(stack)
+        val book = written?.pages()?.map { it.raw() }?.takeIf { it.isNotEmpty() }
+            ?.let { BookSnapshot(written.title().raw(), written.author(), it) }
+            ?: stack.getData(DataComponentTypes.WRITABLE_BOOK_CONTENT)?.pages()?.map { Component.text(it.raw()) }
+                ?.takeIf { it.isNotEmpty() }?.let { BookSnapshot(null, null, it) }
 
         return ItemSnapshot(
             materialKey = materialKey,
             itemModelKey = itemModelKey,
-            customModelData = cmd,
+            customModelData = cmdFull.floats.firstOrNull(),
             amount = stack.amount,
             displayName = displayName,
             tooltipLines = lines,
-            hideTooltip = hideTooltip,
-            accentColor = accentColor,
-            tintColor = tint,
-            enchanted = enchanted,
+            hideTooltip = tooltipDisplay?.hideTooltip() == true,
+            accentColor = firstColorOf(displayName) ?: rarityColor,
+            tintColor = dyedColor ?: potionColor ?: fireworkColor,
+            enchanted = (stack.getData(DataComponentTypes.ENCHANTMENT_GLINT_OVERRIDE) == true) || enchants.isNotEmpty() || storedEnchants.isNotEmpty(),
             damage = damage,
             maxDamage = maxDamage,
-            container = container,
+            // Container contents (shulker boxes, chests, bundles) — one level deep to avoid recursion loops.
+            container = if (includeNested) captureContainer(stack, displayName) else null,
             book = book,
             customModelDataFull = cmdFull,
             dyedColor = dyedColor,
             potionColor = potionColor,
             fireworkColor = fireworkColor,
-            trimMaterial = trimMaterial,
-            maxStackSize = maxStackSize,
-            tooltipStyle = tooltipStyle,
-            componentKeys = componentKeys,
-            nexoItemId = nexoId,
+            trimMaterial = trim?.let {
+                runCatching { RegistryAccess.registryAccess().getRegistry(RegistryKey.TRIM_MATERIAL).getKey(it.material)?.asString() }.getOrNull()
+            },
+            maxStackSize = stack.getData(DataComponentTypes.MAX_STACK_SIZE) ?: stack.maxStackSize.coerceAtLeast(1),
+            tooltipStyle = stack.getData(DataComponentTypes.TOOLTIP_STYLE)?.asString(),
+            componentKeys = runCatching { stack.dataTypes.mapTo(HashSet()) { it.key().asString() } }.getOrDefault(emptySet()),
+            nexoItemId = NexoHook.itemId(stack),
         )
-    }
-
-    private fun averageFireworkColor(stack: ItemStack): Color? {
-        val colors = stack.getData(DataComponentTypes.FIREWORK_EXPLOSION)?.colors
-            ?: stack.getData(DataComponentTypes.FIREWORKS)?.effects()?.firstOrNull()?.colors
-            ?: return null
-        if (colors.isEmpty()) return null
-        val r = colors.sumOf { it.red } / colors.size
-        val g = colors.sumOf { it.green } / colors.size
-        val b = colors.sumOf { it.blue } / colors.size
-        return Color(r, g, b)
     }
 
     private fun captureContainer(stack: ItemStack, title: Component): ContainerSnapshot? {
@@ -264,10 +234,7 @@ object ItemDetails {
             containerItems.forEachIndexed { index, item ->
                 if (!item.isEmpty) slots[index] = captureItem(item, includeNested = false)
             }
-            if (slots.isNotEmpty()) {
-                val rows = ((containerItems.size + 8) / 9).coerceIn(1, 6)
-                return ContainerSnapshot(title, rows, slots)
-            }
+            if (slots.isNotEmpty()) return ContainerSnapshot(title, ((containerItems.size + 8) / 9).coerceIn(1, 6), slots)
         }
         val bundleItems = stack.getData(DataComponentTypes.BUNDLE_CONTENTS)?.contents()
         if (!bundleItems.isNullOrEmpty()) {
@@ -275,33 +242,14 @@ object ItemDetails {
             bundleItems.forEachIndexed { index, item ->
                 if (!item.isEmpty) slots[index] = captureItem(item, includeNested = false)
             }
-            if (slots.isNotEmpty()) {
-                val rows = ((slots.size + 8) / 9).coerceIn(1, 6)
-                return ContainerSnapshot(title, rows, slots)
-            }
-        }
-        return null
-    }
-
-    private fun captureBook(stack: ItemStack): BookSnapshot? {
-        val written = stack.getData(DataComponentTypes.WRITTEN_BOOK_CONTENT)
-        if (written != null) {
-            val pages = written.pages().map { it.raw() }
-            if (pages.isNotEmpty()) return BookSnapshot(written.title().raw(), written.author(), pages)
-        }
-        val writable = stack.getData(DataComponentTypes.WRITABLE_BOOK_CONTENT)
-        if (writable != null) {
-            val pages = writable.pages().map { Component.text(it.raw()) }
-            if (pages.isNotEmpty()) return BookSnapshot(null, null, pages)
+            if (slots.isNotEmpty()) return ContainerSnapshot(title, ((slots.size + 8) / 9).coerceIn(1, 6), slots)
         }
         return null
     }
 
     private fun firstColorOf(component: Component): Color? {
         component.color()?.let { return Color(it.value()) }
-        for (child in component.children()) {
-            firstColorOf(child)?.let { return it }
-        }
+        for (child in component.children()) firstColorOf(child)?.let { return it }
         return null
     }
 

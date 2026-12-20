@@ -1,6 +1,8 @@
 import com.xalitoria.chat.protocol.Message
 import com.xalitoria.chat.protocol.Protocol
 import com.xalitoria.chat.protocol.Reassembler
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -20,9 +22,9 @@ class Protocol {
     }
 
     @Test
-    fun anAnnounceFromAnOlderSenderIsStillRead() {
-        val bytes = java.io.ByteArrayOutputStream().also {
-            java.io.DataOutputStream(it).apply { writeUTF("ANNOUNCE"); writeUTF("rank"); writeUTF(""); writeUTF("") }
+    fun `an announce from an older sender is still read`() {
+        val bytes = ByteArrayOutputStream().also {
+            DataOutputStream(it).apply { writeUTF("ANNOUNCE"); writeUTF("rank"); writeUTF(""); writeUTF("") }
         }.toByteArray()
         val announce = assertIs<Message.Announce>(Message.decode(bytes))
         assertEquals("rank", announce.key)
@@ -30,7 +32,7 @@ class Protocol {
     }
 
     @Test
-    fun messagesRoundTrip() {
+    fun `messages round-trip`() {
         val uuid = UUID.randomUUID()
         val broadcast = assertIs<Message.Broadcast>(receive(Protocol.seal(secret, Message.Broadcast(true, """{"text":"hi é"}"""))))
         assertEquals(true, broadcast.bypassMute)
@@ -50,8 +52,8 @@ class Protocol {
             val ack = assertIs<Message.AnnounceAck>(receive(Protocol.seal(secret, Message.AnnounceAck(uuid, status))))
             assertEquals(uuid to status, ack.id to ack.status)
         }
-        assertEquals(listOf("a", "b-é"), assertIs<Message.AnnouncementKeys>(receive(Protocol.seal(secret, Message.AnnouncementKeys(["a", "b-é"])))).keys)
-        assertEquals(emptyList(), assertIs<Message.AnnouncementKeys>(receive(Protocol.seal(secret, Message.AnnouncementKeys([])))).keys)
+        assertEquals(["a", "b-é"], assertIs<Message.AnnouncementKeys>(receive(Protocol.seal(secret, Message.AnnouncementKeys(["a", "b-é"])))).keys)
+        assertEquals([], assertIs<Message.AnnouncementKeys>(receive(Protocol.seal(secret, Message.AnnouncementKeys([])))).keys)
 
         val whisper = assertIs<Message.Whisper>(receive(Protocol.seal(secret, Message.Whisper(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"))))
         assertEquals(listOf(uuid, "Notch", uuid, true, true, 70, "jeb_", "hi é"), listOf(whisper.id, whisper.from, whisper.fromUuid, whisper.bypassIgnore, whisper.seesVanished, whisper.priority, whisper.to, whisper.text))
@@ -82,9 +84,9 @@ class Protocol {
         assertEquals(Message.WhisperAck.Status.DECLINED, assertIs<Message.WhisperAck>(receive(Protocol.seal(secret, Message.WhisperAck(uuid, Message.WhisperAck.Status.DECLINED, "Jeb_")))).status)
 
         val players = assertIs<Message.Players>(receive(Protocol.seal(secret, Message.Players(["Notch", "jeb_", "Dinnerbone"], mapOf("jeb_" to listOf("Notch"), "Dinnerbone" to emptyList())))))
-        assertEquals(listOf("Notch", "jeb_", "Dinnerbone"), players.names)
+        assertEquals(["Notch", "jeb_", "Dinnerbone"], players.names)
         assertEquals(mapOf("jeb_" to listOf("Notch"), "Dinnerbone" to emptyList()), players.hidden)
-        assertEquals(emptyList(), assertIs<Message.Players>(receive(Protocol.seal(secret, Message.Players([], emptyMap())))).names)
+        assertEquals([], assertIs<Message.Players>(receive(Protocol.seal(secret, Message.Players([], emptyMap())))).names)
         val proxied = assertIs<Message.ProxyCommand>(receive(Protocol.seal(secret, Message.ProxyCommand(uuid, "Notch", "velocity:server lobby é"))))
         assertEquals(Triple(uuid, "Notch", "velocity:server lobby é"), Triple(proxied.uuid, proxied.name, proxied.command))
         assertIs<Message.Reload>(receive(Protocol.seal(secret, Message.Reload())))
@@ -92,7 +94,7 @@ class Protocol {
     }
 
     @Test
-    fun wrongOrMissingSecretIsRejected() {
+    fun `wrong or missing secret is rejected`() {
         val frames = Protocol.seal(secret, Message.Announce("rank", UUID.randomUUID(), null))
         assertNull(receive(frames, "another-secret"))
         assertNull(receive(frames, ""))
@@ -100,24 +102,24 @@ class Protocol {
     }
 
     @Test
-    fun tamperedFrameIsRejected() {
+    fun `tampered frame is rejected`() {
         val frame = Protocol.seal(secret, Message.Announce("rank", UUID.randomUUID(), "Notch")).single()
         frame[frame.size - 1] = (frame.last() + 1).toByte()
         assertNull(Protocol.open(secret, frame))
     }
 
     @Test
-    fun secretWhitespaceDoesNotMatter() {
+    fun `secret whitespace does not matter`() {
         assertIs<Message.Announce>(receive(Protocol.seal("$secret\n", Message.Announce("rank", UUID.randomUUID(), null)), " $secret"))
     }
 
     @Test
-    fun smallMessageIsOneFrame() {
+    fun `small message is one frame`() {
         assertEquals(1, Protocol.seal(secret, Message.Broadcast(false, "{}")).size)
     }
 
     @Test
-    fun bigMessageIsChunkedAndReassembledInAnyOrder() {
+    fun `big message is chunked and reassembled in any order`() {
         val content = "x".repeat(81_380)
         val frames = Protocol.seal(secret, Message.Broadcast(false, content))
         assertEquals(3, frames.size)
@@ -129,7 +131,7 @@ class Protocol {
     }
 
     @Test
-    fun unfinishedTransferExpires() {
+    fun `unfinished transfer expires`() {
         var now = 0L
         val reassembler = Reassembler(30.seconds) { now }
         val frames = Protocol.seal(secret, Message.Broadcast(false, "y".repeat(70_000)))
@@ -140,10 +142,10 @@ class Protocol {
     }
 
     @Test
-    fun absurdChunkHeadersAreDropped() {
+    fun `absurd chunk headers are dropped`() {
         val reassembler = Reassembler()
-        fun chunk(index: Int, total: Int) = java.io.ByteArrayOutputStream().also {
-            java.io.DataOutputStream(it).apply { writeUTF("CHUNK"); writeUTF("x"); writeInt(index); writeInt(total); write(1) }
+        fun chunk(index: Int, total: Int) = ByteArrayOutputStream().also {
+            DataOutputStream(it).apply { writeUTF("CHUNK"); writeUTF("x"); writeInt(index); writeInt(total); write(1) }
         }.toByteArray()
         assertNull(reassembler.accept(chunk(0, 0)))
         assertNull(reassembler.accept(chunk(5, 2)))
@@ -151,21 +153,21 @@ class Protocol {
     }
 
     @Test
-    fun otherFramesPassThroughTheReassembler() {
-        val frame = java.io.ByteArrayOutputStream().also { java.io.DataOutputStream(it).writeUTF("LOOKUP_RES") }.toByteArray()
+    fun `other frames pass through the reassembler`() {
+        val frame = ByteArrayOutputStream().also { DataOutputStream(it).writeUTF("LOOKUP_RES") }.toByteArray()
         assertContentEquals(frame, Reassembler().accept(frame))
         assertEquals("LOOKUP_RES", Protocol.subchannel(frame))
     }
 
     @Test
-    fun unknownSubchannelIsNull() {
-        assertNull(Message.decode(java.io.ByteArrayOutputStream().also { java.io.DataOutputStream(it).writeUTF("NOPE") }.toByteArray()))
+    fun `unknown subchannel is null`() {
+        assertNull(Message.decode(ByteArrayOutputStream().also { DataOutputStream(it).writeUTF("NOPE") }.toByteArray()))
     }
 
     @Test
-    fun malformedRichWhisperLengthIsRejected() {
-        fun frameWithTextLen(len: Int) = java.io.ByteArrayOutputStream().also {
-            java.io.DataOutputStream(it).apply {
+    fun `malformed rich whisper length is rejected`() {
+        fun frameWithTextLen(len: Int) = ByteArrayOutputStream().also {
+            DataOutputStream(it).apply {
                 writeUTF("WHISPER_RICH")
                 writeUTF(UUID.randomUUID().toString())
                 writeUTF("Notch")
@@ -184,9 +186,9 @@ class Protocol {
     }
 
     @Test
-    fun unknownAnnounceAckStatusIsNull() {
-        val bytes = java.io.ByteArrayOutputStream().also {
-            java.io.DataOutputStream(it).apply { writeUTF("ANNOUNCE_ACK"); writeUTF(UUID.randomUUID().toString()); writeByte(99) }
+    fun `unknown announce ack status is null`() {
+        val bytes = ByteArrayOutputStream().also {
+            DataOutputStream(it).apply { writeUTF("ANNOUNCE_ACK"); writeUTF(UUID.randomUUID().toString()); writeByte(99) }
         }.toByteArray()
         assertNull(Message.decode(bytes))
     }

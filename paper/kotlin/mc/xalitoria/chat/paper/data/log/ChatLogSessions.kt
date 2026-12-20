@@ -37,8 +37,7 @@ object ChatLogSessions {
         val now = System.currentTimeMillis()
         sessions.entries.removeIf { now - it.value.storedAt > TTL_MILLIS }
         if (sessions.size >= MAX_SESSIONS && !sessions.containsKey(senderName)) {
-            val oldest = sessions.entries.minByOrNull { it.value.storedAt }?.key
-            if (oldest != null) sessions.remove(oldest)
+            sessions.entries.minByOrNull { it.value.storedAt }?.key?.let(sessions::remove)
         }
         sessions[senderName] = Entry(search, now)
     }

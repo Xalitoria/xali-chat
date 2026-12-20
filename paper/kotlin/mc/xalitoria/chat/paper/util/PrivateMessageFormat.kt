@@ -31,19 +31,14 @@ object PrivateMessageFormat {
      * style at `{message}` while interactive tokens and links never touch `{sender}`, `{target}`, or template text.
      */
     fun compose(body: Component, fillWithSentinel: (String) -> String): Component {
-        val sentinel = newSentinel()
-        return fillWithSentinel(sentinel).toComponent().replaceText(
-            TextReplacementConfig.builder()
-                .matchLiteral(sentinel)
-                .replacement(body)
-                .build()
-        )
+        val sentinel = SENTINEL_START + java.lang.Long.toHexString(ThreadLocalRandom.current().nextLong()) + SENTINEL_END
+        return fillWithSentinel(sentinel).toComponent().replaceText(TextReplacementConfig.builder()
+            .matchLiteral(sentinel)
+            .replacement(body)
+            .build())
     }
 
     /** Same as [compose], prefixed with [INFO_COLOR] for social spy lines. */
     fun composeInfo(body: Component, fillWithSentinel: (String) -> String): Component =
         compose(body) { sentinel -> INFO_COLOR + fillWithSentinel(sentinel) }
-
-    private fun newSentinel(): String =
-        SENTINEL_START + java.lang.Long.toHexString(ThreadLocalRandom.current().nextLong()) + SENTINEL_END
 }

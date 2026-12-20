@@ -32,7 +32,7 @@ class LogPings {
     }
 
     @Test
-    fun aBusyServerSendsOnePingAWindowAndNeverHearsItself() {
+    fun `a busy server sends one ping a window and never hears itself`() {
         assumeTrue("XALI_REDIS_TEST is not set", address != null)
         val a = LogChanges()
         val b = LogChanges()
@@ -61,7 +61,7 @@ class LogPings {
     }
 
     @Test
-    fun withoutRedisAWriteIsOnlyCountedHere() {
+    fun `without Redis a write is only counted here`() {
         val changes = LogChanges()
         LogPings(RedisConfig(enable = false), true, "a", changes, quiet).use { pings ->
             pings.start()

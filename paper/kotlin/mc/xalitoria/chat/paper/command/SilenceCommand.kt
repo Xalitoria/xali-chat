@@ -1,11 +1,12 @@
 package mc.xalitoria.chat.paper.command
 
-import com.mojang.brigadier.Command
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
-import com.xalitoria.util.bukkit.runOwned
-import com.xalitoria.util.message.*
+import com.xalitoria.util.paper.hasAnyPermission
+import com.xalitoria.util.paper.runOwned
+import com.xalitoria.util.message.fail
+import com.xalitoria.util.message.pass
 import io.papermc.paper.command.brigadier.CommandSourceStack
-import io.papermc.paper.command.brigadier.Commands
+import io.papermc.paper.command.brigadier.Commands.literal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mc.xalitoria.chat.paper.XaliChat
@@ -16,6 +17,7 @@ import mc.xalitoria.chat.paper.data.db.SettingCache
 import mc.xalitoria.chat.paper.data.db.repository.SettingRepository
 import mc.xalitoria.chat.paper.data.db.tables.Setting
 import mc.xalitoria.chat.paper.modal.command.XCommand
+import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import java.util.UUID
 
@@ -25,55 +27,47 @@ object SilenceCommand : XCommand(XaliChat.INSTANCE) {
     override val mainCommand = "xsilence"
     override val aliases: List<String> = ["silence"]
     private val locks = KeyedMutex<UUID>()
-    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
-        .literal(mainCommand)
-        .requires {
-            it.sender.hasPermission(Permissions.SET_MUTE_PLAYERS) ||
-                it.sender.hasPermission(Permissions.SET_MUTE_BROADCASTS) ||
-                it.sender.hasPermission(Permissions.SET_MUTE_MESSAGES)
-        }
-        .then(toggle("players", Setting.MUTE_PLAYERS, Permissions.SET_MUTE_PLAYERS, plugin))
-        .then(toggle("broadcasts", Setting.MUTE_BROADCASTS, Permissions.SET_MUTE_BROADCASTS, plugin))
-        .then(toggle("messages", Setting.MUTE_MESSAGES, Permissions.SET_MUTE_MESSAGES, plugin))
-        .executes { ctx -> ctx.source.sender fail msg.usage("xsilence"); Command.SINGLE_SUCCESS }
 
-    private fun toggle(label: String, setting: Setting, permission: String, plugin: XaliChat) = Commands
-        .literal(label)
+    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = literal(mainCommand)
+        .requires { it.sender.hasAnyPermission(Permissions.SET_MUTE_PLAYERS, Permissions.SET_MUTE_BROADCASTS, Permissions.SET_MUTE_MESSAGES) }
+        .executor { it fail msg.usage("xsilence") }
+        .then(toggle("players", Setting.MUTE_PLAYERS, Permissions.SET_MUTE_PLAYERS))
+        .then(toggle("broadcasts", Setting.MUTE_BROADCASTS, Permissions.SET_MUTE_BROADCASTS))
+        .then(toggle("messages", Setting.MUTE_MESSAGES, Permissions.SET_MUTE_MESSAGES))
+
+    private fun toggle(label: String, setting: Setting, permission: String) = literal(label)
         .requires { it.sender.hasPermission(permission) }
-        .executes { ctx ->
-            toggle(ctx.source.sender, label, setting, permission)
-            Command.SINGLE_SUCCESS
-        }
+        .executor { toggle(it, label, setting, permission) }
 
     /** Flips [setting] for [sender], who needs [permission]; [label] only names it in the log. Also run by [MessageToggleCommand]. */
-    fun toggle(sender: org.bukkit.command.CommandSender, label: String, setting: Setting, permission: String) {
-            when {
-                sender !is Player -> sender fail playerCommandOnly
-                !sender.hasPermission(permission) -> {
-                    debug("/xsilence {0} denied for {1}: missing {2}", label, sender.name, permission)
-                    sender fail noPermission
-                }
-                else -> XaliChat.INSTANCE.scope.launch(Dispatchers.IO) {
-                    try {
-                        locks.withLock(sender.uniqueId) {
-                            val muted = !SettingCache.isEnabled(sender.uniqueId, setting)
-                            SettingRepository.set(sender.uniqueId, setting, if (muted) "true" else null)
-                            SettingCache.set(sender.uniqueId, setting, if (muted) "true" else null)
-                            debug("{0} set {1} to {2}", sender.name, setting, muted)
-                            val state = when (setting) {
-                                Setting.MUTE_PLAYERS -> msg.players
-                                Setting.MUTE_BROADCASTS -> msg.broadcasts
-                                Setting.MUTE_MESSAGES -> msg.messages
-                            }
-                            val text = state.get(muted)
-                            if (!text.isNullOrBlank()) sender.runOwned(XaliChat.INSTANCE) { sender pass text }
-                        }
-                    } catch (e: Exception) {
-                        XaliChat.INSTANCE.logger.fail("Failed to toggle $label mute for ${sender.name}", e)
-                        sender.runOwned(XaliChat.INSTANCE) { sender fail unexpectedError }
+    fun toggle(sender: CommandSender, label: String, setting: Setting, permission: String) {
+        if (sender !is Player) return sender fail playerCommandOnly
+        if (!sender.hasPermission(permission)) {
+            debug("/xsilence {0} denied for {1}: missing {2}", label, sender.name, permission)
+            return sender fail noPermission
+        }
+        plugin.scope.launch(Dispatchers.IO) {
+            try {
+                locks.withLock(sender.uniqueId) {
+                    val muted = !SettingCache.isEnabled(sender.uniqueId, setting)
+                    val stored = if (muted) "true" else null
+                    SettingRepository.set(sender.uniqueId, setting, stored)
+                    SettingCache.set(sender.uniqueId, setting, stored)
+                    debug("{0} set {1} to {2}", sender.name, setting, muted)
+                    val state = when (setting) {
+                        MUTE_PLAYERS -> msg.players
+                        MUTE_BROADCASTS -> msg.broadcasts
+                        MUTE_MESSAGES -> msg.messages
+                    }
+                    state.get(muted)?.takeIf { it.isNotBlank() }?.let { text ->
+                        sender.runOwned(plugin) { sender pass text }
                     }
                 }
+            } catch (e: Exception) {
+                plugin.logger.fail("Failed to toggle $label mute for ${sender.name}", e)
+                sender.runOwned(plugin) { sender fail unexpectedError }
             }
+        }
     }
 
     private val cmdMsg get() = XaliChat.INSTANCE.messageConfig.data.commands

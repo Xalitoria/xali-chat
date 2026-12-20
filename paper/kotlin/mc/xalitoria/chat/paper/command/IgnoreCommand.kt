@@ -1,12 +1,13 @@
 package mc.xalitoria.chat.paper.command
 
-import com.mojang.brigadier.Command
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
-import com.xalitoria.util.bukkit.nameOrId
-import com.xalitoria.util.bukkit.runOwned
-import com.xalitoria.util.message.*
+import com.xalitoria.util.paper.nameOrId
+import com.xalitoria.util.paper.runOwned
+import com.xalitoria.util.message.fail
+import com.xalitoria.util.message.pass
 import io.papermc.paper.command.brigadier.CommandSourceStack
-import io.papermc.paper.command.brigadier.Commands
+import io.papermc.paper.command.brigadier.Commands.argument
+import io.papermc.paper.command.brigadier.Commands.literal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mc.xalitoria.chat.paper.XaliChat
@@ -34,34 +35,22 @@ object IgnoreCommand : XCommand(XaliChat.INSTANCE) {
     // (against different targets) can't race each other's check-then-act DB write + cache update.
     private val locks = KeyedMutex<UUID>()
 
-    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
-        .literal(mainCommand)
+    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = literal(mainCommand)
         .requires { it.sender.hasPermission(Permissions.IGNORE) }
-        .then(Commands
-            .argument("target", KnownPlayerArgument(plugin.server) { msg.targetInvalid(it) })
-            .executes { ctx ->
-                val sender = ctx.source.sender
+        .executor { it fail msg.usage("xignore") }
+        .then(argument("target", KnownPlayerArgument(plugin.server) { msg.targetInvalid(it) })
+            .executor { sender ->
                 if (!sender.hasPermission(Permissions.IGNORE)) {
                     debug("/xignore denied for {0}: missing {1}", sender.name, Permissions.IGNORE)
-                    sender fail noPermission
-                    return@executes Command.SINGLE_SUCCESS
+                    return@executor sender fail noPermission
                 }
-                if (sender !is Player) {
-                    sender fail playerCommandOnly
-                    return@executes Command.SINGLE_SUCCESS
-                }
-                val target = ctx.getArgument("target", OfflinePlayer::class.java)
-                if (target.uniqueId == sender.uniqueId) {
-                    sender fail msg.self
-                    return@executes Command.SINGLE_SUCCESS
-                }
+                if (sender !is Player) return@executor sender fail playerCommandOnly
+                val target = getArgument("target", OfflinePlayer::class.java)
+                if (target.uniqueId == sender.uniqueId) return@executor sender fail msg.self
                 // Staff with the bypass permission can't be ignored; an existing entry can still be removed.
-                if (target.player?.hasPermission(Permissions.BYP_MSG_IGNORE) == true &&
-                    !IgnoreCache.isIgnoring(sender.uniqueId, target.uniqueId)
-                ) {
+                if (target.player?.hasPermission(Permissions.BYP_MSG_IGNORE) == true && !IgnoreCache.isIgnoring(sender.uniqueId, target.uniqueId)) {
                     debug("{0} tried to ignore {1}, who has {2}", sender.name, target.nameOrId, Permissions.BYP_MSG_IGNORE)
-                    sender fail msg.exempt(target.nameOrId)
-                    return@executes Command.SINGLE_SUCCESS
+                    return@executor sender fail msg.exempt(target.nameOrId)
                 }
 
                 plugin.scope.launch(Dispatchers.IO) {
@@ -73,17 +62,15 @@ object IgnoreCommand : XCommand(XaliChat.INSTANCE) {
                         }
                         debug("{0} {1} {2}", sender.name, if (nowIgnoring) "now ignores" else "no longer ignores", target.nameOrId)
                         sender.runOwned(plugin) {
-                            if (nowIgnoring) sender pass msg.added(target.nameOrId)
-                            else sender pass msg.removed(target.nameOrId)
+                            sender pass if (nowIgnoring) msg.added(target.nameOrId) else msg.removed(target.nameOrId)
                         }
                     } catch (e: Exception) {
                         plugin.logger.fail("Failed to toggle ignore for ${sender.name} -> ${target.nameOrId}", e)
                         sender.runOwned(plugin) { sender fail unexpectedError }
                     }
                 }
-                Command.SINGLE_SUCCESS
             }
-        ).executes { ctx -> ctx.source.sender fail msg.usage("xignore"); Command.SINGLE_SUCCESS }
+        )
 
     private val cmdMsg get() = XaliChat.INSTANCE.messageConfig.data.commands
     private val msg get() = cmdMsg.ignore

@@ -57,9 +57,7 @@ object ConfigMigration {
         val apply: (String) -> String,
     )
 
-    private val steps: List<Step> = [
-        Step(from = 1, to = 2, apply = ::migrateV1ToV2),
-    ]
+    private val steps: List<Step> = [Step(from = 1, to = 2, apply = ::migrateV1ToV2)]
 
     /**
      * Migrates [path] in place if its `config-version` is older than [CURRENT_VERSION].
@@ -70,11 +68,8 @@ object ConfigMigration {
      */
     fun migrateFile(path: Path, backup: Boolean = true): FileResult {
         if (!path.exists()) return FileResult(CURRENT_VERSION, CURRENT_VERSION, migrated = false)
-        val original = Files.readString(path)
-        val result = migrateText(original)
-        if (!result.changed) {
-            return FileResult(result.fromVersion, result.toVersion, migrated = false, warning = result.warning)
-        }
+        val result = migrateText(Files.readString(path))
+        if (!result.changed) return FileResult(result.fromVersion, result.toVersion, migrated = false, warning = result.warning)
         val backupPath = if (backup) copyBackup(path, result.fromVersion) else null
         writeAtomically(path, result.text)
         return FileResult(
@@ -92,8 +87,7 @@ object ConfigMigration {
             ?: return TextResult(text, 0, 0, changed = false)
         if (root !is YamlMap) return TextResult(text, 0, 0, changed = false)
 
-        val rawVersion = root.get<YamlNode>("config-version")
-        val fromVersion = when (rawVersion) {
+        val fromVersion = when (val rawVersion = root.get<YamlNode>("config-version")) {
             null -> 1
             is YamlScalar -> rawVersion.content.trim().toIntOrNull()
                 ?: return TextResult(
@@ -106,35 +100,30 @@ object ConfigMigration {
             )
         }
 
-        if (fromVersion < 1) {
-            return TextResult(
-                text, fromVersion, fromVersion, changed = false,
-                warning = "Unsupported config-version $fromVersion; skipping automatic migration.",
-            )
-        }
-        if (fromVersion > CURRENT_VERSION) {
-            return TextResult(
-                text, fromVersion, fromVersion, changed = false,
-                warning = "config.yml has config-version $fromVersion, newer than supported version $CURRENT_VERSION; leaving file untouched.",
-            )
-        }
-        if (fromVersion == CURRENT_VERSION) {
-            return TextResult(text, fromVersion, fromVersion, changed = false)
-        }
+        if (fromVersion < 1) return TextResult(
+            text, fromVersion, fromVersion, changed = false,
+            warning = "Unsupported config-version $fromVersion; skipping automatic migration.",
+        )
+        if (fromVersion > CURRENT_VERSION) return TextResult(
+            text, fromVersion, fromVersion, changed = false,
+            warning = "config.yml has config-version $fromVersion, newer than supported version $CURRENT_VERSION; leaving file untouched.",
+        )
+        if (fromVersion == CURRENT_VERSION) return TextResult(text, fromVersion, fromVersion, changed = false)
 
         val eol = if ("\r\n" in text) "\r\n" else "\n"
         var current = text.replace("\r\n", "\n")
         var version = fromVersion
         while (version < CURRENT_VERSION) {
             val step = steps.firstOrNull { it.from == version } ?: break
-            val next = runCatching { step.apply(current) }.getOrNull()
+            current = runCatching { step.apply(current) }.getOrNull()
                 ?: return TextResult(text, fromVersion, fromVersion, changed = false)
-            current = next
             version = step.to
         }
 
         // Self-check: never emit YAML that fails to decode as MainConfig.
-        runCatching { yaml.decodeFromString(MainConfig.serializer(), current) }.getOrElse {
+        try {
+            yaml.decodeFromString(MainConfig.serializer(), current).run {}
+        } catch (_: Throwable) {
             return TextResult(text, fromVersion, fromVersion, changed = false)
         }
 
@@ -170,32 +159,18 @@ object ConfigMigration {
         // 1. Migrate interactive-chat if scalar/null, or insert if missing; leave existing maps untouched.
         val interactiveSpan = spans.firstOrNull { it.key == "interactive-chat" }
         if (interactiveSpan == null) {
-            val anchor = spans.firstOrNull { it.key == "chat-format" }
-            val insertAt = anchor?.valueEnd ?: lines.size
-            val rendered = renderInteractiveChatLines(enabled = true, includeHeaderComment = true, indent = indent)
-            edits.add(Triple(insertAt, insertAt, rendered))
+            val insertAt = spans.firstOrNull { it.key == "chat-format" }?.valueEnd ?: lines.size
+            edits.add(Triple(insertAt, insertAt, renderInteractiveChatLines(enabled = true, includeHeaderComment = true, indent = indent)))
         } else {
             when (val value = interactiveSpan.value) {
-                is YamlScalar -> {
-                    val enabled = value.toBoolean()
+                is YamlScalar, is YamlNull -> {
+                    val enabled = if (value is YamlScalar) value.toBoolean() else true
                     val attached = lines.subList(interactiveSpan.commentStart, interactiveSpan.keyLine)
                     val isLegacyComment = attached.size == 1 && attached[0].trim() == LEGACY_INTERACTIVE_COMMENT
                     val replaceStart = if (isLegacyComment) interactiveSpan.commentStart else interactiveSpan.keyLine
-                    val includeHeader = attached.isEmpty() || isLegacyComment
-                    val rendered = renderInteractiveChatLines(enabled, includeHeader, indent)
-                    edits.add(Triple(replaceStart, interactiveSpan.valueEnd, rendered))
+                    edits.add(Triple(replaceStart, interactiveSpan.valueEnd, renderInteractiveChatLines(enabled, attached.isEmpty() || isLegacyComment, indent)))
                 }
-                is YamlNull -> {
-                    val attached = lines.subList(interactiveSpan.commentStart, interactiveSpan.keyLine)
-                    val isLegacyComment = attached.size == 1 && attached[0].trim() == LEGACY_INTERACTIVE_COMMENT
-                    val replaceStart = if (isLegacyComment) interactiveSpan.commentStart else interactiveSpan.keyLine
-                    val includeHeader = attached.isEmpty() || isLegacyComment
-                    val rendered = renderInteractiveChatLines(enabled = true, includeHeaderComment = includeHeader, indent = indent)
-                    edits.add(Triple(replaceStart, interactiveSpan.valueEnd, rendered))
-                }
-                is YamlMap -> {
-                    // Already converted to the structured mapping by hand; leave it alone.
-                }
+                is YamlMap -> Unit // Already converted to the structured mapping by hand; leave it alone.
                 else -> error("Unsupported interactive-chat node: ${value::class.simpleName}")
             }
         }
@@ -305,7 +280,7 @@ object ConfigMigration {
                 Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING)
             }
         } catch (e: Throwable) {
-            runCatching { Files.deleteIfExists(tmp) }
+            try { Files.deleteIfExists(tmp) } catch (_: Throwable) {}
             throw e
         }
     }

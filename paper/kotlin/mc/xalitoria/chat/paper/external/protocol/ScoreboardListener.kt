@@ -1,6 +1,8 @@
 package mc.xalitoria.chat.paper.external.protocol
 
-import com.comphenix.protocol.PacketType.Play.Server.*
+import com.comphenix.protocol.PacketType.Play.Server.SCOREBOARD_DISPLAY_OBJECTIVE
+import com.comphenix.protocol.PacketType.Play.Server.SCOREBOARD_OBJECTIVE
+import com.comphenix.protocol.PacketType.Play.Server.SCOREBOARD_TEAM
 import com.comphenix.protocol.events.ListenerPriority
 import com.comphenix.protocol.events.PacketAdapter
 import com.comphenix.protocol.events.PacketEvent

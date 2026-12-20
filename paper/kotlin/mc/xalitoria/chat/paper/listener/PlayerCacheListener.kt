@@ -49,9 +49,7 @@ class PlayerCacheListener(private val plugin: XaliChat) : Listener {
 
         // The proxy can't see operators, this server's permissions, or Bukkit vanish metadata: tell it when any apply, and watch vanish changes.
         var lastVanished = VanishAPI.isVanished(player)
-        if (lastVanished || SpyPriority.Kind.entries.any { SpyPriorities.of(player, it) > 0 }) {
-            SpyPriorities.report(plugin, player, lastVanished)
-        }
+        if (lastVanished || SpyPriority.Kind.entries.any { SpyPriorities.of(player, it) > 0 }) SpyPriorities.report(plugin, player, lastVanished)
         // SuperVanish/PremiumVanish notify via PlayerHideEvent/PlayerShowEvent; only fall back to polling for metadata-only vanish plugins.
         if (!VanishAPI.isEventDriven) {
             player.scheduler.runAtFixedRate(plugin, { task ->
@@ -89,9 +87,7 @@ class PlayerCacheListener(private val plugin: XaliChat) : Listener {
             )
             IgnoreCache.load(uuid, data.ignored)
             SettingCache.load(uuid, data.settings)
-            if (nickname != null && backend != null && !backend.managesDisplayName) {
-                player.applyNickname(nickname)
-            }
+            if (nickname != null && backend != null && !backend.managesDisplayName) player.applyNickname(nickname)
         }
     }
 

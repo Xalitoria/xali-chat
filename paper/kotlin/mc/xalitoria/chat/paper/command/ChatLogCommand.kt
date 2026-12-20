@@ -1,28 +1,35 @@
 package mc.xalitoria.chat.paper.command
 
-import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import com.xalitoria.util.color.applyColors
 import com.xalitoria.util.color.componentColors
-import com.xalitoria.util.bukkit.findKnownPlayer
-import com.xalitoria.util.bukkit.runOwned
-import com.xalitoria.util.message.*
+import com.xalitoria.util.message.fail
+import com.xalitoria.util.message.send
+import com.xalitoria.util.message.toComponent
+import com.xalitoria.util.paper.findKnownPlayer
+import com.xalitoria.util.paper.runOwned
 import com.xalitoria.util.serial.toUuidOrNull
 import io.papermc.paper.command.brigadier.CommandSourceStack
-import io.papermc.paper.command.brigadier.Commands
+import io.papermc.paper.command.brigadier.Commands.argument
+import io.papermc.paper.command.brigadier.Commands.literal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.data.db.repository.ChatLogRepository
-import mc.xalitoria.chat.paper.data.log.*
+import mc.xalitoria.chat.paper.data.log.ChatLogFiles
+import mc.xalitoria.chat.paper.data.log.ChatLogReader
+import mc.xalitoria.chat.paper.data.log.ChatLogSearch
+import mc.xalitoria.chat.paper.data.log.ChatLogSessions
 import mc.xalitoria.chat.paper.external.protocol.protocolor
 import mc.xalitoria.chat.paper.modal.command.XCommand
-import mc.xalitoria.chat.paper.util.*
+import mc.xalitoria.chat.paper.util.ChatMenu
 import mc.xalitoria.chat.paper.util.DurationParseResult.Invalid
 import mc.xalitoria.chat.paper.util.DurationParseResult.Ok
+import mc.xalitoria.chat.paper.util.DurationParser
+import mc.xalitoria.chat.paper.util.toSafeComponent
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.event.HoverEvent
 import org.bukkit.command.CommandSender
@@ -42,59 +49,37 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
     private const val PAGE_SIZE = 9
     private const val EXPORT_FOLDER = "exports"
 
-    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
-        .literal(mainCommand)
+    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = literal(mainCommand)
         .requires { it.sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG) }
-        .executes { ctx -> execute(plugin, ctx.source.sender, ""); Command.SINGLE_SUCCESS }
-        .then(Commands
-            .literal("help")
-            .executes { ctx ->
-                val sender = ctx.source.sender
-                if (sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG)) sender send msg.help("chatlog") else sender fail noPermission
-                Command.SINGLE_SUCCESS
+        .executor { execute(it, "") }
+        .then(literal("help")
+            .executor { sender ->
+                if (sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG)) sender send msg.help("chatlog")
+                else sender fail noPermission
             }
         )
-        .then(Commands
-            .literal("export")
+        .then(literal("export")
             .requires { it.sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG_EXPORT) }
-            .executes { ctx -> ctx.source.sender fail msg.exportUsage("chatlog"); Command.SINGLE_SUCCESS }
-            .then(Commands
-                .argument("filename", StringArgumentType.word())
-                .executes { ctx -> export(
-                    plugin,
-                    ctx.source.sender,
-                    StringArgumentType.getString(ctx, "filename"),
-                    ""
-                ); Command.SINGLE_SUCCESS }
-                .then(Commands
-                    .argument("flags", StringArgumentType.greedyString())
-                    .executes { ctx ->
-                        export(
-                            plugin,
-                            ctx.source.sender,
-                            StringArgumentType.getString(ctx, "filename"),
-                            StringArgumentType.getString(ctx, "flags")
-                        )
-                        Command.SINGLE_SUCCESS
-                    }
+            .executor { it fail msg.exportUsage("chatlog") }
+            .then(argument("filename", StringArgumentType.word())
+                .executor { export(it, getArgument("filename", String::class.java), "") }
+                .then(argument("flags", StringArgumentType.greedyString())
+                    .executor { export(it, getArgument("filename", String::class.java), getArgument("flags", String::class.java)) }
                 )
             )
         )
-        .then(Commands
-            .literal("import")
+        .then(literal("import")
             .requires { it.sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG_IMPORT) }
-            .executes { ctx -> ctx.source.sender fail msg.importUsage("chatlog"); Command.SINGLE_SUCCESS }
-            .then(Commands
-                .argument("filename", StringArgumentType.word())
-                .executes { ctx -> import(plugin, ctx.source.sender, StringArgumentType.getString(ctx, "filename")); Command.SINGLE_SUCCESS }
+            .executor { it fail msg.importUsage("chatlog") }
+            .then(argument("filename", StringArgumentType.word())
+                .executor { import(it, getArgument("filename", String::class.java)) }
             )
         )
-        .then(Commands
-            .argument("flags", StringArgumentType.greedyString())
-            .executes { ctx -> execute(plugin, ctx.source.sender, StringArgumentType.getString(ctx, "flags")); Command.SINGLE_SUCCESS }
+        .then(argument("flags", StringArgumentType.greedyString())
+            .executor { execute(it, getArgument("flags", String::class.java)) }
         )
 
-    private fun execute(plugin: XaliChat, sender: CommandSender, flagString: String) {
+    private fun execute(sender: CommandSender, flagString: String) {
         if (!sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG)) {
             debug("/chatlog denied for {0}: missing {1}", sender.name, Permissions.CMD_ADMIN_CHATLOG)
             return sender fail noPermission
@@ -109,13 +94,13 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
             if (previous != null) return render(sender, previous, page)
         }
 
-        search(plugin, sender, flags) { search ->
+        search(sender, flags) { search ->
             ChatLogSessions.put(sender.name, search)
             render(sender, search, page)
         }
     }
 
-    private fun export(plugin: XaliChat, sender: CommandSender, filename: String, flagString: String) {
+    private fun export(sender: CommandSender, filename: String, flagString: String) {
         if (!sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG_EXPORT)) {
             debug("/chatlog export denied for {0}: missing {1}", sender.name, Permissions.CMD_ADMIN_CHATLOG_EXPORT)
             return sender fail noPermission
@@ -123,7 +108,7 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
         val file = ChatLogFiles.resolve(plugin.dataFolder.toPath().resolve(EXPORT_FOLDER), filename)
             ?: return sender fail msg.fileInvalid
 
-        search(plugin, sender, parseFlags(flagString)) { search ->
+        search(sender, parseFlags(flagString)) { search ->
             if (search.results.isEmpty()) return@search sender fail msg.noResults
             plugin.scope.launch(Dispatchers.IO) {
                 try {
@@ -139,7 +124,7 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
     }
 
     /** Shows an exported file in the chat menu; it is read-only and never touches the stored logs. */
-    private fun import(plugin: XaliChat, sender: CommandSender, filename: String) {
+    private fun import(sender: CommandSender, filename: String) {
         if (!sender.hasPermission(Permissions.CMD_ADMIN_CHATLOG_IMPORT)) {
             debug("/chatlog import denied for {0}: missing {1}", sender.name, Permissions.CMD_ADMIN_CHATLOG_IMPORT)
             return sender fail noPermission
@@ -174,7 +159,7 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
         .toMap()
 
     /** Runs the filters in [flags] against the active log store, then hands the results to [onResults] on the main thread. */
-    private fun search(plugin: XaliChat, sender: CommandSender, flags: Map<String, String>, onResults: (ChatLogSearch) -> Unit) {
+    private fun search(sender: CommandSender, flags: Map<String, String>, onResults: (ChatLogSearch) -> Unit) {
         val playerFilter = flags["player"]
         // Logs outlive the offline-player cache, so an unknown name still filters by name only.
         val playerId = playerFilter?.let { plugin.server.findKnownPlayer(it)?.uniqueId ?: it.toUuidOrNull() }
@@ -231,7 +216,7 @@ object ChatLogCommand : XCommand(XaliChat.INSTANCE) {
             Component.text()
                 .append(msg.time(dateFormat.format(Date(entry.timestampMillis))).toComponent())
                 .appendNewline()
-                .append(Component.text().append(msg.entry(entry.username).toComponent()).append(message).build().protocolor())
+                .append(Component.text().append(msg.entry(entry.username).toComponent().protocolor()).append(message).build())
                 .build()
         }
 

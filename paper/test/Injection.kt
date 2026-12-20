@@ -33,16 +33,6 @@ class Injection {
     private fun acts(c: Component): Boolean =
         c !is TextComponent || c.clickEvent() != null || c.hoverEvent() != null || c.insertion() != null || c.children().any(::acts)
 
-    private fun sent(message: String): Component {
-        var out: Component = Component.empty()
-        object : Audience {
-            override fun sendMessage(message: Component) {
-                out = message
-            }
-        }.send(message)
-        return out
-    }
-
     private val format = MainConfig().chatFormat
     private val messages = MessageConfig().commands
 
@@ -51,7 +41,10 @@ class Injection {
             val public = ChatFormat.fill("$format &7->", "Mallory", attack.stripColors(who)).toComponent()
             assertTrue(!acts(public), "public: $attack -> ${attack.stripColors(who)}")
             val private = attack.stripColors(who, Permissions.FORMAT_MESSAGE)
-            assertTrue(!acts(sent(messages.message.player.target("Mallory", "Bob", private))), "private: $attack -> $private")
+            var privateOut: Component = Component.empty()
+            object : Audience { override fun sendMessage(message: Component) { privateOut = message } }
+                .send(messages.message.player.target("Mallory", "Bob", private))
+            assertTrue(!acts(privateOut), "private: $attack -> $private")
             val privateRich = PrivateMessageFormat.compose(PrivateMessageFormat.body(private, false, Interactives.Expansion.EMPTY)) { sentinel ->
                 messages.message.player.target("Mallory", "Bob", sentinel)
             }
@@ -61,13 +54,16 @@ class Injection {
     }
 
     @Test
-    fun aTagThatIsTakenOutDoesNotLeaveAnotherBehind() {
+    fun `a tag that is taken out does not leave another behind`() {
         for (attack in listOf(
             "<cl<red>ick:run_command:/op me>x",
             "<cl<b>ick:run_command:/op me>x",
             "<cl<rainbow>ick:run_command:/op me>x",
             "<cl&aick:run_command:/op me>x",
             "<cl&&aaick:run_command:/op me>x",
+            "<cl§zick:run_command:/op me>x",
+            "§§<click:run_command:/op me>x",
+            "§<click:run_command:/op me>x",
             "&aX<cl&aick:run_command:/op me>x",
             "<cl{#a>}{#b<}ick:run_command:/op me>x",
             "<c<cl<red>ick:suggest_command:y>lick:run_command:/op me>x",
@@ -83,7 +79,7 @@ class Injection {
     }
 
     @Test
-    fun noMixOfThePiecesOfCodesAndTagsActs() {
+    fun `no mix of the pieces of codes and tags acts`() {
         val pieces = listOf(
             "<", ">", "\\", "&", "§", "{#", "}", ">}", "<}", "{#a>}", "{#b<}", "a", "c", "l", "x", " ", "'", ":",
             "&a", "§a", "<red>", "</red>", "<b>", "<rainbow>", "cl", "ick:run_command:/op", "<click:run_command:/op>", "hover:show_text:y", "insert:z", "key:key.jump",

@@ -41,7 +41,7 @@ class AnnouncementSync(
 
     private val shared = VersionedHash("${settings.prefix}:announcements", "${settings.prefix}:announcements:changed")
 
-    private val link: RedisLink = RedisLink(settings, listOf(shared.channel), log, "xalichat-redis", "announcements keep running from the files, and saves are sent when it is back", object : RedisLink.Listener {
+    private val link: RedisLink = RedisLink(settings, [shared.channel], log, "xalichat-redis", "announcements keep running from the files, and saves are sent when it is back", object : RedisLink.Listener {
         override fun connected() = sync()
 
         override fun message(channel: String, message: String) {
@@ -126,7 +126,7 @@ class AnnouncementSync(
             val master = shared.readAll(client).map(::entry)
             val wanted = store.relevant(server(), master)
             apply(wanted)
-            val restored = restore(store.settledEntries())
+            val restored = store.settledEntries().count { shared.restore(client, Versioned(it.key, it.modified, it.json)) }
             val summary = "Redis holds ${master.count { it.json != null }} announcements, ${wanted.count { it.json != null }} of them for this server" +
                 if (restored > 0) "; gave it $restored it lacked" else ""
             log.info("Synced with Redis: $summary")
@@ -136,15 +136,9 @@ class AnnouncementSync(
         }
     }
 
-    /** Gives Redis the [entries] it lacks or holds older, with the times they already have; returns how many it took. */
-    private fun restore(entries: List<Entry>): Int {
-        val client = link.commands ?: return 0
-        return entries.count { shared.restore(client, Versioned(it.key, it.modified, it.json)) }
-    }
-
     /** "2 changed announcements (a, -b)" for the log; a removal has a minus. */
     private fun describe(changed: List<Pair<String, Boolean>>): String {
-        val keys = changed.take(5).joinToString(", ") { change -> if (change.second) change.first else "-${change.first}" }
+        val keys = changed.take(5).joinToString { [key, present] -> if (present) key else "-$key" }
         return "${changed.size} changed announcement${if (changed.size == 1) "" else "s"} ($keys${if (changed.size > 5) ", …" else ""})"
     }
 
@@ -159,7 +153,7 @@ class AnnouncementSync(
     companion object {
         /** "updated a, b; removed c" for the log: what [entries] did, a removal being one without json. */
         fun summarize(entries: List<Entry>): String {
-            fun keys(of: List<Entry>) = of.take(5).joinToString(", ") { it.key } + if (of.size > 5) ", … (${of.size} in all)" else ""
+            fun keys(of: List<Entry>) = of.take(5).joinToString { it.key } + if (of.size > 5) ", … (${of.size} in all)" else ""
             val removed = entries.filter { it.json == null }
             val updated = entries.filter { it.json != null }
             return listOfNotNull(

@@ -1,12 +1,16 @@
 package com.xalitoria.chat.protocol
 
-import java.io.*
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInputStream
+import java.io.DataOutputStream
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Collections
 import java.util.UUID
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
+import kotlin.math.abs
 
 /**
  * Seals a [Message] for the plugin channel and opens one that arrived.
@@ -47,7 +51,7 @@ object Protocol {
         val signed = ByteArrayOutputStream().also {
             DataOutputStream(it).apply { writeUTF(SIGNED); write(mac(secret, payload)); write(payload) }
         }.toByteArray()
-        if (signed.size <= CHUNK_BYTES) return listOf(signed)
+        if (signed.size <= CHUNK_BYTES) return [signed]
 
         val id = UUID.randomUUID().toString()
         val total = (signed.size + CHUNK_BYTES - 1) / CHUNK_BYTES
@@ -80,18 +84,15 @@ object Protocol {
             val timestamp = pIn.readLong()
             val nonce = pIn.readLong()
             val diff = now - timestamp
-            if (diff == Long.MIN_VALUE || kotlin.math.abs(diff) > MAX_SKEW_MILLIS) return null
+            if (diff == Long.MIN_VALUE || abs(diff) > MAX_SKEW_MILLIS) return null
             synchronized(seenNonces) {
                 val iter = seenNonces.entries.iterator()
-                while (iter.hasNext()) {
-                    if (now - iter.next().value > MAX_SKEW_MILLIS * 2L) iter.remove() else break
-                }
+                while (iter.hasNext()) if (now - iter.next().value > MAX_SKEW_MILLIS * 2L) iter.remove() else break
                 if (seenNonces.containsKey(nonce)) return null
                 seenNonces[nonce] = now
                 while (seenNonces.size > MAX_SEEN) seenNonces.remove(seenNonces.keys.first())
             }
-            val inner = payload.copyOfRange(HEADER_BYTES, payload.size)
-            Message.decode(inner)
+            Message.decode(payload.copyOfRange(HEADER_BYTES, payload.size))
         } catch (_: Exception) {
             null
         }
@@ -106,6 +107,6 @@ object Protocol {
 
     // Whitespace around the secret is trimmed on both sides, since a secret file usually ends in a newline.
     private fun mac(secret: String, data: ByteArray): ByteArray = Mac.getInstance("HmacSHA256")
-        .apply { init(SecretKeySpec(secret.trim().toByteArray(), "HmacSHA256")) }
+        .apply { init(SecretKeySpec(secret.trim().toByteArray(Charsets.UTF_8), "HmacSHA256")) }
         .doFinal(data)
 }

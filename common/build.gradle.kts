@@ -1,7 +1,12 @@
+import mc.xalitoria.gradle.repo.mavenJitpack
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     kotlin("plugin.serialization")
+}
+
+repositories {
+    mavenJitpack()
 }
 
 // What the Paper and Velocity plugins share: the wire format, the announcement store and the log page with the tables
@@ -11,15 +16,15 @@ plugins {
 // (through util and its own dependencies), and the Velocity plugin declares its own.
 dependencies {
     compileOnly(libs.kaml)
-    compileOnly(libs.xalicraft.redis)
+    compileOnly(libs.xali.util.redis)
     compileOnly(libs.kotlinx.serialization)
     compileOnly(libs.kotlinx.coroutines)
     compileOnly(libs.bundles.exposed)
     // Exposed asks for an older slf4j than the platforms bring; compiling only needs some.
-    compileOnly("org.slf4j:slf4j-api:2.0.17")
+    compileOnly(libs.slf4j.api)
     compileOnly(libs.plan) { isTransitive = false }
     testImplementation(libs.kaml)
-    testImplementation(libs.xalicraft.redis)
+    testImplementation(libs.xali.util.redis)
     testImplementation(libs.kotlinx.serialization)
 }
 

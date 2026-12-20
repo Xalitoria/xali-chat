@@ -1,15 +1,19 @@
 package mc.xalitoria.chat.paper.data.constants
 
-import com.xalitoria.util.message.escapeUnclosedTags
-import com.xalitoria.util.message.verbatim
-import com.xalitoria.util.color.*
-import com.xalitoria.util.bukkit.hasAnyPermission
-import com.xalitoria.util.bukkit.hasPermission
+import com.xalitoria.util.color.applyColors
+import com.xalitoria.util.color.componentColors
+import com.xalitoria.util.color.stripCmiGradients
+import com.xalitoria.util.color.stripColors
+import com.xalitoria.util.paper.hasAnyPermission
+import com.xalitoria.util.paper.hasPermission
+import com.xalitoria.util.strings.escapeUnclosedTags
+import com.xalitoria.util.strings.verbatim
 import net.kyori.adventure.text.format.TextDecoration
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.minimessage.tag.resolver.TagResolver
 import net.kyori.adventure.text.minimessage.tag.standard.StandardTags
 import org.bukkit.permissions.Permissible
+import org.bukkit.permissions.PermissionAttachmentInfo
 import java.util.concurrent.ConcurrentHashMap
 
 /** Permission node constants and color/tag permission filtering helpers for XaliChat. */
@@ -59,12 +63,12 @@ object Permissions {
     const val INTERACTIVE_ENDER = "xalichat.interactive.ender"
     const val INTERACTIVE_PING = "xalichat.interactive.ping"
 
-    val DECOR_OBFUSCATED = [ "obfuscated", "magic", "k" ]
-    val DECOR_BOLD = [ "bold", "b", "l" ]
-    val DECOR_STRIKETHROUGH = [ "strikethrough", "st", "m" ]
-    val DECOR_UNDERLINE = [ "underline", "u", "n" ]
-    val DECOR_ITALIC = [ "italic", "i", "em", "o" ]
-    val DECOR_RESET = [ "reset", "r" ]
+    val DECOR_OBFUSCATED = ["obfuscated", "magic", "k"]
+    val DECOR_BOLD = ["bold", "b", "l"]
+    val DECOR_STRIKETHROUGH = ["strikethrough", "st", "m"]
+    val DECOR_UNDERLINE = ["underline", "u", "n"]
+    val DECOR_ITALIC = ["italic", "i", "em", "o"]
+    val DECOR_RESET = ["reset", "r"]
 
     val TAG_NBT = ["data", "nbt"]
     val TAG_SELECTOR = ["selector", "sel"]
@@ -74,20 +78,20 @@ object Permissions {
      * Every tag that does more than color text, with the `<prefix>.tag.<name>` nodes that allow it (any of them). These are only
      * for players who hold such a node themselves, see [holdsExactly] and [deniedTags].
      */
-    private val RISKY_TAGS: List<Pair<List<String>, List<TagResolver>>> = listOf(
-        listOf("click") to listOf(StandardTags.clickEvent()),
-        listOf("hover") to listOf(StandardTags.hoverEvent()),
-        listOf("insert") to listOf(StandardTags.insertion()),
-        listOf("key") to listOf(StandardTags.keybind()),
-        listOf("score") to listOf(StandardTags.score()),
-        TAG_NBT to listOf(StandardTags.nbt()),
-        TAG_SELECTOR to listOf(StandardTags.selector()),
-        listOf("head") to listOf(StandardTags.sequentialHead()),
-        listOf("sprite") to listOf(StandardTags.sprite()),
-        listOf("font") to listOf(StandardTags.font()),
+    private val RISKY_TAGS: List<Pair<List<String>, List<TagResolver>>> = [
+        listOf("click")   to listOf(StandardTags.clickEvent()),
+        listOf("hover")   to listOf(StandardTags.hoverEvent()),
+        listOf("insert")  to listOf(StandardTags.insertion()),
+        listOf("key")     to listOf(StandardTags.keybind()),
+        listOf("score")   to listOf(StandardTags.score()),
+        TAG_NBT           to listOf(StandardTags.nbt()),
+        TAG_SELECTOR      to listOf(StandardTags.selector()),
+        listOf("head")    to listOf(StandardTags.sequentialHead()),
+        listOf("sprite")  to listOf(StandardTags.sprite()),
+        listOf("font")    to listOf(StandardTags.font()),
         listOf("newline") to listOf(StandardTags.newline()),
-        TAG_LANG to listOf(StandardTags.translatable(), StandardTags.translatableFallback()),
-    )
+        TAG_LANG          to listOf(StandardTags.translatable(), StandardTags.translatableFallback()),
+    ]
 
     /**
      * Whether [this] holds one of [nodes] by itself: set to true for them on its own (a group's or a player's own entry), or
@@ -108,33 +112,10 @@ object Permissions {
         return isOp && !foundAny
     }
 
-    private fun effectivePermissionsOrNull(target: Permissible): Set<org.bukkit.permissions.PermissionAttachmentInfo>? {
+    private fun effectivePermissionsOrNull(target: Permissible): Set<PermissionAttachmentInfo>? {
         // Test proxies/mocks may return null from getEffectivePermissions() despite Paper's @NotNull annotation.
         @Suppress("USELESS_ELVIS")
         return target.effectivePermissions
-    }
-
-    /** Copies only effective permissions matching [prefix] (typically `<permissionPrefix>.tag.`), avoiding copying hundreds of unrelated nodes. */
-    private fun effectiveMap(target: Permissible, prefix: String): Map<String, Boolean> {
-        val perms = effectivePermissionsOrNull(target) ?: return emptyMap()
-        var map: HashMap<String, Boolean>? = null
-        for (info in perms) {
-            val perm = info.permission
-            if (perm.startsWith(prefix, ignoreCase = true)) {
-                (map ?: HashMap<String, Boolean>().also { map = it })[perm.lowercase()] = info.value
-            }
-        }
-        return map ?: emptyMap()
-    }
-
-    private fun holdsExactly(effective: Map<String, Boolean>, isOp: Boolean, tagPrefix: String, names: List<String>): Boolean {
-        var foundAny = false
-        for (name in names) {
-            val value = effective["$tagPrefix$name"] ?: continue
-            foundAny = true
-            if (value) return true
-        }
-        return isOp && !foundAny
     }
 
     /**
@@ -143,35 +124,47 @@ object Permissions {
      * denied unless [target] holds its exact `<prefix>.tag.<name>` node ([holdsExactly]): `<prefix>.tag.*` and any other wildcard
      * are ignored, for every prefix.
      */
-    fun deniedTags(target: Permissible, permissionPrefix: String): List<TagResolver> =
-        deniedTags(target, permissionPrefix, target.hasPermission(permissionPrefix, "gradient"))
-
-    private fun deniedTags(target: Permissible, permissionPrefix: String, allowGradient: Boolean): List<TagResolver> {
-        val mask = deniedTagMask(target, permissionPrefix, allowGradient)
-        if (mask == 0) return emptyList()
+    fun deniedTags(target: Permissible, permissionPrefix: String): List<TagResolver> {
+        val mask = deniedTagMask(target, permissionPrefix, target.hasPermission(permissionPrefix, "gradient"))
+        if (mask == 0) return []
         val denied = ArrayList<TagResolver>()
         if ((mask and BIT_GRADIENT_EXTRA) != 0) {
             denied.add(StandardTags.rainbow())
             denied.add(StandardTags.transition())
             denied.add(StandardTags.pride())
         }
-        for (i in RISKY_TAGS.indices) {
-            if ((mask and (1 shl (BIT_RISKY_START + i))) != 0) denied.addAll(RISKY_TAGS[i].second)
-        }
+        for (i in RISKY_TAGS.indices) if ((mask and (1 shl (BIT_RISKY_START + i))) != 0) denied.addAll(RISKY_TAGS[i].second)
         return denied
     }
 
     /** Bitmask of denied gradient-extra + [RISKY_TAGS] bits (bits 8..20). */
     internal fun deniedTagMask(target: Permissible, permissionPrefix: String, allowGradient: Boolean): Int {
-        var mask = 0
-        if (!allowGradient) mask = mask or BIT_GRADIENT_EXTRA
+        var mask = if (allowGradient) 0 else BIT_GRADIENT_EXTRA
         val tagPrefix = "${permissionPrefix.lowercase()}.tag."
-        val effective = effectiveMap(target, tagPrefix)
+        // Copy only effective permissions matching `<permissionPrefix>.tag.`, avoiding copying hundreds of unrelated nodes.
+        val effective = effectivePermissionsOrNull(target)?.let { perms ->
+            var map: HashMap<String, Boolean>? = null
+            for (info in perms) {
+                val perm = info.permission
+                if (perm.startsWith(tagPrefix, ignoreCase = true)) {
+                    (map ?: HashMap<String, Boolean>().also { map = it })[perm.lowercase()] = info.value
+                }
+            }
+            map
+        }.orEmpty()
         val op = target.isOp
         for (i in RISKY_TAGS.indices) {
-            if (!holdsExactly(effective, op, tagPrefix, RISKY_TAGS[i].first)) {
-                mask = mask or (1 shl (BIT_RISKY_START + i))
+            var foundAny = false
+            var allowed = false
+            for (name in RISKY_TAGS[i].first) {
+                val value = effective["$tagPrefix$name"] ?: continue
+                foundAny = true
+                if (value) {
+                    allowed = true
+                    break
+                }
             }
+            if (!allowed && !(op && !foundAny)) mask = mask or (1 shl (BIT_RISKY_START + i))
         }
         return mask
     }
@@ -201,18 +194,18 @@ object Permissions {
      * [this] with the formatting [target] may not use under [permissionPrefix] removed: colors, gradients, decorations and, for
      * the tags that do more than color text, only what [deniedTags] leaves (an exact node or an operator, never a wildcard).
      */
-    fun String.stripColors(
-        target: Permissible,
-        permissionPrefix: String = FORMAT_GLOBAL,
-    ): String {
+    fun String.stripColors(target: Permissible, permissionPrefix: String = FORMAT_GLOBAL): String {
         if ('&' !in this && '{' !in this && '<' !in this && '\u00a7' !in this) return this
         val allowGradient = target.hasPermission(permissionPrefix, "gradient")
-        val stripper = buildStripper(target, permissionPrefix, allowGradient)
+        val stripper = stripperFor(target, permissionPrefix, allowGradient, includeGradientTag = false)
         // What is taken out can leave its two sides forming a tag or a code (`<cl<red>ick:...>`), so what is left is checked again until
         // nothing changes. Text that is still changing after many passes was made to do that, and is shown as typed, with no formatting.
         var text = this
         repeat(STRIP_PASSES) {
-            val stripped = text.stripOnce(allowGradient, stripper)
+            // '<' catches raw MiniMessage tags (e.g. a typed <click:...>), which use neither '&' nor '{'.
+            if ('&' !in text && '{' !in text && '<' !in text && '\u00a7' !in text) return text
+            val message = (if (allowGradient) text.applyColors() else GRADIENT_STRIPPER.stripTags(text.stripCmiGradients())).componentColors()
+            val stripped = stripper?.stripTags(message) ?: message
             // A tag left open could be finished by what follows the text in a message.
             if (stripped == text) return text.escapeUnclosedTags()
             text = stripped
@@ -222,7 +215,7 @@ object Permissions {
 
     private const val STRIP_PASSES = 32
 
-    private fun buildStripper(target: Permissible, permissionPrefix: String, allowGradient: Boolean): MiniMessage? {
+    private fun stripperFor(target: Permissible, permissionPrefix: String, allowGradient: Boolean, includeGradientTag: Boolean): MiniMessage? {
         var mask = 0
         if (!target.hasPermission(permissionPrefix, "color")) mask = mask or BIT_COLOR
         if (!target.hasPermission(permissionPrefix, "shadow")) mask = mask or BIT_SHADOW
@@ -238,8 +231,7 @@ object Permissions {
         }
 
         mask = mask or deniedTagMask(target, permissionPrefix, allowGradient)
-        if (mask == 0) return null
-        return stripperForMask(mask, includeGradientTag = false)
+        return if (mask == 0) null else stripperForMask(mask, includeGradientTag)
     }
 
     internal fun stripperForMask(mask: Int, includeGradientTag: Boolean): MiniMessage {
@@ -260,37 +252,10 @@ object Permissions {
             tagsToStrip += StandardTags.transition()
             tagsToStrip += StandardTags.pride()
         }
-        for (i in RISKY_TAGS.indices) {
-            if ((mask and (1 shl (BIT_RISKY_START + i))) != 0) tagsToStrip.addAll(RISKY_TAGS[i].second)
-        }
-        val built = MiniMessage.builder().tags(TagResolver.resolver(tagsToStrip)).build()
-        STRIPPER_CACHE[cacheKey] = built
-        return built
+        for (i in RISKY_TAGS.indices) if ((mask and (1 shl (BIT_RISKY_START + i))) != 0) tagsToStrip.addAll(RISKY_TAGS[i].second)
+        return MiniMessage.builder().tags(TagResolver.resolver(tagsToStrip)).build().also { STRIPPER_CACHE[cacheKey] = it }
     }
 
-    internal fun colorizerStripper(target: Permissible, permissionPrefix: String): MiniMessage? {
-        val allowGradient = target.hasPermission(permissionPrefix, "gradient")
-        var mask = 0
-        if (!target.hasPermission(permissionPrefix, "color")) mask = mask or BIT_COLOR
-        if (!target.hasPermission(permissionPrefix, "shadow")) mask = mask or BIT_SHADOW
-        val decorPermission = "$permissionPrefix.decor"
-        if (!target.hasPermission(decorPermission, "*")) {
-            if (!target.hasAnyPermission(decorPermission, DECOR_OBFUSCATED)) mask = mask or BIT_OBFUSCATED
-            if (!target.hasAnyPermission(decorPermission, DECOR_BOLD)) mask = mask or BIT_BOLD
-            if (!target.hasAnyPermission(decorPermission, DECOR_STRIKETHROUGH)) mask = mask or BIT_STRIKETHROUGH
-            if (!target.hasAnyPermission(decorPermission, DECOR_UNDERLINE)) mask = mask or BIT_UNDERLINE
-            if (!target.hasAnyPermission(decorPermission, DECOR_ITALIC)) mask = mask or BIT_ITALIC
-            if (!target.hasAnyPermission(decorPermission, DECOR_RESET)) mask = mask or BIT_RESET
-        }
-        mask = mask or deniedTagMask(target, permissionPrefix, allowGradient)
-        if (mask == 0) return null
-        return stripperForMask(mask, includeGradientTag = true)
-    }
-
-    private fun String.stripOnce(allowGradient: Boolean, stripper: MiniMessage?): String {
-        // '<' catches raw MiniMessage tags (e.g. a typed <click:...>), which use neither '&' nor '{'.
-        if ('&' !in this && '{' !in this && '<' !in this && '\u00a7' !in this) return this
-        val message = (if (allowGradient) applyColors() else GRADIENT_STRIPPER.stripTags(stripCmiGradients())).componentColors()
-        return stripper?.stripTags(message) ?: message
-    }
+    internal fun colorizerStripper(target: Permissible, permissionPrefix: String): MiniMessage? =
+        stripperFor(target, permissionPrefix, target.hasPermission(permissionPrefix, "gradient"), includeGradientTag = true)
 }

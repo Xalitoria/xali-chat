@@ -38,10 +38,7 @@ object StaffHook {
         val player = target as? Player
         val channels = if (player != null) channels() else null
         val hasMod = channels != null && try { channels.hasMod(player!!) } catch (e: LinkageError) { warnIncompatible(e); false }
-        if (!hasMod && !links) {
-            target send message
-            return
-        }
+        if (!hasMod && !links) return target send message
         val component = message.render().let { if (links) it.linkified() else it }
         if (hasMod) {
             try {
@@ -87,10 +84,10 @@ object StaffHook {
         try {
             channels.declare(
                 OWNER,
-                listOf(
+                [
                     StaffChannelInfo.builder(StaffChannel.COMMAND_SPY, commandSpyName).permission(COMMAND_SPY_PERM).optIn().build(),
                     StaffChannelInfo.builder(StaffChannel.SOCIAL_SPY, socialSpyName).permission(SOCIAL_SPY_PERM).optIn().build(),
-                ),
+                ],
             )
             warnedIncompatible = false
         } catch (e: LinkageError) {

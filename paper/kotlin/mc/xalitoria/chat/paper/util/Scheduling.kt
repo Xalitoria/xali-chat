@@ -1,8 +1,8 @@
 package mc.xalitoria.chat.paper.util
 
-import com.xalitoria.util.bukkit.onGlobalThread
-import com.xalitoria.util.bukkit.runTask
-import com.xalitoria.util.bukkit.runTaskTimer
+import com.xalitoria.util.paper.onGlobalThread
+import com.xalitoria.util.paper.runTask
+import com.xalitoria.util.paper.runTaskTimer
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.completeWith

@@ -19,13 +19,12 @@ object ChatLogReader {
         sinceMillis: Long? = null,
         textFilter: String? = null,
         limit: Int = HARD_LIMIT,
-    ): List<ChatLogEntry> =
-        entries(sinceMillis)
-            .filter { player == null || it.uniqueId == playerId || it.username.equals(player, ignoreCase = true) }
-            .filter { sinceMillis == null || it.timestampMillis >= sinceMillis }
-            .filter { textFilter == null || it.message.contains(textFilter, ignoreCase = true) }
-            .take(limit)
-            .toList()
+    ): List<ChatLogEntry> = entries(sinceMillis)
+        .filter { player == null || it.uniqueId == playerId || it.username.equals(player, ignoreCase = true) }
+        .filter { sinceMillis == null || it.timestampMillis >= sinceMillis }
+        .filter { textFilter == null || it.message.contains(textFilter, ignoreCase = true) }
+        .take(limit)
+        .toList()
 
     private fun entries(sinceMillis: Long?): Sequence<ChatLogEntry> = sequence {
         val logsDir = File("logs")
@@ -34,11 +33,7 @@ object ChatLogReader {
         val latest = logsDir.resolve("latest.log")
         if (latest.isFile) yieldAll(parseLines(latest.readLines().asReversed()))
 
-        val rotated = logsDir.listFiles { f -> f.isFile && f.name.endsWith(".log.gz") }
-            ?.sortedByDescending { it.lastModified() }
-            ?: emptyList()
-
-        for (file in rotated) {
+        for (file in logsDir.listFiles { f -> f.isFile && f.name.endsWith(".log.gz") }?.sortedByDescending { it.lastModified() }.orEmpty()) {
             // Skip rotated archives whose last modification predates the requested window (with a 60s skew margin).
             if (sinceMillis != null && file.lastModified() + 60_000L < sinceMillis) break
             val lines = runCatching {

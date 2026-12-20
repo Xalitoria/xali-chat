@@ -1,3 +1,5 @@
+import mc.xalitoria.gradle.repo.mavenJitpack
+import mc.xalitoria.gradle.repo.mavenPaperMC
 import mc.xalitoria.gradle.sibling
 
 plugins {
@@ -5,12 +7,17 @@ plugins {
     alias(libs.plugins.shadow)
 }
 
+repositories {
+    mavenPaperMC()
+    mavenJitpack()
+}
+
 // Declared with api, so the proxy downloads them when the plugin loads instead of the jar carrying them (:chat:common
 // leaves kaml and kotlinx.serialization to whoever packages it).
 dependencies {
     implementation(sibling("common"))
     api(libs.kaml)
-    api(libs.xalicraft.redis)
+    api(libs.xali.util.redis)
     api(libs.kotlinx.serialization)
     // For the log page, which reads the servers' logs from their database (see LogDatabase).
     api(libs.kotlinx.coroutines)

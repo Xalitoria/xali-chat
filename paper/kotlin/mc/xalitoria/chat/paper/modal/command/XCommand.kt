@@ -3,6 +3,7 @@ package mc.xalitoria.chat.paper.modal.command
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import io.papermc.paper.command.brigadier.Commands
+import io.papermc.paper.command.brigadier.Commands.literal
 import mc.xalitoria.chat.paper.XaliChat
 import org.bukkit.command.PluginIdentifiableCommand
 
@@ -26,37 +27,32 @@ abstract class XCommand(val plugin: XaliChat) {
         val key = overrideKey
         val overridePlain = key != null && plugin.config.data.commandOverrides.isEnabled(key)
         val aliasLabels = resolveAliases(mainCommand, aliases, overridePlain)
+        val allLabels = listOf(mainCommand) + aliasLabels
         if (overridePlain) {
-            claim(listOf(mainCommand) + aliasLabels)
+            // Frees labels that another plugin already holds. Paper never replaces a plugin's command with another
+            // plugin's, and plugins such as EssentialsX enable before this event runs, so load order cannot decide it.
+            val known = plugin.server.commandMap.knownCommands
+            val taken = allLabels.mapNotNull { label ->
+                val holder = known.remove(label) ?: return@mapNotNull null
+                label.takeIf { (holder as? PluginIdentifiableCommand)?.plugin.let { it != null && it != plugin } }
+            }
+            if (taken.isNotEmpty()) plugin.logger.info("/${taken.joinToString(", /")} now run XaliChat's /$mainCommand instead of another plugin's command.")
         } else if (key != null) {
             XaliChat.debug("Skipping plain command overrides for /{0} (command-overrides.{1} is false)", mainCommand, key)
         }
         val registered = registrar.register(builder().build(), description, aliasLabels)
         // Only a label that could not be taken over is left out of what comes back.
-        val lost = (listOf(mainCommand) + aliasLabels).filter { it !in registered }
+        val lost = allLabels.filter { it !in registered }
         if (lost.isNotEmpty()) plugin.logger.warning(
             "/${lost.joinToString(", /")} could not be registered for /$mainCommand: another command already uses ${if (lost.size == 1) "it" else "them"}. " +
                 "It is still reachable as /xalichat:$mainCommand and under /xalichat."
         )
     }
 
-    /**
-     * Frees [labels] that another plugin already holds. Paper never replaces a plugin's command with another plugin's,
-     * and plugins such as EssentialsX enable (and register) before this event runs, so load order cannot decide it.
-     */
-    private fun claim(labels: List<String>) {
-        val known = plugin.server.commandMap.knownCommands
-        val taken = labels.mapNotNull { label ->
-            val holder = known.remove(label) ?: return@mapNotNull null
-            label.takeIf { (holder as? PluginIdentifiableCommand)?.plugin.let { it != null && it != plugin } }
-        }
-        if (taken.isNotEmpty()) plugin.logger.info("/${taken.joinToString(", /")} now run XaliChat's /$mainCommand instead of another plugin's command.")
-    }
-
     /** This command's tree under another literal; the subtree is shared, so it behaves exactly like the original. */
     fun subcommand(name: String): LiteralArgumentBuilder<CommandSourceStack> {
         val node = builder().build()
-        return Commands.literal(name).requires(node.requirement).executes(node.command)
+        return literal(name).requires(node.requirement).executes(node.command)
             .also { sub -> node.children.forEach { sub.then(it) } }
     }
 
@@ -68,8 +64,8 @@ abstract class XCommand(val plugin: XaliChat) {
          * aliases, which have no `x` form). When `false`, only `x`-prefixed aliases are registered so bare labels
          * stay with vanilla or other plugins.
          */
-        internal fun resolveAliases(mainCommand: String, aliases: List<String>, overridePlain: Boolean): List<String> {
-            val labels = aliases.flatMap { alias ->
+        internal fun resolveAliases(mainCommand: String, aliases: List<String>, overridePlain: Boolean): List<String> =
+            (aliases.flatMap { alias ->
                 val bare = alias.removePrefix("x")
                 when {
                     overridePlain && bare.length > 1 -> [bare, "x$bare"]
@@ -77,8 +73,6 @@ abstract class XCommand(val plugin: XaliChat) {
                     bare.length > 1 -> ["x$bare"]
                     else -> []
                 }
-            }
-            return (labels - mainCommand).distinct()
-        }
+            } - mainCommand).distinct()
     }
 }

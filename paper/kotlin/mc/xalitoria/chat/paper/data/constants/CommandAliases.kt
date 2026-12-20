@@ -19,7 +19,16 @@ object CommandAliases {
     val ANNOUNCE = ["xannounce", "announce", "xann", "ann"]
     val GLOBAL_ANNOUNCE = ["xgannounce", "gannounce", "xgann", "gann"]
     val NICKNAME = ["xnickname", "nickname", "xnick", "nick"]
+    val VIEW = ["xview", "view"]
 
     /** Private messages: [MESSAGE] and [REPLY], which are never logged or shown to command spies. */
     val PRIVATE = MESSAGE + REPLY
+
+    /** Whether [rawCommand] (without leading `/`) is a private message or `/xview` snapshot command suppressed from spies/logs. */
+    fun isSuppressedFromSpyAndLog(rawCommand: String): Boolean {
+        val words = rawCommand.lowercase().split(' ')
+        val label = words[0].substringAfter(':')
+        val effective = if (label in XALICHAT) words.getOrElse(1) { "" }.substringAfter(':') else label
+        return effective in PRIVATE || effective in VIEW
+    }
 }

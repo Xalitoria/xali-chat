@@ -1,6 +1,6 @@
 package mc.xalitoria.chat.paper.util
 
-import com.xalitoria.util.bukkit.SERVER_UUID
+import com.xalitoria.util.paper.SERVER_UUID
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import java.util.UUID

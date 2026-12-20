@@ -3,15 +3,28 @@ package mc.xalitoria.chat.paper
 import com.xalitoria.chat.announce.AnnouncementSync
 import com.xalitoria.chat.logs.LogChanges
 import com.xalitoria.chat.logs.LogPings
-import com.xalitoria.util.bukkit.coroutineScope
 import com.xalitoria.util.config.YamlFile
-import com.xalitoria.util.message.*
+import com.xalitoria.util.message.fail
+import com.xalitoria.util.message.info
+import com.xalitoria.util.message.pass
+import com.xalitoria.util.paper.coroutineScope
+import com.xalitoria.util.redis.RedisConfig
+import com.xalitoria.util.strings.formatArgs
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents
-import kotlinx.coroutines.*
-import mc.xalitoria.chat.paper.command.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import mc.xalitoria.chat.paper.command.SpamCommand
+import mc.xalitoria.chat.paper.command.XaliChatCommand
 import mc.xalitoria.chat.paper.concurrent.ProxyMessenger
 import mc.xalitoria.chat.paper.data.NicknameStore
-import mc.xalitoria.chat.paper.data.config.*
+import mc.xalitoria.chat.paper.data.config.ConfigMigration
+import mc.xalitoria.chat.paper.data.config.MainConfig
+import mc.xalitoria.chat.paper.data.config.MessageConfig
 import mc.xalitoria.chat.paper.data.db.DatabaseManager
 import mc.xalitoria.chat.paper.data.log.LogService
 import mc.xalitoria.chat.paper.external.NexoHook
@@ -22,9 +35,15 @@ import mc.xalitoria.chat.paper.external.protocol.PacketEventsHook
 import mc.xalitoria.chat.paper.external.protocol.ProtocolBackend
 import mc.xalitoria.chat.paper.external.protocol.ProtocolHook
 import mc.xalitoria.chat.paper.external.protocol.selectProtocolBackend
-import mc.xalitoria.chat.paper.listener.*
+import mc.xalitoria.chat.paper.listener.ChatEvent
+import mc.xalitoria.chat.paper.listener.CommandLogEvent
+import mc.xalitoria.chat.paper.listener.CommandSpyEvent
+import mc.xalitoria.chat.paper.listener.PlayerCacheListener
+import mc.xalitoria.chat.paper.listener.SignListener
 import mc.xalitoria.chat.paper.modal.announce.Announcements
-import mc.xalitoria.chat.paper.modal.ic.*
+import mc.xalitoria.chat.paper.modal.ic.DiscordSRVAddon
+import mc.xalitoria.chat.paper.modal.ic.Interactives
+import mc.xalitoria.chat.paper.modal.ic.MinecraftAssets
 import mc.xalitoria.chat.paper.util.CharacterRule
 import mc.xalitoria.chat.paper.util.ProxyPlayers
 import net.xalitoria.chat.NetworkPlayers
@@ -34,6 +53,7 @@ import org.bukkit.event.server.PluginEnableEvent
 import org.bukkit.plugin.ServicePriority
 import org.bukkit.plugin.java.JavaPlugin
 import java.nio.file.Path
+import java.util.logging.Level
 import kotlin.io.path.isRegularFile
 import kotlin.time.Duration.Companion.minutes
 
@@ -68,7 +88,7 @@ class XaliChat : JavaPlugin() {
 
     @Volatile
     private var logPings: LogPings? = null
-    private var logPingsKey: Triple<com.xalitoria.util.redis.RedisConfig, Boolean, String>? = null
+    private var logPingsKey: Triple<RedisConfig, Boolean, String>? = null
     private var activeLanguage: String? = null
 
     lateinit var commandLog: CommandLogEvent
@@ -172,7 +192,7 @@ class XaliChat : JavaPlugin() {
 
     private inner class PingLog : AnnouncementSync.Log {
         override fun info(message: String) = logger.info(message)
-        override fun warn(message: String, error: Throwable?) = logger.log(java.util.logging.Level.WARNING, message, error)
+        override fun warn(message: String, error: Throwable?) = logger.log(Level.WARNING, message, error)
         override fun debug(message: String) = debug("{0}", message)
     }
 
@@ -269,21 +289,12 @@ class XaliChat : JavaPlugin() {
         return autoPaths.firstOrNull { it.isRegularFile() }
     }
 
-    private fun languageFile(language: String): Path {
-        val dir = dataPath.resolve("language").normalize()
-        val candidate = dir.resolve("$language.yml").normalize()
-        if (candidate.parent != dir) {
-            logger.warning("Ignoring invalid language '$language'; falling back to 'en-us'.")
-            return dir.resolve("en-us.yml")
-        }
-        return candidate
-    }
-
     private fun restartLogPings() {
         val nextKey = Triple(config.data.redis, config.data.logPings, config.data.database.serverName)
         if (logPings != null && logPingsKey == nextKey) return
         logPings?.close()
-        logPings = LogPings(nextKey.first, nextKey.second, nextKey.third, logChanges, PingLog()).also { it.start() }
+        val [redis, pings, serverName] = nextKey
+        logPings = LogPings(redis, pings, serverName, logChanges, PingLog()).also { it.start() }
         logPingsKey = nextKey
     }
 
@@ -300,7 +311,14 @@ class XaliChat : JavaPlugin() {
             .onFailure { logger.warning("Could not migrate config.yml: ${it.message}") }
         val nextConfig = YamlFile(configPath, MainConfig.serializer(), ::MainConfig).also { it.load() }
         val language = nextConfig.data.language
-        val nextMessages = YamlFile(languageFile(language), MessageConfig.serializer(), ::MessageConfig).also { it.load() }
+        val langDir = dataPath.resolve("language").normalize()
+        val langFile = langDir.resolve("$language.yml").normalize().let { candidate ->
+            if (candidate.parent != langDir) {
+                logger.warning("Ignoring invalid language '$language'; falling back to 'en-us'.")
+                langDir.resolve("en-us.yml")
+            } else candidate
+        }
+        val nextMessages = YamlFile(langFile, MessageConfig.serializer(), ::MessageConfig).also { it.load() }
         config = nextConfig
         messageConfig = nextMessages
         activeLanguage = language
@@ -310,9 +328,13 @@ class XaliChat : JavaPlugin() {
         debug("Reloaded: language={0}, interactive-chat={1}, database={2}", config.data.language, config.data.interactiveChat.anyEnabled, config.data.database.type)
         val duplicateTokens = config.data.interactiveChat.duplicatePlaceholders
         if (duplicateTokens.isNotEmpty()) {
-            logger.warning("Duplicate interactive-chat placeholders configured across multiple types (${duplicateTokens.joinToString(", ")}); the first enabled type wins.")
+            logger.warning("Duplicate interactive-chat placeholders configured across multiple types (${duplicateTokens.joinToString()}); the first enabled type wins.")
         }
-        debugNicknameBackend()
+        if (config.data.nickname.enable) {
+            val backend = NicknameStore.active(this)
+            debug("Nickname storage: {0} (managesDisplayName={1})", backend.name, backend.managesDisplayName)
+            backend.conflictWarning?.let { debug("{0}", it) }
+        }
         // The database is only connected after the first load, so a reload before that is a no-op here.
         if (::logs.isInitialized) applyPacketListeners()
         if (::logChanges.isInitialized) restartLogPings()
@@ -325,14 +347,6 @@ class XaliChat : JavaPlugin() {
         logger.pass(messageConfig.data.commands.reload.pass)
     }
 
-    /** Logs which nickname storage is active, and warns when an external backend is misconfigured. */
-    private fun debugNicknameBackend() {
-        if (!config.data.nickname.enable) return
-        val backend = NicknameStore.active(this)
-        debug("Nickname storage: {0} (managesDisplayName={1})", backend.name, backend.managesDisplayName)
-        backend.conflictWarning?.let { debug("{0}", it) }
-    }
-
     /** Registers or unregisters packet listeners to match `protocolor`, preferring PacketEvents over ProtocolLib. */
     private fun applyPacketListeners() {
         clearPacketListeners()
@@ -340,14 +354,11 @@ class XaliChat : JavaPlugin() {
         val hasPacketEvents = pm.isPluginEnabled("packetevents")
         val hasProtocolLib = pm.isPluginEnabled("ProtocolLib")
         when (selectProtocolBackend(config.data.protocolor, hasPacketEvents, hasProtocolLib)) {
-            ProtocolBackend.NONE -> {
-                if (config.data.protocolor) {
-                    logger.warning("Neither PacketEvents nor ProtocolLib is installed; packet listeners (protocolor) are off.")
-                } else {
-                    debug("Packet listeners (protocolor) disabled by config")
-                }
+            NONE -> {
+                if (config.data.protocolor) logger.warning("Neither PacketEvents nor ProtocolLib is installed; packet listeners (protocolor) are off.")
+                else debug("Packet listeners (protocolor) disabled by config")
             }
-            ProtocolBackend.PACKET_EVENTS -> {
+            PACKET_EVENTS -> {
                 val registered = try {
                     PacketEventsHook.apply(this)
                 } catch (e: LinkageError) {
@@ -365,17 +376,14 @@ class XaliChat : JavaPlugin() {
                     logger.warning("PacketEvents API is not ready; packet listeners (protocolor) are off.")
                 }
             }
-            ProtocolBackend.PROTOCOL_LIB -> tryProtocolLib()
+            PROTOCOL_LIB -> tryProtocolLib()
         }
     }
 
     private fun tryProtocolLib() {
         try {
-            if (ProtocolHook.apply(this)) {
-                protocolBackend = ProtocolBackend.PROTOCOL_LIB
-            } else {
-                logger.warning("ProtocolLib manager is not ready; packet listeners (protocolor) are off.")
-            }
+            if (ProtocolHook.apply(this)) protocolBackend = ProtocolBackend.PROTOCOL_LIB
+            else logger.warning("ProtocolLib manager is not ready; packet listeners (protocolor) are off.")
         } catch (e: LinkageError) {
             logger.warning("ProtocolLib's API could not be used; packet listeners (protocolor) are off: $e")
         }
@@ -383,12 +391,8 @@ class XaliChat : JavaPlugin() {
 
     private fun clearPacketListeners() {
         val pm = server.pluginManager
-        if (pm.isPluginEnabled("packetevents")) {
-            try { PacketEventsHook.clear() } catch (_: LinkageError) {}
-        }
-        if (pm.isPluginEnabled("ProtocolLib")) {
-            try { ProtocolHook.clear(this) } catch (_: LinkageError) {}
-        }
+        if (pm.isPluginEnabled("packetevents")) try { PacketEventsHook.clear() } catch (_: LinkageError) {}
+        if (pm.isPluginEnabled("ProtocolLib")) try { ProtocolHook.clear(this) } catch (_: LinkageError) {}
         protocolBackend = ProtocolBackend.NONE
     }
 

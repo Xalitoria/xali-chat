@@ -51,7 +51,7 @@ sealed interface Action {
     data class Condition(val test: String, val yes: List<Action> = [], val no: List<Action> = []) : Action {
         private val parsed: Comparison by lazy(LazyThreadSafetyMode.PUBLICATION) { Comparison.parse(test) }
 
-        /** Whether the test holds; [expand] fills in the placeholders of the text it is given. */
+        /** Whether the test holds; [expand] fills in the placeholders of the text that it is given. */
         fun matches(expand: (String) -> String): Boolean = parsed.matches(expand)
     }
 }
@@ -132,7 +132,6 @@ fun parseDelay(text: String): Duration? {
 }
 
 /** What a step looks like in the file: every key optional, [ActionSerializer] checks that exactly one kind is there. */
-@OptIn(ExperimentalSerializationApi::class)
 @Serializable
 private class Step(
     @EncodeDefault(NEVER) val delay: String? = null,

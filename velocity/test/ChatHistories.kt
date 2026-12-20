@@ -24,11 +24,11 @@ import kotlin.uuid.toKotlinUuid
 /** What XaliChat's log says to XaliStaff: which channel and permission each kind of line carries, and what is asked of the database. */
 class ChatHistories {
     private val id = UUID(1, 1)
-    private val rows = listOf(
+    private val rows = [
         LogRow(LogKind.CHAT, 1, 300, id, "Alice", "diamonds for sale", null, "survival"),
         LogRow(LogKind.COMMAND, 2, 200, id, "Alice", "home base", null, "survival"),
         LogRow(LogKind.MESSAGE, 3, 100, id, "Alice", "psst", "Bob", null),
-    )
+    ]
     private var seen: LogFilter? = null
     private var limit = 0
 
@@ -76,7 +76,7 @@ class ChatHistories {
         provider().search(query(channel = "command-spy"))
         assertEquals(setOf(LogKind.COMMAND), seen?.kinds)
         seen = null
-        assertEquals(emptyList(), provider().search(query(channel = "economy-spy")).entries)
+        assertEquals([], provider().search(query(channel = "economy-spy")).entries)
         assertNull(seen, "no query is made for a tab that can't have lines")
     }
 
@@ -86,7 +86,7 @@ class ChatHistories {
         assertEquals("Alice", seen?.player)
         assertEquals("diamonds", seen?.text)
         assertEquals(150L, seen?.from)
-        assertEquals(listOf(300L), found.map { it.time })
+        assertEquals([300L], found.map { it.time })
         assertEquals(200, limit, "more rows are fetched when words are filtered afterwards")
         assertNull(seen?.until)
     }
@@ -114,12 +114,12 @@ class ChatHistories {
         })
         // Four rows per batch (limit 1 x 4): the first match (needle 5, time 995) is in the second batch.
         val found = provider.search(query("needle", limit = 1)).entries
-        assertEquals(listOf(995L), found.map { it.time })
+        assertEquals([995L], found.map { it.time })
         // A full batch ends among the rows of one time, so its oldest time is read again by the next one.
-        assertEquals(listOf(null, 996L), untils)
+        assertEquals([null, 996L], untils)
         // Nothing matches: it stops when the log runs out, not after the five batches.
         untils.clear()
-        assertEquals(emptyList(), provider.search(query("absent", limit = 1)).entries)
+        assertEquals([], provider.search(query("absent", limit = 1)).entries)
         assertEquals(4, untils.size)
     }
 
@@ -134,7 +134,7 @@ class ChatHistories {
             log.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.sortedByDescending { it.timestampMillis }.take(count)
         })
         // The whole first batch is of one time, which cannot move on: it is taken, and the rest of that time is given up.
-        assertEquals(emptyList(), provider.search(query("needle", "target", limit = 1)).entries)
+        assertEquals([], provider.search(query("needle", "target", limit = 1)).entries)
         // A batch that ends among the rows of a time while older rows are in it: that time is read again, from its start.
         val mixed = (1..3).map { LogRow(LogKind.CHAT, it.toLong(), 1000L, id, "Alice", "needle $it", null, "s") } +
             LogRow(LogKind.CHAT, 4L, 900L, id, "Alice", "needle old", null, "s") + LogRow(LogKind.CHAT, 5L, 900L, id, "Alice", "needle target", null, "s")
@@ -143,8 +143,8 @@ class ChatHistories {
             untils.add(filter.until)
             mixed.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.sortedByDescending { it.timestampMillis }.take(count)
         })
-        assertEquals(listOf("needle target"), again.search(query("needle", "target", limit = 1)).entries.map { it.text })
-        assertEquals(listOf(null, 900L), untils)
+        assertEquals(["needle target"], again.search(query("needle", "target", limit = 1)).entries.map { it.text })
+        assertEquals([null, 900L], untils)
     }
 
     @Test
@@ -159,7 +159,7 @@ class ChatHistories {
 
         seen = null
         val none = provider().search(query(kind = "payment"))
-        assertEquals(emptyList(), none.entries)
+        assertEquals([], none.entries)
         assertEquals(true, none.exhausted)
         assertNull(seen, "an unknown kind avoids querying the database")
     }
@@ -176,23 +176,23 @@ class ChatHistories {
             log.filter { it.timestampMillis <= (filter.until ?: Long.MAX_VALUE) }.take(count)
         })
         val first = provider.search(query("needle", "rare", limit = 1))
-        assertEquals(emptyList(), first.entries)
+        assertEquals([], first.entries)
         assertEquals(false, first.exhausted, "more log rows remain after MAX_BATCHES")
         assertEquals(true, first.continueFrom > 1001L, "cursor points to the unscanned remainder")
 
         val second = provider.search(query("needle", "rare", limit = 1, until = first.continueFrom))
-        assertEquals(listOf(1001L), second.entries.map { it.time })
+        assertEquals([1001L], second.entries.map { it.time })
         assertEquals(true, second.exhausted, "reaching the end of the log stops paging even when limit is filled")
     }
 
     @Test
     fun `a bare player name word matches rows sent by that player and leading slash command searches strip slash for SQL`() {
         val found = provider().search(query("Alice")).entries
-        assertEquals(listOf(300L, 200L, 100L), found.map { it.time })
+        assertEquals([300L, 200L, 100L], found.map { it.time })
 
         val cmd = provider().search(query("/home")).entries
         assertEquals("home", seen?.text, "command_log stores commands without leading slash")
-        assertEquals(listOf(200L), cmd.map { it.time })
+        assertEquals([200L], cmd.map { it.time })
     }
 
     @Test
@@ -228,14 +228,14 @@ class ChatHistories {
             }
             val live = ChatHistory({ true })
             // A viewer the server never vouched for has priority 0: what an administrator (100) said is not theirs to read, in commands or private messages, but the chat is.
-            assertEquals(listOf(3_000L, 2_000L, 1_000L), live.search(query()).entries.map { it.time })
+            assertEquals([3_000L, 2_000L, 1_000L], live.search(query()).entries.map { it.time })
             val mod = ChatHistory({ true }, viewerPriority = { _, _ -> 50 })
-            assertEquals(listOf(3_000L, 2_000L, 1_000L), mod.search(query()).entries.map { it.time }, "a priority 50 spy does not read a priority 100 player")
+            assertEquals([3_000L, 2_000L, 1_000L], mod.search(query()).entries.map { it.time }, "a priority 50 spy does not read a priority 100 player")
             val admin = ChatHistory({ true }, viewerPriority = { _, _ -> 100 })
-            assertEquals(listOf(3_000L, 2_500L, 2_000L, 1_500L, 1_000L), admin.search(query()).entries.map { it.time })
+            assertEquals([3_000L, 2_500L, 2_000L, 1_500L, 1_000L], admin.search(query()).entries.map { it.time })
             // Each spy has its own: a command priority of 100 with a social one of 0 reads the admin's command but not their message.
             val commandsOnly = ChatHistory({ true }, viewerPriority = { _, kind -> if (kind == SpyPriority.Kind.COMMAND) 100 else 0 })
-            assertEquals(listOf(3_000L, 2_500L, 2_000L, 1_000L), commandsOnly.search(query()).entries.map { it.time })
+            assertEquals([3_000L, 2_500L, 2_000L, 1_000L], commandsOnly.search(query()).entries.map { it.time })
             val op = ChatHistory({ true }, viewerPriority = { _, _ -> Int.MAX_VALUE })
             assertEquals(5, op.search(query()).entries.size, "an operator reads everyone")
             // Verify search succeeds even when invoked from another plugin's thread with an isolated contextClassLoader.
@@ -249,16 +249,16 @@ class ChatHistories {
                 thread.contextClassLoader = prevCl
                 isolated.close()
             }
-            assertEquals(listOf(3_000L, 2_000L, 1_000L), all.entries.map { it.time })
-            assertEquals(listOf("general", "command-spy", "social-spy"), all.entries.map { it.channel })
-            assertEquals(listOf("skyblock", "skyblock", "skyblock"), all.entries.map { it.server })
+            assertEquals([3_000L, 2_000L, 1_000L], all.entries.map { it.time })
+            assertEquals(["general", "command-spy", "social-spy"], all.entries.map { it.channel })
+            assertEquals(["skyblock", "skyblock", "skyblock"], all.entries.map { it.server })
 
             val partialPlayer = live.search(query(player = "audi"))
             assertEquals(3, partialPlayer.entries.size, "partial player: filter should match Audizian")
             val partialRecipient = live.search(query(player = "zer0"))
-            assertEquals(listOf(1_000L), partialRecipient.entries.map { it.time }, "partial player: filter should match PM receiver")
+            assertEquals([1_000L], partialRecipient.entries.map { it.time }, "partial player: filter should match PM receiver")
             val slashCmd = live.search(query("/spawn"))
-            assertEquals(listOf("/spawn"), slashCmd.entries.map { it.text })
+            assertEquals(["/spawn"], slashCmd.entries.map { it.text })
         } finally {
             db.close()
             dir.toFile().deleteRecursively()

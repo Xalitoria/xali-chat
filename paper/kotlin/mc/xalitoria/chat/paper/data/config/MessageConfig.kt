@@ -1,14 +1,16 @@
 package mc.xalitoria.chat.paper.data.config
 
 import com.charleskorn.kaml.YamlComment
-import com.xalitoria.util.message.SafeFiller
+import com.xalitoria.util.strings.SafeFiller
 import com.xalitoria.util.serial.message.State
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.util.Locale
+import com.xalitoria.util.strings.CommandMessages
+import com.xalitoria.util.strings.Heading
 
 /** What every heading starts with: the same colors in every Xali plugin. */
-private const val HEAD = "{#a0a>}&lXALI{#fff<}&f&lCHAT &7>"
+private const val HEAD = "${Heading.PREFIX}CHAT${Heading.SUFFIX}"
 
 private val FILLER = SafeFiller(Locale.ROOT)
 
@@ -44,11 +46,11 @@ data class MessageConfig(
     @Serializable
     data class Commands(
         @SerialName("no-permission")
-        val noPermission: String = "You don't have permission to use this command.",
+        val noPermission: String = CommandMessages.NO_PERMISSION,
         @SerialName("player-only")
-        val playerCommandOnly: String = "You must be a player to use this command.",
+        val playerCommandOnly: String = CommandMessages.PLAYER_ONLY,
         @SerialName("unexpected-error")
-        val unexpectedError: String = "An unexpected error occurred. Please try again.",
+        val unexpectedError: String = CommandMessages.UNEXPECTED_ERROR,
         @YamlComment("Placeholders: {label}")
         private val help: String = """
             $HEAD &dHELP
@@ -88,7 +90,7 @@ data class MessageConfig(
             val self: String = "You can't message yourself!",
             @YamlComment("Placeholders: {player}")
             @SerialName("target-invalid")
-            private val targetInvalid: String = "No player called {player} has joined.",
+            private val targetInvalid: String = CommandMessages.PLAYER_NOT_FOUND,
             @YamlComment("Placeholders: {player}")
             @SerialName("target-offline")
             private val targetOffline: String = "{player} is offline.",
@@ -110,9 +112,22 @@ data class MessageConfig(
             ) {
                 /** [resolve] expands placeholders in the raw template, before [message] is inserted. */
                 fun sender(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
-                    formatted(resolve(sender), setOf("message"), "sender" to senderName, "target" to targetName, "message" to message)
+                    formatted(
+                        resolve(sender),
+                        setOf("message"),
+                        "sender"  to senderName,
+                        "target"  to targetName,
+                        "message" to message,
+                    )
+
                 fun target(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
-                    formatted(resolve(target), setOf("message"), "sender" to senderName, "target" to targetName, "message" to message)
+                    formatted(
+                        resolve(target),
+                        setOf("message"),
+                        "sender"  to senderName,
+                        "target"  to targetName,
+                        "message" to message,
+                    )
             }
             fun usage(label: String): String = named(usage, "label" to label)
             fun replyUsage(label: String): String = named(replyUsage, "label" to label)
@@ -122,7 +137,7 @@ data class MessageConfig(
         /** `/xalichat reload` feedback templates. */
         @Serializable
         data class Reload(
-            val pass: String = "Configuration reloaded."
+            val pass: String = CommandMessages.RELOAD_PASS
         )
 
         /** `/xspam` repeating-message templates. */
@@ -150,7 +165,7 @@ data class MessageConfig(
             private val removed: String = "You are no longer ignoring {player}.",
             @YamlComment("Placeholders: {player}")
             @SerialName("target-invalid")
-            private val targetInvalid: String = "No player called {player} has joined.",
+            private val targetInvalid: String = CommandMessages.PLAYER_NOT_FOUND,
             @SerialName("blocked-by-target")
             val blockedByTarget: String = "You cannot message this player.",
             @YamlComment("Placeholders: {player}")
@@ -214,7 +229,13 @@ data class MessageConfig(
             val hasRelationalPlaceholders: Boolean get() = "%rel_" in format
 
             fun format(senderName: String, targetName: String, message: String, resolve: (String) -> String = { it }): String =
-                formatted(resolve(format), setOf("message"), "sender" to senderName, "target" to targetName, "message" to message)
+                formatted(
+                    resolve(format),
+                    setOf("message"),
+                    "sender"  to senderName,
+                    "target"  to targetName,
+                    "message" to message,
+                )
         }
 
         /** `/nickname` change, reset, and collision templates. */
@@ -233,7 +254,7 @@ data class MessageConfig(
             private val resetOther: String = "{player}'s nickname has been reset.",
             @YamlComment("Placeholders: {player}")
             @SerialName("target-invalid")
-            private val targetInvalid: String = "No player called {player} has joined.",
+            private val targetInvalid: String = CommandMessages.PLAYER_NOT_FOUND,
             @YamlComment("Placeholders: {max}")
             @SerialName("too-long")
             private val tooLong: String = "Nicknames can be at most {max} characters long.",
@@ -244,7 +265,12 @@ data class MessageConfig(
         ) {
             fun usage(label: String): String = named(usage, "label" to label)
             fun set(nickname: String): String = formatted(set, setOf("nickname"), "nickname" to nickname)
-            fun setOther(targetName: String, nickname: String): String = formatted(setOther, setOf("nickname"), "player" to targetName, "nickname" to nickname)
+            fun setOther(targetName: String, nickname: String): String = formatted(
+                setOther,
+                setOf("nickname"),
+                "player"   to targetName,
+                "nickname" to nickname,
+            )
             fun resetOther(targetName: String): String = named(resetOther, "player" to targetName)
             fun targetInvalid(playerName: String): String = named(targetInvalid, "player" to playerName)
             fun tooLong(max: Int): String = named(tooLong, "max" to max)
@@ -292,7 +318,7 @@ data class MessageConfig(
             private val nobodyOnTargets: String = "Nobody is online on any server announcement '{announcement}' applies to, so it did not run.",
             @YamlComment("Placeholders: {player}")
             @SerialName("target-invalid")
-            private val targetInvalid: String = "No player called {player} has joined.",
+            private val targetInvalid: String = CommandMessages.PLAYER_NOT_FOUND,
             @SerialName("local-only")
             val localOnly: String = "Global messages need Velocity forwarding enabled and a player online to carry them; only this server ran it.",
             @SerialName("proxy-silent")
@@ -398,7 +424,12 @@ data class MessageConfig(
             fun importUsage(label: String): String = named(importUsage, "label" to label)
             fun fileMissing(name: String): String = named(fileMissing, "filename" to name)
             fun exported(count: Int, path: String): String = named(exported, "count" to count, "file" to path)
-            fun header(page: Int, totalPages: Int, totalItems: Int): String = named(header, "current_page" to page, "last_page" to totalPages, "elements" to totalItems)
+            fun header(page: Int, totalPages: Int, totalItems: Int): String = named(
+                header,
+                "current_page" to page,
+                "last_page"    to totalPages,
+                "elements"     to totalItems,
+            )
             fun time(dateTime: String): String = named(time, "time" to dateTime)
             fun entry(name: String): String = named(entry, "player" to name)
         }

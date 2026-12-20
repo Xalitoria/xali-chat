@@ -16,7 +16,7 @@ class Links {
         component.flatten().mapNotNull { (it.clickEvent()?.payload() as? ClickEvent.Payload.Text)?.value() }
 
     @Test
-    fun anAddressBecomesALinkAndTheTextStays() {
+    fun `an address becomes a link and the text stays`() {
         val component = Component.text("see https://example.com/a?b=1 now").linkified()
         assertEquals("see https://example.com/a?b=1 now", PLAIN.serialize(component))
         assertEquals(["https://example.com/a?b=1"], hrefs(component))
@@ -26,13 +26,13 @@ class Links {
     }
 
     @Test
-    fun textWithoutAnAddressIsUntouched() {
+    fun `text without an address is untouched`() {
         val original = Component.text("nothing to see. really, www and http only")
         assertEquals(original, original.linkified())
     }
 
     @Test
-    fun punctuationAfterAnAddressIsNotPartOfIt() {
+    fun `punctuation after an address is not part of it`() {
         assertEquals(["https://example.com"], hrefs(Component.text("go to https://example.com.").linkified()))
         assertEquals(["https://example.com"], hrefs(Component.text("(https://example.com)").linkified()))
         assertEquals(["https://example.com/a_(b)"], hrefs(Component.text("https://example.com/a_(b)!").linkified()))
@@ -40,19 +40,19 @@ class Links {
     }
 
     @Test
-    fun wwwGetsAScheme() {
+    fun `www gets a scheme`() {
         assertEquals(["https://www.example.com"], hrefs(Component.text("www.example.com").linkified()))
         assertEquals([], hrefs(Component.text("www.foo and https:// alone").linkified()))
     }
 
     @Test
-    fun severalAddressesAndOnlyWebSchemes() {
+    fun `several addresses and only web schemes`() {
         val component = Component.text("a http://one.example b HTTPS://two.example c ftp://three.example javascript:alert(1)").linkified()
         assertEquals(["http://one.example", "HTTPS://two.example"], hrefs(component))
     }
 
     @Test
-    fun styleSurvivesOnTheLinkAndTheRestOfTheText() {
+    fun `style survives on the link and the rest of the text`() {
         val component = Component.text("go https://example.com ok", NamedTextColor.RED).linkified()
         val visible = component.flatten().filter { PLAIN.serialize(it.children(listOf())).isNotEmpty() }
         assertTrue(visible.all { it.color() == null || it.color() == NamedTextColor.RED })
@@ -61,7 +61,7 @@ class Links {
     }
 
     @Test
-    fun anExistingClickEventWinsOverItsText() {
+    fun `an existing click event wins over its text`() {
         val clicked = Component.text("https://example.com").clickEvent(ClickEvent.runCommand("/spawn"))
         assertEquals(["/spawn"], hrefs(Component.text("x ").append(clicked).linkified()))
         val wrapped = Component.text("prefix ").clickEvent(ClickEvent.suggestCommand("/msg a ")).append(Component.text("https://example.com"))
@@ -70,7 +70,7 @@ class Links {
     }
 
     @Test
-    fun linksInsideChildrenAreFound() {
+    fun `links inside children are found`() {
         val component = Component.text("a ").append(Component.text("b https://example.com", NamedTextColor.GREEN)).linkified()
         assertEquals(["https://example.com"], hrefs(component))
         assertEquals("a b https://example.com", PLAIN.serialize(component))

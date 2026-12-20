@@ -55,11 +55,12 @@ jobs:
           jars = sorted(str(path) for path in Path(".").glob("**/build/libs/*.jar"))
           if not jars:
               raise SystemExit("No build JARs were produced")
-          match = re.search(r'(?m)^\s*version\s*=\s*"([^"]+)"\s*$', Path("build.gradle.kts").read_text())
-          if not match:
-              raise SystemExit("Could not read the project version from build.gradle.kts")
           print(f"jars={json.dumps(jars)}")
-          print(f"version={match.group(1)}")
+          build_script = Path("build.gradle.kts")
+          if build_script.is_file():
+              match = re.search(r'(?m)^\s*version\s*=\s*"([^"]+)"\s*$', build_script.read_text())
+              if match:
+                  print(f"version={match.group(1)}")
           PY
 
       - name: Stage JARs for individual uploads
@@ -70,8 +71,17 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+      - name: Upload resource pack archives
+        if: ${{ github.event.repository.name == 'xali-friends' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: xali-friends-packs-${{ github.sha }}
+          path: '**/build/libs/friends-packs/*'
+          if-no-files-found: error
+          retention-days: 90
+
   publish-release:
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    if: ${{ github.event.repository.name == 'xali-chat' && github.event_name == 'push' && github.ref == 'refs/heads/main' }}
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -95,6 +105,9 @@ jobs:
           import shutil
           from pathlib import Path
 
+          version = os.environ.get("VERSION", "").strip()
+          if not version:
+              raise SystemExit("Could not read the project version from build.gradle.kts")
           assets = Path("release-assets")
           assets.mkdir()
           jars = sorted(Path("staging").rglob("*.jar"))
@@ -105,7 +118,7 @@ jobs:
               raise SystemExit("Release JAR filenames are not unique")
           for jar in jars:
               shutil.copy2(jar, assets / jar.name)
-          print(f"Prepared {len(jars)} JARs for XaliChat {os.environ['VERSION']}")
+          print(f"Prepared {len(jars)} JARs for {version}")
           PY
 
       - name: Create versioned release

@@ -1,5 +1,6 @@
 package mc.xalitoria.chat.paper.external
 
+import net.milkbowl.vault.chat.Chat
 import net.milkbowl.vault2.chat.ChatUnlocked
 import net.milkbowl.vault2.helper.context.Context
 import net.milkbowl.vault2.helper.subject.Subject
@@ -60,7 +61,7 @@ object VaultChat {
     @Suppress("DEPRECATION")
     private object Classic {
         fun info(player: Player): Info? {
-            val chat = Bukkit.getServicesManager().load(net.milkbowl.vault.chat.Chat::class.java)
+            val chat = Bukkit.getServicesManager().load(Chat::class.java)
                 ?.takeIf { it.isEnabled } ?: return null
             return Info(
                 chat.getPlayerPrefix(player).orEmpty(),

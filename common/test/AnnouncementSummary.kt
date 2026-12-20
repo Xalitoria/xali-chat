@@ -9,13 +9,13 @@ class AnnouncementSummary {
     private fun removed(key: String) = Entry(key, 1, null)
 
     @Test
-    fun namesWhatWasUpdatedAndRemoved() {
+    fun `names what was updated and removed`() {
         assertEquals("updated a, b; removed c", AnnouncementSync.summarize([saved("a"), removed("c"), saved("b")]))
         assertEquals("removed c", AnnouncementSync.summarize([removed("c")]))
     }
 
     @Test
-    fun shortensALongList() {
+    fun `shortens a long list`() {
         val keys = "abcdefg".map { saved(it.toString()) }
         assertEquals("updated a, b, c, d, e, … (7 in all)", AnnouncementSync.summarize(keys))
     }

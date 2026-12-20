@@ -35,9 +35,18 @@ import java.util.regex.Pattern
  */
 object NexoHook {
     private val TAG = Regex("<(?:shift|s|glyph|g):[^>]+>")
+    private val SHIFT_TAG = Regex("^<(?:shift|s):([^>]+)>$", RegexOption.IGNORE_CASE)
     private val TAG_PATTERN: Pattern = TAG.toPattern()
     private val DEFAULT_FONT_KEY = Key.key("minecraft", "default")
     private val MULTI_SPACE = Regex(" {2,}")
+    internal const val MAX_SHIFT_PIXELS = 256
+
+    /** Returns false for oversized/malformed `<shift:N>` tags so untrusted item names cannot trigger huge tooltip allocations. */
+    internal fun isSafeTag(tag: String): Boolean {
+        val shift = SHIFT_TAG.matchEntire(tag) ?: return true
+        val pixels = shift.groupValues[1].trim().toIntOrNull() ?: return false
+        return pixels in -MAX_SHIFT_PIXELS..MAX_SHIFT_PIXELS
+    }
 
     @Volatile
     var enabled: Boolean = false
@@ -138,12 +147,15 @@ object NexoHook {
         var i = 0
         while (i < text.length) {
             val cp = text.codePointAt(i)
+            if (cp == '\u00A7'.code) {
+                if (i + 1 >= text.length) break
+                i += 1 + Character.charCount(text.codePointAt(i + 1))
+                continue
+            }
             val count = Character.charCount(cp)
             val isPrivateUse = cp in 0xE000..0xF8FF || cp in 0xF0000..0xFFFFD || cp in 0x100000..0x10FFFD
             val isKnownNexo = count == 1 && text[i] in nexoChars
-            if (!isPrivateUse && !isKnownNexo) {
-                sb.appendCodePoint(cp)
-            }
+            if (!isPrivateUse && !isKnownNexo) sb.appendCodePoint(cp)
             i += count
         }
         return MULTI_SPACE.replace(sb.toString(), " ").trim()
@@ -172,22 +184,18 @@ object NexoHook {
         if (component is TextComponent) {
             val content = component.content()
             val font = style.font()
-            if (content.isNotEmpty() && font != null && (font != DEFAULT_FONT_KEY || content.any(::isPrivateUseChar))) {
+            if (content.isNotEmpty() && font != null && (font != DEFAULT_FONT_KEY || content.any { it.code in 0xE000..0xF8FF })) {
                 out.putIfAbsent(content, Component.text(content, style))
             }
         }
-        for (child in component.children()) {
-            collectStyledFonts(child, style, out)
-        }
+        for (child in component.children()) collectStyledFonts(child, style, out)
     }
 
     private fun restoreOnUnstyled(component: Component, pattern: Pattern, glyphs: Map<String, Component>): Component {
         if (component.style().font() != null) return component
         val updatedChildren = component.children().map { restoreOnUnstyled(it, pattern, glyphs) }
         val base = if (updatedChildren == component.children()) component else component.children(updatedChildren)
-        if (base !is TextComponent || base.content().isEmpty()) return base
-        val content = base.content()
-        if (!pattern.matcher(content).find()) return base
+        if (base !is TextComponent || base.content().isEmpty() || !pattern.matcher(base.content()).find()) return base
         return base.children(emptyList()).replaceText(
             TextReplacementConfig.builder()
                 .match(pattern)
@@ -197,8 +205,6 @@ object NexoHook {
             if (updatedChildren.isEmpty()) replaced else replaced.children(replaced.children() + updatedChildren)
         }
     }
-
-    private fun isPrivateUseChar(ch: Char): Boolean = ch.code in 0xE000..0xF8FF
 
     private class PackListener(private val onPackReload: () -> Unit) : Listener {
         @EventHandler
@@ -217,9 +223,9 @@ object NexoHook {
 
         fun expandTags(text: String): String = TAG.replace(text) { match ->
             val tag = match.value
-            val resolver = resolverFor(tag)
+            if (!isSafeTag(tag)) return@replace tag
             try {
-                MINI.serialize(MINI.deserialize(tag, resolver))
+                MINI.serialize(MINI.deserialize(tag, resolverFor(tag)))
             } catch (_: RuntimeException) {
                 tag
             }
@@ -230,6 +236,7 @@ object NexoHook {
                 .match(TAG_PATTERN)
                 .replacement { match, _ ->
                     val tag = match.group()
+                    if (!isSafeTag(tag)) return@replacement Component.text(tag)
                     try {
                         MINI.deserialize(tag, resolverFor(tag))
                     } catch (_: RuntimeException) {
@@ -242,17 +249,13 @@ object NexoHook {
         fun captureResourcePack(): Map<String, ByteArray>? {
             val pack = NexoPlugin.instance().packGeneratorOrNull()?.resourcePack() ?: return null
             val entries = LinkedHashMap<String, ByteArray>(256)
-            val writer = MemoryFileTreeWriter(entries)
-            MinecraftResourcePackWriter.minecraft().write(writer, pack)
+            MinecraftResourcePackWriter.minecraft().write(MemoryFileTreeWriter(entries), pack)
             return entries.takeIf { it.isNotEmpty() }
         }
 
         fun itemId(stack: ItemStack): String? = NexoItems.idFromItem(stack)
 
-        fun knownGlyphChars(): Set<Char> {
-            val manager = NexoPlugin.instance().fontManager()
-            return manager.unicodeGlyphMap.keys
-        }
+        fun knownGlyphChars(): Set<Char> = NexoPlugin.instance().fontManager().unicodeGlyphMap.keys
 
         private fun resolverFor(tag: String) =
             if (tag.startsWith("<shift:") || tag.startsWith("<s:")) ShiftTag.RESOLVER else GlyphTag.RESOLVER

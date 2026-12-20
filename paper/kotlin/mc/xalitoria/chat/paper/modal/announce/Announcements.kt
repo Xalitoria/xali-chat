@@ -5,8 +5,8 @@ import com.xalitoria.chat.announce.Announcement
 import com.xalitoria.chat.announce.AnnouncementStore
 import com.xalitoria.chat.announce.AnnouncementSync
 import com.xalitoria.chat.protocol.Entry
-import com.xalitoria.util.bukkit.onGlobalThread
-import com.xalitoria.util.bukkit.runOwned
+import com.xalitoria.util.paper.onGlobalThread
+import com.xalitoria.util.paper.runOwned
 import com.xalitoria.util.message.fail
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -106,7 +106,15 @@ class Announcements(private val plugin: XaliChat) {
                     key.reset()
                     if (!touched) continue
                     delay(300.milliseconds)
-                    saved()
+                    // A save of the file: sends what changed to Redis, and nothing else. What runs stays as it is
+                    // until a reload; a file that fails to parse is logged and left.
+                    synchronized(this@Announcements) {
+                        val changes = scanFile() ?: return@synchronized
+                        debug("Saved {0}: {1} changed", FILE, changes.size)
+                        // Only keys whose content changed are in it: comments, layout and our own writes are not.
+                        if (changes.isNotEmpty()) plugin.logger.info("Saved $FILE; it runs after /xalichat reload here, or /xalichatv greload on every server.")
+                        sync?.flush()
+                    }
                 }
             }
         }
@@ -150,19 +158,6 @@ class Announcements(private val plugin: XaliChat) {
         return true
     }
 
-    /**
-     * A save of the file: sends what changed to Redis, and nothing else. What runs stays as it is until a reload; a
-     * file that fails to parse is logged and left.
-     */
-    @Synchronized
-    private fun saved() {
-        val changes = scanFile() ?: return
-        debug("Saved {0}: {1} changed", FILE, changes.size)
-        // Only keys whose content changed are in it: comments, layout and our own writes are not.
-        if (changes.isNotEmpty()) plugin.logger.info("Saved $FILE; it runs after /xalichat reload here, or /xalichatv greload on every server.")
-        sync?.flush()
-    }
-
     /** What changed in the file since it was last read; null, with the reason logged, when it doesn't parse. */
     private fun scanFile(): List<Entry>? = try {
         store.scan()
@@ -176,7 +171,7 @@ class Announcements(private val plugin: XaliChat) {
         timers.forEach { it.cancel() }
         timers = announcements
             .filter { it.value.enable && (it.value.delay > 0 || it.value.repeat > 0) && it.value.appliesTo(serverName) }
-            .map { (key = key, announcement = value) ->
+            .map { [key, announcement] ->
                 plugin.scope.launch {
                     delay(announcement.delay.seconds)
                     do {
@@ -237,7 +232,7 @@ class Announcements(private val plugin: XaliChat) {
     fun announce(key: String, uuid: UUID?, name: String?, respectServers: Boolean): Result {
         val announcement = announcements[key]
         val outcome = check(announcement, plugin.config.data.database.serverName, respectServers, plugin.server.onlinePlayers.isNotEmpty())
-        if (outcome != Result.STARTED || announcement == null) {
+        if (outcome != STARTED || announcement == null) {
             debug("Announcement {0} skipped: {1}", key, outcome)
             return outcome
         }
@@ -310,7 +305,7 @@ class Announcements(private val plugin: XaliChat) {
 
         plugin.logger.info("Announcement $key" + (name ?: uuid)?.let { " for $it" }.orEmpty())
         plugin.scope.launch { play(announcement.actions) }
-        return Result.STARTED
+        return STARTED
     }
 
     /**
@@ -342,11 +337,11 @@ class Announcements(private val plugin: XaliChat) {
 
         /** Decides whether [announcement] may start on [serverName]; pure so it can be tested without a server. */
         internal fun check(announcement: Announcement?, serverName: String, respectServers: Boolean, hasPlayers: Boolean): Result = when {
-            announcement == null -> Result.UNKNOWN
-            !announcement.enable -> Result.DISABLED
-            respectServers && !announcement.appliesTo(serverName) -> Result.SKIPPED_SERVER
-            !hasPlayers -> Result.NOBODY_ONLINE
-            else -> Result.STARTED
+            announcement == null -> UNKNOWN
+            !announcement.enable -> DISABLED
+            respectServers && !announcement.appliesTo(serverName) -> SKIPPED_SERVER
+            !hasPlayers -> NOBODY_ONLINE
+            else -> STARTED
         }
     }
 }

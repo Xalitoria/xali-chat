@@ -35,7 +35,7 @@ class LogPings(
     private val channel = "${settings.prefix}:logs:changed"
     private val id = UUID.randomUUID().toString()
 
-    private val link = RedisLink(settings, listOf(channel), log, "xalichat-log-pings-redis", "log changes are read from the database until it is back", object : RedisLink.Listener {
+    private val link = RedisLink(settings, [channel], log, "xalichat-log-pings-redis", "log changes are read from the database until it is back", object : RedisLink.Listener {
         override fun connected() {
             // Pings from before now were missed, so whatever is shown is worth checking.
             changes.trusted = true
@@ -76,18 +76,17 @@ class LogPings(
         changes.bump()
         if (!active || !running || !scheduled.compareAndSet(false, true)) return
         try {
-            timer.schedule({ scheduled.set(false); publish() }, window, TimeUnit.MILLISECONDS)
+            timer.schedule({
+                scheduled.set(false)
+                val client = link.commands ?: return@schedule log.debug("Not connected to Redis, so the log ping is not sent")
+                try {
+                    client.publish(channel, "$id|$origin")
+                } catch (e: Exception) {
+                    log.debug("Could not send a log ping: ${e.message}")
+                }
+            }, window, TimeUnit.MILLISECONDS)
         } catch (e: Exception) {
             scheduled.set(false)
-        }
-    }
-
-    private fun publish() {
-        val client = link.commands ?: return log.debug("Not connected to Redis, so the log ping is not sent")
-        try {
-            client.publish(channel, "$id|$origin")
-        } catch (e: Exception) {
-            log.debug("Could not send a log ping: ${e.message}")
         }
     }
 

@@ -1,6 +1,11 @@
 package mc.xalitoria.chat.paper.external.protocol
 
-import com.comphenix.protocol.PacketType.Play.Server.*
+import com.comphenix.protocol.PacketType.Play.Server.DISGUISED_CHAT
+import com.comphenix.protocol.PacketType.Play.Server.OPEN_WINDOW
+import com.comphenix.protocol.PacketType.Play.Server.SET_ACTION_BAR_TEXT
+import com.comphenix.protocol.PacketType.Play.Server.SET_SUBTITLE_TEXT
+import com.comphenix.protocol.PacketType.Play.Server.SET_TITLE_TEXT
+import com.comphenix.protocol.PacketType.Play.Server.SYSTEM_CHAT
 import com.comphenix.protocol.events.ListenerPriority
 import com.comphenix.protocol.events.PacketAdapter
 import com.comphenix.protocol.events.PacketEvent

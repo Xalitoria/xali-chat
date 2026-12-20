@@ -11,20 +11,18 @@ class CommandOverridesTest {
     private val yaml = Yaml(configuration = YamlConfiguration(strictMode = false))
 
     @Test
-    fun defaultsEnableEveryCommandOverride() {
+    fun `defaults enable every command override`() {
         val overrides = MainConfig().commandOverrides
         val keys = [
             "chat", "message", "reply", "spam", "ignore", "silence",
             "msgtoggle", "commandspy", "socialspy", "chatlog",
             "broadcast", "gbroadcast", "announce", "gannounce", "nickname",
         ]
-        for (key in keys) {
-            assertTrue(overrides.isEnabled(key), "expected default true for $key")
-        }
+        for (key in keys) assertTrue(overrides.isEnabled(key), "expected default true for $key")
     }
 
     @Test
-    fun partialConfigLeavesUnspecifiedOverridesEnabled() {
+    fun `partial config leaves unspecified overrides enabled`() {
         val config = yaml.decodeFromString(
             MainConfig.serializer(),
             """
@@ -48,7 +46,7 @@ class CommandOverridesTest {
     }
 
     @Test
-    fun defaultSerializationWritesCommandOverridesWithAliasComments() {
+    fun `default serialization writes command overrides with alias comments`() {
         val rendered = yaml.encodeToString(MainConfig.serializer(), MainConfig())
         assertTrue("command-overrides:" in rendered, rendered)
         assertTrue("# /nickname, /nick" in rendered, rendered)
@@ -57,62 +55,29 @@ class CommandOverridesTest {
     }
 
     @Test
-    fun resolveAliasesIncludesPlainLabelsWhenOverrideEnabled() {
-        assertEquals(
-            ["chat", "xchat"],
-            XCommand.resolveAliases("xalichat", ["chat"], overridePlain = true),
-        )
+    fun `resolve aliases includes plain labels when override enabled`() {
+        assertEquals(["chat", "xchat"], XCommand.resolveAliases("xalichat", ["chat"], overridePlain = true))
         assertEquals(
             ["message", "msg", "xmsg", "pm", "xpm", "tell", "xtell", "t", "whisper", "xwhisper", "w"],
             XCommand.resolveAliases("xmessage", ["message", "msg", "pm", "tell", "t", "whisper", "w"], overridePlain = true),
         )
-        assertEquals(
-            ["reply", "r"],
-            XCommand.resolveAliases("xreply", ["reply", "r"], overridePlain = true),
-        )
-        assertEquals(
-            ["nickname", "nick", "xnick"],
-            XCommand.resolveAliases("xnickname", ["nickname", "nick"], overridePlain = true),
-        )
-        assertEquals(
-            ["ignore"],
-            XCommand.resolveAliases("xignore", ["ignore"], overridePlain = true),
-        )
-        assertEquals(
-            [],
-            XCommand.resolveAliases("xview", [], overridePlain = true),
-        )
+        assertEquals(["reply", "r"], XCommand.resolveAliases("xreply", ["reply", "r"], overridePlain = true))
+        assertEquals(["nickname", "nick", "xnick"], XCommand.resolveAliases("xnickname", ["nickname", "nick"], overridePlain = true))
+        assertEquals(["ignore"], XCommand.resolveAliases("xignore", ["ignore"], overridePlain = true))
+        assertEquals([], XCommand.resolveAliases("xview", [], overridePlain = true))
     }
 
     @Test
-    fun resolveAliasesKeepsOnlyXPrefixedLabelsWhenOverrideDisabled() {
-        assertEquals(
-            ["xchat"],
-            XCommand.resolveAliases("xalichat", ["chat"], overridePlain = false),
-        )
+    fun `resolve aliases keeps only x-prefixed labels when override disabled`() {
+        assertEquals(["xchat"], XCommand.resolveAliases("xalichat", ["chat"], overridePlain = false))
         assertEquals(
             ["xmsg", "xpm", "xtell", "xwhisper"],
             XCommand.resolveAliases("xmessage", ["message", "msg", "pm", "tell", "t", "whisper", "w"], overridePlain = false),
         )
-        assertEquals(
-            [],
-            XCommand.resolveAliases("xreply", ["reply", "r"], overridePlain = false),
-        )
-        assertEquals(
-            ["xnick"],
-            XCommand.resolveAliases("xnickname", ["nickname", "nick"], overridePlain = false),
-        )
-        assertEquals(
-            ["xbcast", "xbc"],
-            XCommand.resolveAliases("xbroadcast", ["broadcast", "bcast", "bc"], overridePlain = false),
-        )
-        assertEquals(
-            [],
-            XCommand.resolveAliases("xignore", ["ignore"], overridePlain = false),
-        )
-        assertEquals(
-            [],
-            XCommand.resolveAliases("xview", [], overridePlain = false),
-        )
+        assertEquals([], XCommand.resolveAliases("xreply", ["reply", "r"], overridePlain = false))
+        assertEquals(["xnick"], XCommand.resolveAliases("xnickname", ["nickname", "nick"], overridePlain = false))
+        assertEquals(["xbcast", "xbc"], XCommand.resolveAliases("xbroadcast", ["broadcast", "bcast", "bc"], overridePlain = false))
+        assertEquals([], XCommand.resolveAliases("xignore", ["ignore"], overridePlain = false))
+        assertEquals([], XCommand.resolveAliases("xview", [], overridePlain = false))
     }
 }

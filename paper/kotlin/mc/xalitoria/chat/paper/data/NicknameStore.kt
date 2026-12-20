@@ -3,6 +3,7 @@ package mc.xalitoria.chat.paper.data
 import com.xalitoria.util.message.PLAIN
 import com.xalitoria.util.message.toComponent
 import mc.xalitoria.chat.paper.XaliChat
+import mc.xalitoria.chat.paper.data.NicknameBackend.WriteResult
 import mc.xalitoria.chat.paper.data.db.repository.NicknameRepository
 import mc.xalitoria.chat.paper.external.CmiNicknameBackend
 import mc.xalitoria.chat.paper.external.EssentialsNicknameBackend
@@ -20,9 +21,9 @@ enum class NicknameProvider(val pluginName: String?, val displayName: String) {
 
 /** Picks the nickname provider for the given set of enabled plugin names. */
 fun selectNicknameProvider(enabledPlugins: Set<String>): NicknameProvider = when {
-    "Essentials" in enabledPlugins -> NicknameProvider.ESSENTIALS
-    "CMI" in enabledPlugins -> NicknameProvider.CMI
-    else -> NicknameProvider.LOCAL
+    "Essentials" in enabledPlugins -> ESSENTIALS
+    "CMI" in enabledPlugins -> CMI
+    else -> LOCAL
 }
 
 /**
@@ -129,14 +130,14 @@ object LocalNicknameBackend : NicknameBackend {
         target: OfflinePlayer,
         nickname: String,
         plain: String,
-    ): NicknameBackend.WriteResult {
+    ): WriteResult {
         NicknameRepository.set(target.uniqueId, nickname, plain)
-        return NicknameBackend.WriteResult.Saved(nickname)
+        return WriteResult.Saved(nickname)
     }
 
-    override suspend fun clear(sender: CommandSender, target: OfflinePlayer): NicknameBackend.WriteResult {
+    override suspend fun clear(sender: CommandSender, target: OfflinePlayer): WriteResult {
         NicknameRepository.clear(target.uniqueId)
-        return NicknameBackend.WriteResult.Saved(null)
+        return WriteResult.Saved(null)
     }
 }
 

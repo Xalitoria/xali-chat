@@ -1,19 +1,21 @@
 package mc.xalitoria.chat.paper.command
 
-import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
-import com.xalitoria.chat.protocol.Message
 import com.xalitoria.chat.spy.SpyPriority
-import com.xalitoria.util.bukkit.findKnownPlayer
-import com.xalitoria.util.bukkit.findOnlinePlayer
-import com.xalitoria.util.bukkit.hasAnyPermission
-import com.xalitoria.util.bukkit.nameOrId
-import com.xalitoria.util.bukkit.runOwned
-import com.xalitoria.util.message.*
+import com.xalitoria.util.message.GCOMP
+import com.xalitoria.util.message.fail
+import com.xalitoria.util.message.send
+import com.xalitoria.util.message.warn
+import com.xalitoria.util.paper.findKnownPlayer
+import com.xalitoria.util.paper.findOnlinePlayer
+import com.xalitoria.util.paper.hasAnyPermission
+import com.xalitoria.util.paper.nameOrId
+import com.xalitoria.util.paper.runOwned
 import com.xalitoria.util.serial.toUuidOrNull
 import io.papermc.paper.command.brigadier.CommandSourceStack
-import io.papermc.paper.command.brigadier.Commands
+import io.papermc.paper.command.brigadier.Commands.argument
+import io.papermc.paper.command.brigadier.Commands.literal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mc.xalitoria.chat.paper.XaliChat
@@ -29,10 +31,19 @@ import mc.xalitoria.chat.paper.external.StaffHook
 import mc.xalitoria.chat.paper.external.VanishAPI
 import mc.xalitoria.chat.paper.modal.command.XCommand
 import mc.xalitoria.chat.paper.modal.ic.Interactives
-import mc.xalitoria.chat.paper.util.*
+import mc.xalitoria.chat.paper.util.CharacterCheck
+import mc.xalitoria.chat.paper.util.CharacterRule
+import mc.xalitoria.chat.paper.util.PrivateMessageFormat
+import mc.xalitoria.chat.paper.util.PrivateMessageGates
+import mc.xalitoria.chat.paper.util.ReplyTracker
+import mc.xalitoria.chat.paper.util.SpyNotifier
+import mc.xalitoria.chat.paper.util.SpyPriorities
+import mc.xalitoria.chat.paper.util.checkCharacters
+import mc.xalitoria.chat.paper.util.resolvePlaceholders
+import mc.xalitoria.chat.paper.util.suggestOnlinePlayers
+import net.xalitoria.staff.StaffChannel
 import org.bukkit.command.CommandSender
 import org.bukkit.command.ConsoleCommandSender
-import net.xalitoria.staff.StaffChannel
 import org.bukkit.entity.Player
 import java.util.UUID
 
@@ -41,32 +52,14 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
     override val description: String = "Private message command"
     override val mainCommand = "xmessage"
     override val aliases: List<String> = ["message", "msg", "pm", "tell", "t", "whisper", "w"]
-    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
-        .literal(mainCommand)
+    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = literal(mainCommand)
         .requires { it.sender.hasPermission(Permissions.MESSAGE) }
-        .executes { ctx ->
-            val sender = ctx.source.sender
-            if (sender.hasPermission(Permissions.MESSAGE)) sender send msg.usage(mainCommand) else sender fail noPermission
-            Command.SINGLE_SUCCESS
-        }
-        .then(Commands
-            .argument("target", StringArgumentType.word())
+        .executor { sender -> if (sender.hasPermission(Permissions.MESSAGE)) sender send msg.usage(mainCommand) else sender fail noPermission }
+        .then(argument("target", StringArgumentType.word())
             .suggestOnlinePlayers(plugin.server)
-            .executes { ctx ->
-                val sender = ctx.source.sender
-                if (sender.hasPermission(Permissions.MESSAGE)) sender send msg.usage(mainCommand) else sender fail noPermission
-                Command.SINGLE_SUCCESS
-            }
-            .then(Commands
-                .argument("message", StringArgumentType.greedyString())
-                .executes { ctx ->
-                    send(
-                        ctx.source.sender,
-                        StringArgumentType.getString(ctx, "target"),
-                        StringArgumentType.getString(ctx, "message")
-                    )
-                    Command.SINGLE_SUCCESS
-                }
+            .executor { sender -> if (sender.hasPermission(Permissions.MESSAGE)) sender send msg.usage(mainCommand) else sender fail noPermission }
+            .then(argument("message", StringArgumentType.greedyString())
+                .executor { send(it, getArgument("target", String::class.java), getArgument("message", String::class.java)) }
             )
         )
 
@@ -77,8 +70,7 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
     fun send(sender: CommandSender, receiverName: String, message: String) {
         if (!sender.hasPermission(Permissions.MESSAGE)) {
             debug("/xmessage denied for {0}: missing xalichat.message", sender.name)
-            sender fail noPermission
-            return
+            return sender fail noPermission
         }
         // Players only: the console may write what it likes.
         var message = message
@@ -88,18 +80,14 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 CharacterCheck.Allowed, is CharacterCheck.Alerted -> {}
                 is CharacterCheck.Strip -> {
                     val stripped = CharacterRule.strip(message, check.remove).trim()
-                    if (stripped.isEmpty()) {
-                        sender fail messages.blocked(check.characters)
-                        return
-                    }
+                    if (stripped.isEmpty()) return sender fail messages.blocked(check.characters)
                     debug("/xmessage from {0} had characters removed: {1}", sender.name, check.characters)
                     sender warn messages.stripped(check.characters)
                     message = stripped
                 }
                 is CharacterCheck.Block -> {
                     debug("/xmessage from {0} blocked for characters: {1}", sender.name, check.characters)
-                    sender fail messages.blocked(check.characters)
-                    return
+                    return sender fail messages.blocked(check.characters)
                 }
             }
         }
@@ -115,13 +103,11 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
         val exact = plugin.server.findOnlinePlayer(receiverName)
         if (exact != null && !VanishAPI.canSee(sender, exact)) {
             debug("/xmessage {0} -> {1}: target is vanished", sender.name, exact.name)
-            sender fail msg.targetOffline(exact.name)
-            return
+            return sender fail msg.targetOffline(exact.name)
         }
-        val target: CommandSender? =
-            exact
-                ?: plugin.server.matchPlayer(receiverName).firstOrNull { VanishAPI.canSee(sender, it) }
-                ?: plugin.server.consoleSender.takeIf { receiverName.lowercase() in ["console", "server"] }
+        val target: CommandSender? = exact
+            ?: plugin.server.matchPlayer(receiverName).firstOrNull { VanishAPI.canSee(sender, it) }
+            ?: plugin.server.consoleSender.takeIf { receiverName.lowercase() in ["console", "server"] }
 
         debug(
             "/xmessage {0} -> {1}: resolved to {2}",
@@ -130,12 +116,9 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
         when (target) {
             sender -> sender fail msg.self
             is ConsoleCommandSender -> {
-                if (!sender.hasAnyPermission(Permissions.MESSAGE, ["console", "server"])) {
-                    sender fail noPermission
-                    return
-                }
+                if (!sender.hasAnyPermission(Permissions.MESSAGE, ["console", "server"])) return sender fail noPermission
                 val links = sender.mayLink(Permissions.FORMAT_MESSAGE)
-                val tokens = expandInteractive(sender, message, allowSnapshots = true)
+                val tokens = expandInteractive(sender, message, allowSnapshots = true, allowedViewers = setOfNotNull((sender as? Player)?.uniqueId))
                 val body = if (tokens.isEmpty) null else PrivateMessageFormat.body(message, links, tokens)
                 if (body != null) {
                     StaffHook.sendComponent(sender, StaffChannel.SOCIAL_SPY, PrivateMessageFormat.compose(body) { sentinel ->
@@ -158,23 +141,24 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
             is Player -> {
                 if (sender is Player && IgnoreCache.hidesFrom(target.uniqueId, sender)) {
                     debug("/xmessage {0} -> {1} blocked: target ignores sender", sender.name, target.name)
-                    sender fail cmdMsg.ignore.blockedByTarget
-                    return
+                    return sender fail cmdMsg.ignore.blockedByTarget
                 }
                 if (!sender.hasPermission(Permissions.BYP_MSG_IGNORE) && !PrivateMessageGates.allows((sender as? Player)?.uniqueId, target)) {
                     debug("/xmessage {0} -> {1} declined by a message gate", sender.name, target.name)
-                    sender fail msg.declined(target.name)
-                    return
+                    return sender fail msg.declined(target.name)
                 }
                 if (SettingCache.isEnabled(target.uniqueId, Setting.MUTE_MESSAGES) && sender is Player && !sender.hasPermission(Permissions.BYP_MSG_IGNORE)) {
                     debug("/xmessage {0} -> {1} declined: target turned private messages off", sender.name, target.name)
-                    sender fail msg.declined(target.name)
-                    return
+                    return sender fail msg.declined(target.name)
                 }
                 // Placeholders always describe the *other* party, as seen by the reader.
                 // Whether the addresses in the text are links is the sender's permission, for both of them.
                 val links = sender.mayLink(Permissions.FORMAT_MESSAGE)
-                val tokens = expandInteractive(sender, message, allowSnapshots = true)
+                val allowedViewers = buildSet {
+                    if (sender is Player) add(sender.uniqueId)
+                    add(target.uniqueId)
+                }
+                val tokens = expandInteractive(sender, message, allowSnapshots = true, allowedViewers = allowedViewers)
                 val body = if (tokens.isEmpty) null else PrivateMessageFormat.body(message, links, tokens)
                 val senderName = sender.name
                 val targetName = target.name
@@ -204,32 +188,21 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 ReplyTracker.remember(target, sender.name)
                 val priority = SpyPriorities.of(sender, target, SpyPriority.Kind.SOCIAL)
                 record(sender, target.uniqueId, target.name, typed, priority)
-                SpyNotifier.notify(plugin, sender.name, target.name, message, priority, subject = sender as? Player, body = body) {
-                    it.uniqueId == (sender as? Player)?.uniqueId || it.uniqueId == target.uniqueId
+                SpyNotifier.notify(plugin, sender.name, target.name, message, priority, subject = senderPlayer, body = body) {
+                    it.uniqueId == senderPlayer?.uniqueId || it.uniqueId == target.uniqueId
                 }
             }
             else -> {
                 // Not online here: ask the proxy, which passes it to the server they are on. Without an
                 // answer it is "offline" if seen before, else unknown.
                 val known = plugin.server.findKnownPlayer(receiverName)
-                if (known == null && receiverName.toUuidOrNull() != null) {
-                    sender fail msg.targetInvalid(receiverName)
-                    return
-                }
+                if (known == null && receiverName.toUuidOrNull() != null) return sender fail msg.targetInvalid(receiverName)
                 val proxyName = known?.name ?: receiverName
                 if (!plugin.config.data.crossServerMessages) {
                     debug("/xmessage {0}: {1} not online here and cross-server messages are off", sender.name, proxyName)
-                    sender fail
-                        if (known != null) msg.targetOffline(known.nameOrId)
-                        else msg.targetInvalid(receiverName)
-                    return
+                    return sender fail if (known != null) msg.targetOffline(known.nameOrId) else msg.targetInvalid(receiverName)
                 }
-                debug(
-                    "/xmessage {0}: {1} not online here, sending through the proxy (known={2})",
-                    sender.name,
-                    proxyName,
-                    known != null
-                )
+                debug("/xmessage {0}: {1} not online here, sending through the proxy (known={2})", sender.name, proxyName, known != null)
 
                 val bypassIgnore = sender.hasPermission(Permissions.BYP_MSG_IGNORE)
                 val seesVanished = VanishAPI.seesVanished(sender)
@@ -237,7 +210,6 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                 val links = sender.mayLink(Permissions.FORMAT_MESSAGE)
                 val tokens = expandInteractive(sender, message, allowSnapshots = false)
                 val body = if (tokens.isEmpty) null else PrivateMessageFormat.body(message, links, tokens)
-                val bodyJson = body?.let(GCOMP::serialize)
                 plugin.scope.launch(Dispatchers.Default) {
                     val ack = plugin.messenger.whisper(
                         sender, proxyName, message,
@@ -245,13 +217,13 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                         seesVanished = seesVanished,
                         priority = senderPriority,
                         links = links,
-                        bodyJson = bodyJson,
+                        bodyJson = body?.let(GCOMP::serialize),
                     )
 
                     sender.runOwned(plugin) {
                         debug("Proxy whisper to {0}: {1}", proxyName, ack?.status)
                         when (ack?.status) {
-                            Message.WhisperAck.Status.DELIVERED -> {
+                            DELIVERED -> {
                                 val name = ack.name ?: proxyName
                                 if (body != null) {
                                     StaffHook.sendComponent(sender, StaffChannel.SOCIAL_SPY, PrivateMessageFormat.compose(body) { sentinel ->
@@ -268,11 +240,9 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
                                     it.uniqueId == (sender as? Player)?.uniqueId
                                 }
                             }
-                            Message.WhisperAck.Status.IGNORED -> sender fail cmdMsg.ignore.blockedByTarget
-                            Message.WhisperAck.Status.DECLINED -> sender fail msg.declined(ack.name ?: proxyName)
-                            else -> sender fail
-                                if (known != null) msg.targetOffline(known.nameOrId)
-                                else msg.targetInvalid(receiverName)
+                            IGNORED -> sender fail cmdMsg.ignore.blockedByTarget
+                            DECLINED -> sender fail msg.declined(ack.name ?: proxyName)
+                            else -> sender fail if (known != null) msg.targetOffline(known.nameOrId) else msg.targetInvalid(receiverName)
                         }
                     }
                 }
@@ -281,9 +251,14 @@ object MessageCommand : XCommand(XaliChat.INSTANCE) {
     }
 
     /** Expands configured interactive chat tokens for a player's private message when enabled in config. */
-    private fun expandInteractive(sender: CommandSender, message: String, allowSnapshots: Boolean): Interactives.Expansion =
+    private fun expandInteractive(
+        sender: CommandSender,
+        message: String,
+        allowSnapshots: Boolean,
+        allowedViewers: Set<UUID>? = null,
+    ): Interactives.Expansion =
         if (sender is Player && plugin.config.data.interactiveChat.privateMessages) {
-            plugin.interactive.expand(sender, message, allowSnapshots = allowSnapshots)
+            plugin.interactive.expand(sender, message, allowSnapshots = allowSnapshots, allowedViewers = allowedViewers)
         } else {
             Interactives.Expansion.EMPTY
         }

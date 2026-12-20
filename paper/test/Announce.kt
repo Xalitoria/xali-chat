@@ -2,6 +2,7 @@ import com.xalitoria.chat.announce.Announcement
 import com.xalitoria.util.config.YamlFile
 import mc.xalitoria.chat.paper.data.config.MessageConfig
 import mc.xalitoria.chat.paper.modal.announce.Announcements
+import mc.xalitoria.chat.paper.modal.announce.Announcements.Result
 import java.nio.file.Files
 import kotlin.io.path.writeText
 import kotlin.test.Test
@@ -9,31 +10,29 @@ import kotlin.test.assertEquals
 
 class Announce {
     @Test
-    fun checkDecidesWhetherAnAnnouncementCanStart() {
+    fun `check decides whether an announcement can start`() {
         val enabled = Announcement(enable = true, servers = ["lobby"])
         val disabled = Announcement(enable = false, servers = ["lobby"])
 
-        assertEquals(Announcements.Result.UNKNOWN, Announcements.check(null, "lobby", respectServers = false, hasPlayers = false))
-        assertEquals(Announcements.Result.DISABLED, Announcements.check(disabled, "survival", respectServers = true, hasPlayers = false))
-        assertEquals(Announcements.Result.SKIPPED_SERVER, Announcements.check(enabled, "survival", respectServers = true, hasPlayers = false))
-        assertEquals(Announcements.Result.NOBODY_ONLINE, Announcements.check(enabled, "survival", respectServers = false, hasPlayers = false))
-        assertEquals(Announcements.Result.NOBODY_ONLINE, Announcements.check(enabled, "lobby", respectServers = true, hasPlayers = false))
-        assertEquals(Announcements.Result.STARTED, Announcements.check(enabled, "lobby", respectServers = true, hasPlayers = true))
-        assertEquals(Announcements.Result.STARTED, Announcements.check(enabled, "survival", respectServers = false, hasPlayers = true))
+        assertEquals(Result.UNKNOWN, Announcements.check(null, "lobby", respectServers = false, hasPlayers = false))
+        assertEquals(Result.DISABLED, Announcements.check(disabled, "survival", respectServers = true, hasPlayers = false))
+        assertEquals(Result.SKIPPED_SERVER, Announcements.check(enabled, "survival", respectServers = true, hasPlayers = false))
+        assertEquals(Result.NOBODY_ONLINE, Announcements.check(enabled, "survival", respectServers = false, hasPlayers = false))
+        assertEquals(Result.NOBODY_ONLINE, Announcements.check(enabled, "lobby", respectServers = true, hasPlayers = false))
+        assertEquals(Result.STARTED, Announcements.check(enabled, "lobby", respectServers = true, hasPlayers = true))
+        assertEquals(Result.STARTED, Announcements.check(enabled, "survival", respectServers = false, hasPlayers = true))
     }
 
     @Test
-    fun olderLanguageFilesKeepDefaultsForEmptyServerMessages() {
+    fun `older language files keep defaults for empty server messages`() {
         val folder = Files.createTempDirectory("chat-lang")
         try {
             val file = folder.resolve("en-us.yml")
-            file.writeText(
-                """
+            file.writeText("""
                 commands:
                   announce:
                     played-for-all: "Ran {0}"
-                """.trimIndent() + "\n",
-            )
+            """.trimIndent() + "\n")
             val loaded = YamlFile(file, MessageConfig.serializer(), ::MessageConfig)
             loaded.load()
             val msg = loaded.data.commands.announce
@@ -45,8 +44,7 @@ class Announce {
             assertEquals("Nobody is online here, so the broadcast was not sent.", bcast.nobodyOnline)
             assertEquals("A global broadcast needs a player online here to carry it, so it was not sent anywhere.", bcast.nobodyToCarry)
 
-            file.writeText(
-                """
+            file.writeText("""
                 commands:
                   announce:
                     nobody-online: "Empty: {0}"
@@ -55,8 +53,7 @@ class Announce {
                   broadcast:
                     nobody-online: "Empty broadcast"
                     nobody-to-carry: "No broadcast carrier"
-                """.trimIndent() + "\n",
-            )
+            """.trimIndent() + "\n")
             loaded.load()
             assertEquals("Empty: welcome", loaded.data.commands.announce.nobodyOnline("welcome"))
             assertEquals("No carrier: welcome", loaded.data.commands.announce.nobodyToCarry("welcome"))

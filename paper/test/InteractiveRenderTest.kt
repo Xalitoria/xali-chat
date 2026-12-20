@@ -6,6 +6,7 @@ import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InventorySnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemModelRenderer
 import mc.xalitoria.chat.paper.modal.ic.MinecraftAssets
+import mc.xalitoria.chat.paper.modal.ic.MinecraftAssets.ResolvedModel
 import mc.xalitoria.chat.paper.modal.ic.MinecraftFont
 import mc.xalitoria.chat.paper.modal.ic.MinecraftImages
 import net.kyori.adventure.key.Key
@@ -14,6 +15,7 @@ import net.kyori.adventure.text.TextComponent
 import net.kyori.adventure.text.format.NamedTextColor
 import net.kyori.adventure.text.format.ShadowColor
 import net.kyori.adventure.text.format.TextDecoration
+import org.junit.Assume.assumeTrue
 import java.awt.Color
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
@@ -28,11 +30,10 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import org.junit.Assume.assumeTrue
 
 class InteractiveRenderTest {
     @Test
-    fun syntheticPackResolvesModelsTranslationsAndRendersAllPngs() {
+    fun `synthetic pack resolves models translations and renders all PNGs`() {
         val pack = Files.createTempFile("xalichat-test-pack", ".zip")
         try {
             writeSyntheticPack(pack)
@@ -48,18 +49,18 @@ class InteractiveRenderTest {
                 // 2D layered item resolution + range_dispatch custom_model_data override
                 val normalSword = assets.resolveItemModel("minecraft:diamond_sword")
                 assertNotNull(normalSword)
-                assertTrue(normalSword is MinecraftAssets.ResolvedModel.Flat)
+                assertTrue(normalSword is ResolvedModel.Flat)
                 assertEquals(["minecraft:item/diamond_sword"], normalSword.layers)
 
                 val customSword = assets.resolveItemModel("minecraft:diamond_sword", customModelData = 100.0)
                 assertNotNull(customSword)
-                assertTrue(customSword is MinecraftAssets.ResolvedModel.Flat)
+                assertTrue(customSword is ResolvedModel.Flat)
                 assertEquals(["minecraft:item/ruby_sword"], customSword.layers)
 
                 // 3D cube block resolution (cube_bottom_top parent chain)
                 val grass = assets.resolveItemModel("minecraft:grass_block")
                 assertNotNull(grass)
-                assertTrue(grass is MinecraftAssets.ResolvedModel.Cube)
+                assertTrue(grass is ResolvedModel.Cube)
                 assertEquals("minecraft:block/grass_top", grass.top)
                 assertEquals("minecraft:block/grass_side", grass.left)
                 assertEquals("minecraft:block/grass_side", grass.right)
@@ -154,7 +155,7 @@ class InteractiveRenderTest {
     }
 
     @Test
-    fun rendersHeadlessWithoutFontconfigOrAssets() {
+    fun `renders headless without fontconfig or assets`() {
         val prevAvailable = MinecraftFont.awtFontsAvailable
         try {
             MinecraftFont.awtFontsAvailable = true
@@ -191,15 +192,13 @@ class InteractiveRenderTest {
             // Full tooltip rendering with empty assets and AWT disabled must succeed cleanly.
             MinecraftAssets().use { emptyAssets ->
                 val images = MinecraftImages(emptyAssets)
-                val tipPng = images.renderTooltip(
-                    [
-                        Component.text("Diamond Hoe", NamedTextColor.AQUA),
-                        Component.text("Efficiency IV", NamedTextColor.GRAY),
-                        Component.text("Replanter I", NamedTextColor.GREEN),
-                        Component.text("⁎ Replants crops when you break them.", NamedTextColor.GRAY),
-                        Component.text("ʀᴜʙʏ Special • ∞", NamedTextColor.YELLOW),
-                    ]
-                )
+                val tipPng = images.renderTooltip([
+                    Component.text("Diamond Hoe", NamedTextColor.AQUA),
+                    Component.text("Efficiency IV", NamedTextColor.GRAY),
+                    Component.text("Replanter I", NamedTextColor.GREEN),
+                    Component.text("⁎ Replants crops when you break them.", NamedTextColor.GRAY),
+                    Component.text("ʀᴜʙʏ Special • ∞", NamedTextColor.YELLOW),
+                ])
                 val tipImg = ImageIO.read(ByteArrayInputStream(tipPng))
                 assertTrue(tipImg.width > 100 && tipImg.height > 80)
                 assertTrue(hasVisiblePixels(tipImg))
@@ -210,7 +209,7 @@ class InteractiveRenderTest {
     }
 
     @Test
-    fun loadsFontProvidersAcrossOverlayAndVanillaPacks() {
+    fun `loads font providers across overlay and vanilla packs`() {
         val vanilla = Files.createTempFile("xalichat-vanilla-fonts", ".zip")
         val overlay = Files.createTempFile("xalichat-overlay-fonts", ".zip")
         val prevAvailable = MinecraftFont.awtFontsAvailable
@@ -295,16 +294,10 @@ class InteractiveRenderTest {
 
                 // Render a tooltip combining all of them without fontconfig.
                 val images = MinecraftImages(assets)
-                val tipImg = ImageIO.read(
-                    ByteArrayInputStream(
-                        images.renderTooltip(
-                            [
-                                Component.text("\uE001 A \u204E \u00C0 \uD83D\uDD25 ")
-                                    .append(Component.text("\uE002").font(Key.key("custom", "icons"))),
-                            ]
-                        )
-                    )
-                )
+                val tipImg = ImageIO.read(ByteArrayInputStream(images.renderTooltip([
+                    Component.text("\uE001 A \u204E \u00C0 \uD83D\uDD25 ")
+                        .append(Component.text("\uE002").font(Key.key("custom", "icons"))),
+                ])))
                 assertTrue(tipImg.width > 60 && tipImg.height > 20)
             }
         } finally {
@@ -315,7 +308,7 @@ class InteractiveRenderTest {
     }
 
     @Test
-    fun rendersNexo3dElementsCompositeSelectConditionTintsAndOverlays() {
+    fun `renders Nexo 3D elements composite select condition tints and overlays`() {
         val prevAvailable = MinecraftFont.awtFontsAvailable
         try {
             MinecraftFont.awtFontsAvailable = false
@@ -582,7 +575,7 @@ class InteractiveRenderTest {
     }
 
     @Test
-    fun rendersNexoGlyphsShadowColorNegativeShiftsTallBadgesAndSanitizesDiscord() {
+    fun `renders Nexo glyphs shadow color negative shifts tall badges and sanitizes Discord`() {
         val prevAvailable = MinecraftFont.awtFontsAvailable
         try {
             MinecraftFont.awtFontsAvailable = false
@@ -666,7 +659,7 @@ class InteractiveRenderTest {
     }
 
     @Test
-    fun rendersWithRealClientJarWhenAvailable() {
+    fun `renders with real client jar when available`() {
         val path = System.getenv("XALI_CLIENT_JAR")
         assumeTrue("XALI_CLIENT_JAR is not set", path != null)
         val localJar = Path.of(path)
@@ -735,22 +728,274 @@ class InteractiveRenderTest {
                 val tipImg = ImageIO.read(ByteArrayInputStream(images.renderTooltip(sword.tooltipLines)))
                 assertTrue(tipImg.width > 80 && tipImg.height > 40)
 
-                val enderImg = ImageIO.read(
-                    ByteArrayInputStream(
-                        images.renderContainerGui(
-                            ContainerSnapshot(
-                                title = Component.text("Ender Chest"),
-                                rows = 3,
-                                slots = mapOf(0 to sword, 1 to grass),
-                            )
-                        )
-                    )
-                )
+                val enderImg = ImageIO.read(ByteArrayInputStream(images.renderContainerGui(ContainerSnapshot(
+                    title = Component.text("Ender Chest"),
+                    rows = 3,
+                    slots = mapOf(0 to sword, 1 to grass),
+                ))))
                 assertEquals(352, enderImg.width)
                 assertTrue(enderImg.height > 120)
+
+                // Real vanilla trimmed netherite chestplate must synthesize paletted_permutations trim texture (no magenta checkerboard).
+                assertNotNull(assets.texture("minecraft:trims/items/chestplate_trim_diamond"))
+                val trimmedChestplate = ItemSnapshot(
+                    materialKey = "minecraft:netherite_chestplate",
+                    itemModelKey = "minecraft:netherite_chestplate",
+                    customModelData = null,
+                    amount = 1,
+                    displayName = Component.translatable("item.minecraft.netherite_chestplate", NamedTextColor.AQUA),
+                    tooltipLines = [
+                        Component.translatable("item.minecraft.netherite_chestplate", NamedTextColor.AQUA),
+                        Component.text("§z", NamedTextColor.DARK_PURPLE)
+                            .append(Component.text("* ", NamedTextColor.DARK_RED))
+                            .append(Component.text("Heals when damaged.", NamedTextColor.GRAY)),
+                    ],
+                    hideTooltip = false,
+                    accentColor = Color(0x55FFFF),
+                    tintColor = null,
+                    enchanted = true,
+                    damage = 0,
+                    maxDamage = 592,
+                    trimMaterial = "minecraft:diamond",
+                )
+                val chestImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(trimmedChestplate, 48)))
+                assertEquals(48, chestImg.width)
+                assertTrue(hasVisiblePixels(chestImg))
+                // Corner (0, 0) of a chestplate sprite must remain transparent (not overwritten by an opaque missing-texture quad).
+                assertEquals(0, (chestImg.getRGB(0, 0) ushr 24) and 0xFF, "Trimmed armor corner must be transparent")
+                assertEquals("* Heals when damaged.", assets.font().plainText(trimmedChestplate.tooltipLines[1]))
             }
         } finally {
             MinecraftFont.awtFontsAvailable = prevAvailable
+        }
+    }
+
+    @Test
+    fun `renders trimmed armor via paletted permutations and skips missing flat overlays`() {
+        fun pngBytes(img: BufferedImage): ByteArray {
+            val out = ByteArrayOutputStream()
+            ImageIO.write(img, "png", out)
+            return out.toByteArray()
+        }
+
+        val baseArmor = BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB).apply {
+            for (y in 3..12) for (x in 3..12) setRGB(x, y, Color(0x44, 0x3A, 0x3B).rgb)
+        }
+        val trimTemplate = BufferedImage(16, 16, BufferedImage.TYPE_INT_ARGB).apply {
+            for (x in 5..10) setRGB(x, 6, Color(0x80, 0x80, 0x80).rgb)
+            for (x in 5..10) setRGB(x, 9, Color(0x40, 0x40, 0x40).rgb)
+        }
+        val keyPalette = BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB).apply {
+            setRGB(0, 0, Color(0x80, 0x80, 0x80).rgb)
+            setRGB(1, 0, Color(0x40, 0x40, 0x40).rgb)
+        }
+        val diamondPalette = BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB).apply {
+            setRGB(0, 0, Color(0x6E, 0xEC, 0xD2).rgb)
+            setRGB(1, 0, Color(0x2C, 0xBA, 0xA8).rgb)
+        }
+        val goldPalette = BufferedImage(2, 1, BufferedImage.TYPE_INT_ARGB).apply {
+            setRGB(0, 0, Color(0xDE, 0xB1, 0x2D).rgb)
+            setRGB(1, 0, Color(0xA1, 0x72, 0x16).rgb)
+        }
+
+        val entries = linkedMapOf(
+            // 26.3-style atlas (textures/palettes/...) + 1.21/26.2-style atlas (textures/trims/color_palettes/...)
+            "assets/minecraft/atlases/items.json" to """
+                {
+                  "sources": [
+                    {
+                      "type": "minecraft:paletted_permutations",
+                      "palette_key": "minecraft:trim_base",
+                      "permutations": { "diamond": "minecraft:trim/diamond" },
+                      "textures": [ "minecraft:trims/items/chestplate_trim" ]
+                    }
+                  ]
+                }
+            """.trimIndent().toByteArray(Charsets.UTF_8),
+            "assets/minecraft/atlases/blocks.json" to """
+                {
+                  "sources": [
+                    {
+                      "type": "paletted_permutations",
+                      "palette_key": "trims/color_palettes/trim_palette",
+                      "permutations": { "gold": "trims/color_palettes/gold" },
+                      "textures": [ "trims/items/chestplate_trim" ]
+                    }
+                  ]
+                }
+            """.trimIndent().toByteArray(Charsets.UTF_8),
+            "assets/minecraft/items/netherite_chestplate.json" to """
+                {
+                  "model": {
+                    "type": "minecraft:select",
+                    "property": "minecraft:trim_material",
+                    "cases": [
+                      { "when": "minecraft:diamond", "model": { "type": "minecraft:model", "model": "minecraft:item/netherite_chestplate_diamond_trim" } },
+                      { "when": "minecraft:gold", "model": { "type": "minecraft:model", "model": "minecraft:item/netherite_chestplate_gold_trim" } },
+                      { "when": "minecraft:unknown_trim", "model": { "type": "minecraft:model", "model": "minecraft:item/netherite_chestplate_missing_trim" } }
+                    ],
+                    "fallback": { "type": "minecraft:model", "model": "minecraft:item/netherite_chestplate" }
+                  }
+                }
+            """.trimIndent().toByteArray(Charsets.UTF_8),
+            "assets/minecraft/models/item/netherite_chestplate.json" to """
+                { "parent": "minecraft:builtin/generated", "textures": { "layer0": "minecraft:item/netherite_chestplate" } }
+            """.trimIndent().toByteArray(Charsets.UTF_8),
+            "assets/minecraft/models/item/netherite_chestplate_diamond_trim.json" to """
+                { "parent": "minecraft:builtin/generated", "textures": { "layer0": "minecraft:item/netherite_chestplate", "layer1": "minecraft:trims/items/chestplate_trim_diamond" } }
+            """.trimIndent().toByteArray(Charsets.UTF_8),
+            "assets/minecraft/models/item/netherite_chestplate_gold_trim.json" to """
+                { "parent": "minecraft:builtin/generated", "textures": { "layer0": "minecraft:item/netherite_chestplate", "layer1": "minecraft:trims/items/chestplate_trim_gold" } }
+            """.trimIndent().toByteArray(Charsets.UTF_8),
+            "assets/minecraft/models/item/netherite_chestplate_missing_trim.json" to """
+                { "parent": "minecraft:builtin/generated", "textures": { "layer0": "minecraft:item/netherite_chestplate", "layer1": "minecraft:trims/items/chestplate_trim_missing" } }
+            """.trimIndent().toByteArray(Charsets.UTF_8),
+            "assets/minecraft/textures/item/netherite_chestplate.png" to pngBytes(baseArmor),
+            "assets/minecraft/textures/trims/items/chestplate_trim.png" to pngBytes(trimTemplate),
+            "assets/minecraft/textures/palettes/trim_base.png" to pngBytes(keyPalette),
+            "assets/minecraft/textures/palettes/trim/diamond.png" to pngBytes(diamondPalette),
+            "assets/minecraft/textures/trims/color_palettes/trim_palette.png" to pngBytes(keyPalette),
+            "assets/minecraft/textures/trims/color_palettes/gold.png" to pngBytes(goldPalette),
+        )
+
+        MinecraftAssets().use { assets ->
+            assets.loadSources(memoryOverlays = ["trim-test" to entries], archivePaths = [])
+            val images = MinecraftImages(assets)
+
+            fun makeChestplate(trim: String) = ItemSnapshot(
+                materialKey = "minecraft:netherite_chestplate",
+                itemModelKey = "minecraft:netherite_chestplate",
+                customModelData = null,
+                amount = 1,
+                displayName = Component.text("Netherite Chestplate"),
+                tooltipLines = [],
+                hideTooltip = false,
+                accentColor = Color.WHITE,
+                tintColor = null,
+                enchanted = false,
+                damage = 0,
+                maxDamage = 592,
+                trimMaterial = trim,
+            )
+
+            // 26.4 / 26.4.1 pack_format resolves to 104 (26.3 stays 97)
+            assertEquals(97, MinecraftAssets.packFormatForVersion("26.3"))
+            assertEquals(104, MinecraftAssets.packFormatForVersion("26.4"))
+            assertEquals(104, MinecraftAssets.packFormatForVersion("26.4.1"))
+
+            // 26.3 palette path (textures/palettes/trim/diamond.png)
+            val diamondImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(makeChestplate("minecraft:diamond"), size = 16)))
+            assertEquals(0, (diamondImg.getRGB(0, 0) ushr 24) and 0xFF, "Transparent corner must not be covered")
+            assertEquals(Color(0x44, 0x3A, 0x3B), Color(diamondImg.getRGB(4, 4), true), "Base chestplate pixel preserved")
+            assertEquals(Color(0x6E, 0xEC, 0xD2), Color(diamondImg.getRGB(7, 6), true), "Diamond trim highlight mapped")
+            assertEquals(Color(0x2C, 0xBA, 0xA8), Color(diamondImg.getRGB(7, 9), true), "Diamond trim shadow mapped")
+
+            // 1.21/26.2 legacy palette path (textures/trims/color_palettes/gold.png)
+            val goldImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(makeChestplate("gold"), size = 16)))
+            assertEquals(Color(0xDE, 0xB1, 0x2D), Color(goldImg.getRGB(7, 6), true), "Legacy gold trim palette mapped")
+
+            // Missing overlay layer1 must not paint a magenta/black checkerboard over valid layer0
+            val missingOverlayImg = ImageIO.read(ByteArrayInputStream(images.renderItemIcon(makeChestplate("minecraft:unknown_trim"), size = 16)))
+            assertEquals(0, (missingOverlayImg.getRGB(0, 0) ushr 24) and 0xFF)
+            assertEquals(Color(0x44, 0x3A, 0x3B), Color(missingOverlayImg.getRGB(7, 6), true), "Missing layer1 must keep layer0 intact")
+        }
+    }
+
+    @Test
+    fun `consumes legacy section codes and unknown markers like AdvancedEnchantments`() {
+        val font = MinecraftFont()
+
+        // AdvancedEnchantments prepends `§z` to enchant description lore lines; Minecraft's StringDecomposer eats `§z`.
+        val aeSplit = Component.text("\u00A7z", NamedTextColor.DARK_PURPLE)
+            .append(Component.text("* ", NamedTextColor.DARK_RED))
+            .append(Component.text("Heals when damaged.", NamedTextColor.GRAY))
+        assertEquals("* Heals when damaged.", font.plainText(aeSplit))
+        val splitRuns = font.flatten(aeSplit)
+        assertEquals(2, splitRuns.size)
+        assertEquals("* ", splitRuns[0].text)
+        assertEquals(Color(NamedTextColor.DARK_RED.value()), splitRuns[0].color)
+        assertEquals("Heals when damaged.", splitRuns[1].text)
+        assertEquals(Color(NamedTextColor.GRAY.value()), splitRuns[1].color)
+
+        // Inline legacy section codes, Spigot hex, decorations, reset, unknown §z, and trailing §.
+        val inline = Component.text(
+            "\u00A7z\u00A74\u00A7l*\u00A7r \u00A7x\u00A71\u00A72\u00A73\u00A74\u00A75\u00A76Hex\u00A77 Gray\u00A7",
+            NamedTextColor.DARK_PURPLE,
+        )
+        assertEquals("* Hex Gray", font.plainText(inline))
+        val inlineRuns = font.flatten(inline)
+        assertEquals(4, inlineRuns.size)
+        assertEquals("*", inlineRuns[0].text)
+        assertEquals(Color(NamedTextColor.DARK_RED.value()), inlineRuns[0].color)
+        assertTrue(inlineRuns[0].bold)
+        assertEquals(" ", inlineRuns[1].text)
+        assertEquals(Color(NamedTextColor.DARK_PURPLE.value()), inlineRuns[1].color)
+        assertTrue(!inlineRuns[1].bold)
+        assertEquals("Hex", inlineRuns[2].text)
+        assertEquals(Color(0x12, 0x34, 0x56), inlineRuns[2].color)
+        assertEquals(" Gray", inlineRuns[3].text)
+        assertEquals(Color(NamedTextColor.GRAY.value()), inlineRuns[3].color)
+
+        // Plain-text Discord sanitizer also strips stray §z / legacy codes.
+        assertEquals("Excalibur", NexoHook.sanitizeDiscordText("\u00A7z\u00A7cExcalibur\u00A7"))
+    }
+
+    @Test
+    fun `hostile tooltip spaces deep components and composite bombs are bounded`() {
+        val pack = Files.createTempFile("xalichat-dos-pack", ".zip")
+        try {
+            val childJson = """{"type":"minecraft:model","model":"minecraft:item/diamond_sword"}"""
+            fun compositeTree(depth: Int): String =
+                if (depth == 0) childJson
+                else {
+                    val sub = compositeTree(depth - 1)
+                    """{"type":"minecraft:composite","models":[$sub,$sub]}"""
+                }
+            ZipOutputStream(Files.newOutputStream(pack)).use { zip ->
+                zip.putNextEntry(ZipEntry("assets/minecraft/font/default.json"))
+                zip.write("""{"providers":[{"type":"space","advances":{"\uE999":5000000}}]}""".toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+                zip.putNextEntry(ZipEntry("assets/minecraft/items/bomb.json"))
+                zip.write("""{"model":${compositeTree(9)}}""".toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+            }
+            MinecraftAssets().use { assets ->
+                assets.loadArchives([pack])
+                val images = MinecraftImages(assets)
+
+                // Oversized <shift>/space glyph + 200 tooltip lines must clamp within MAX_TOOLTIP_WIDTH x MAX_TOOLTIP_HEIGHT.
+                val lines = List(200) { Component.text("\uE999\uE999 Line $it") }
+                val png = images.renderTooltip(lines, scale = 2)
+                val rendered = ImageIO.read(ByteArrayInputStream(png))
+                assertNotNull(rendered)
+                assertTrue(rendered.width <= MinecraftImages.MAX_TOOLTIP_WIDTH)
+                assertTrue(rendered.height <= MinecraftImages.MAX_TOOLTIP_HEIGHT)
+
+                // 50-deep nested TranslatableComponent chain must flatten within recursion & char bounds.
+                var nested: Component = Component.text("leaf")
+                repeat(50) { nested = Component.translatable("item.minecraft.diamond_sword", [nested]) }
+                val runs = assets.font().flatten(nested)
+                assertTrue(runs.sumOf { it.text.length } <= 4096)
+
+                // 2^9 = 512 leaf models in a composite tree must be capped at MAX_ITEM_MODELS (64).
+                val bombItem = ItemSnapshot(
+                    materialKey = "minecraft:bomb",
+                    itemModelKey = "minecraft:bomb",
+                    customModelData = null,
+                    amount = 1,
+                    displayName = Component.text("Bomb"),
+                    tooltipLines = [],
+                    hideTooltip = false,
+                    accentColor = Color.WHITE,
+                    tintColor = null,
+                    enchanted = false,
+                    damage = 0,
+                    maxDamage = 0,
+                )
+                assertTrue(assets.resolveItemModels(bombItem).size <= MinecraftAssets.MAX_ITEM_MODELS)
+            }
+        } finally {
+            Files.deleteIfExists(pack)
         }
     }
 
@@ -781,10 +1026,8 @@ class InteractiveRenderTest {
     }
 
     private fun hasVisiblePixels(img: BufferedImage): Boolean {
-        for (y in 0 until img.height) {
-            for (x in 0 until img.width) {
-                if ((img.getRGB(x, y) ushr 24) > 0) return true
-            }
+        for (y in 0 until img.height) for (x in 0 until img.width) {
+            if ((img.getRGB(x, y) ushr 24) > 0) return true
         }
         return false
     }

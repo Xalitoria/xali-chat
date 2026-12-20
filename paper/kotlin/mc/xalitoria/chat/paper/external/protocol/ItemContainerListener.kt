@@ -6,14 +6,10 @@ import com.comphenix.protocol.events.ListenerPriority
 import com.comphenix.protocol.events.PacketAdapter
 import com.comphenix.protocol.events.PacketEvent
 import mc.xalitoria.chat.paper.XaliChat
+import org.bukkit.inventory.ItemStack
 
 /** ProtocolLib packet adapter re-coloring item display names and lore in container slot packets. */
-class ItemContainerListener(plugin: XaliChat) : PacketAdapter(
-    plugin,
-    ListenerPriority.HIGHEST,
-    SET_SLOT,
-    WINDOW_ITEMS
-) {
+class ItemContainerListener(plugin: XaliChat) : PacketAdapter(plugin, ListenerPriority.HIGHEST, SET_SLOT, WINDOW_ITEMS) {
     override fun onPacketSending(event: PacketEvent) {
         val packet = event.packet
         when (event.packetType) {
@@ -26,12 +22,12 @@ class ItemContainerListener(plugin: XaliChat) : PacketAdapter(
             WINDOW_ITEMS -> {
                 val list = packet.itemListModifier
                 val items = list.readSafely(0) ?: return
-                var updated: ArrayList<org.bukkit.inventory.ItemStack>? = null
+                var updated: ArrayList<ItemStack>? = null
                 for (i in items.indices) {
                     val orig = items[i]
                     val colored = orig.protocolor()
                     if (colored !== orig) {
-                        val copy = updated ?: ArrayList<org.bukkit.inventory.ItemStack>(items.size).also { out ->
+                        val copy = updated ?: ArrayList<ItemStack>(items.size).also { out ->
                             for (j in 0 until i) out.add(items[j])
                             updated = out
                         }

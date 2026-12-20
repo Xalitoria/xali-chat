@@ -14,15 +14,14 @@ import kotlin.uuid.toKotlinUuid
 /** Database persistence for per-player XaliChat settings (toggles, spy state, etc.). */
 object SettingRepository {
     /** Every stored setting of [owner]; rows whose name is no longer a [Setting] are skipped. */
-    suspend fun load(owner: UUID): Map<Setting, String> =
-        dbTransaction {
-            SettingTable.selectAll()
-                .where { SettingTable.owner eq owner.toKotlinUuid() }
-                .mapNotNull { row ->
-                    Setting.entries.find { it.name == row[SettingTable.setting] }?.let { it to row[SettingTable.value] }
-                }
-                .toMap()
-        }
+    suspend fun load(owner: UUID): Map<Setting, String> = dbTransaction {
+        SettingTable.selectAll()
+            .where { SettingTable.owner eq owner.toKotlinUuid() }
+            .mapNotNull { row ->
+                Setting.entries.find { it.name == row[SettingTable.setting] }?.let { it to row[SettingTable.value] }
+            }
+            .toMap()
+    }
 
     /** Stores [value] for [setting], or removes the row when it is null. */
     suspend fun set(owner: UUID, setting: Setting, value: String?) {

@@ -130,7 +130,7 @@ sealed interface Message {
             writeInt(names.size)
             names.forEach { writeUTF(it) }
             writeInt(hidden.size)
-            hidden.forEach { (target = key, viewers = value) ->
+            hidden.forEach { [target, viewers] ->
                 writeUTF(target)
                 writeInt(viewers.size)
                 viewers.forEach { writeUTF(it) }
@@ -194,9 +194,7 @@ sealed interface Message {
                     Whisper(id, from, fromUuid, bypassIgnore, seesVanished, priority, to, String(textBytes), links, String(readAllBytes()))
                 }
                 "SPY_PRIORITY" -> PriorityReport(UUID.fromString(readUTF()), readInt(), readInt(), available() > 0 && readBoolean())
-                "WHISPER_ACK" -> WhisperAck(
-                    UUID.fromString(readUTF()), WhisperAck.Status.entries[readByte().toInt()], readUTF().takeIf { it.isNotEmpty() }, readInt(),
-                )
+                "WHISPER_ACK" -> WhisperAck(UUID.fromString(readUTF()), WhisperAck.Status.entries[readByte().toInt()], readUTF().takeIf { it.isNotEmpty() }, readInt())
                 "PROXY_COMMAND" -> ProxyCommand(UUID.fromString(readUTF()), readUTF(), String(readAllBytes()))
                 "RELOAD" -> Reload()
                 "PLAYERS" -> Players(

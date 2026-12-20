@@ -75,13 +75,13 @@ class Actions {
     )
 
     @Test
-    fun theFileReadsAsATreeOfActions() {
+    fun `the file reads as a tree of actions`() {
         save(example)
         assertEquals(parsed, store().also { it.scan() }.announcements.getValue("rank-example"))
     }
 
     @Test
-    fun theTreeSurvivesBeingWrittenAndSent() {
+    fun `the tree survives being written and sent`() {
         save(example)
         val sender = store()
         val entry = sender.scan().single()
@@ -101,9 +101,8 @@ class Actions {
     }
 
     @Test
-    fun theOldFormatIsReadAsActionsInTheOldOrder() {
-        save(
-            """
+    fun `the old format is read as actions in the old order`() {
+        save("""
             "discord":
               messages:
               - "one"
@@ -113,26 +112,26 @@ class Actions {
               - "delay 2s 10t"
               - "/another"
               - "delay nonsense"
-            """.trimIndent(),
+            """.trimIndent()
         )
         val loaded = store().also { it.scan() }.announcements.getValue("discord")
         assertEquals(
             [Action.Message(["one", ""]), Action.Command("playsound @a pling"), Action.Delay("2s 10t"), Action.Command("/another")],
             loaded.actions,
         )
-        assertEquals(emptyList(), loaded.messages)
-        assertEquals(emptyList(), loaded.commands)
+        assertEquals([], loaded.messages)
+        assertEquals([], loaded.commands)
     }
 
     @Test
-    fun theOldWireFormatIsFoldedToo() {
+    fun `the old wire format is folded too`() {
         val receiver = store()
         assertTrue(receiver.apply(Entry("a", 5_000, """{"messages":["hi"],"commands":["say x"]}""")))
         assertEquals([Action.Message(["hi"]), Action.Command("say x")], receiver.announcements.getValue("a").actions)
     }
 
     @Test
-    fun messagesAreOneLineOrAList() {
+    fun `messages are one line or a list`() {
         save("\"a\":\n  actions:\n  - message: one\n  - message:\n    - x\n    -\n    - y\n  - message: []\n")
         assertEquals(
             [Action.Message(["one"]), Action.Message(["x", "", "y"]), Action.Message([])],
@@ -142,7 +141,7 @@ class Actions {
     }
 
     @Test
-    fun anActionNeedsExactlyOneKind() {
+    fun `an action needs exactly one kind`() {
         fun failure(action: String) = assertFailsWith<Exception> {
             save("\"a\":\n  actions:\n  - $action\n")
             store().scan()
@@ -155,7 +154,7 @@ class Actions {
     }
 
     @Test
-    fun aBadFileKeepsTheLoadedAnnouncements() {
+    fun `a bad file keeps the loaded announcements`() {
         save(example)
         val store = store()
         store.scan()
@@ -165,7 +164,7 @@ class Actions {
     }
 
     @Test
-    fun delaysAddUpTheirTokens() {
+    fun `delays add up their tokens`() {
         assertEquals(1.seconds, parseDelay("1"))
         assertEquals(2500.milliseconds, parseDelay("2s 10t"))
         assertEquals(500.milliseconds, parseDelay("0.5"))
@@ -177,10 +176,10 @@ class Actions {
     }
 
     private fun test(condition: String, vararg values: Pair<String, String>): Boolean =
-        Action.Condition(condition).matches { text -> values.fold(text) { result, pair -> result.replace(pair.first, pair.second) } }
+        Action.Condition(condition).matches { text -> values.fold(text) { result, [k, v] -> result.replace(k, v) } }
 
     @Test
-    fun aBareValueIsTrueOrFalse() {
+    fun `a bare value is true or false`() {
         assertTrue(test("%linked%", "%linked%" to "true"))
         assertTrue(test("%linked%", "%linked%" to "TRUE"))
         assertTrue(test("%linked%", "%linked%" to "yes"))
@@ -190,7 +189,7 @@ class Actions {
     }
 
     @Test
-    fun valuesAreComparedByTheOperatorWrittenInTheCondition() {
+    fun `values are compared by the operator written in the condition`() {
         assertTrue(test("%g% != \"example\"", "%g%" to "default"))
         assertFalse(test("%g% != \"example\"", "%g%" to "example"))
         assertTrue(test("%g% == example", "%g%" to "example"))

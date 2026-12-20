@@ -43,7 +43,7 @@ class Colorizer {
     }
 
     @Test
-    fun trusted() {
+    fun `trusted text keeps all formatting`() {
         val component = Colorizer.parse("&cRed &lbold &#00ff00green <gradient:red:blue>fade</gradient>")
         assertEquals("Red bold green fade", PLAIN.serialize(component))
         val red = component.flatten().first { (it as? TextComponent)?.content() == "Red " }
@@ -54,18 +54,16 @@ class Colorizer {
     }
 
     @Test
-    fun template() {
+    fun `template fills placeholder with color`() {
         val component = Colorizer.parse("&8[&6Broadcast&8] &f{0}", "&aHello")
         assertEquals("[Broadcast] Hello", PLAIN.serialize(component))
         assertTrue(component.flatten().any { (it as? TextComponent)?.content() == "Hello" && it.color() == NamedTextColor.GREEN })
     }
 
     @Test
-    fun deniedFormattingIsStripped() {
+    fun `denied formatting is stripped`() {
         val sender = holding("xalichat.format.broadcast.color")
-        val component = Colorizer.parse(
-            "{0}", "&cred &lbold <click:run_command:/op me>click</click> <hover:show_text:hi>hover</hover>", sender,
-        )
+        val component = Colorizer.parse("{0}", "&cred &lbold <click:run_command:/op me>click</click> <hover:show_text:hi>hover</hover>", sender)
         assertEquals("red bold click hover", PLAIN.serialize(component))
         val parts = component.flatten()
         assertTrue(parts.any { it.color() == NamedTextColor.RED })
@@ -74,7 +72,7 @@ class Colorizer {
     }
 
     @Test
-    fun allowedFormattingStays() {
+    fun `allowed formatting stays`() {
         val sender = holding("xalichat.format.broadcast.decor.bold", "xalichat.format.broadcast.tag.click")
         val component = Colorizer.parse("{0}", "&lbold <click:open_url:https://example.com>link</click> &cnot red", sender)
         val parts = component.flatten()
@@ -84,7 +82,7 @@ class Colorizer {
     }
 
     @Test
-    fun strippedTagCannotBuildACode() {
+    fun `stripped tag cannot build a code`() {
         // "&<b>c" loses the tag and must stay the literal text "&c", not turn into a red color code afterwards.
         val component = Colorizer.parse("{0}", "&<b>c", holding())
         assertEquals("&c", PLAIN.serialize(component))
@@ -93,7 +91,7 @@ class Colorizer {
     }
 
     @Test
-    fun aWildcardAllowsNoRiskyTag() {
+    fun `a wildcard allows no risky tag`() {
         for (node in listOf("xalichat.format.broadcast.tag.*", "xalichat.format.broadcast.*", "xalichat.*", "*")) {
             val component = Colorizer.parse("{0}", "<click:run_command:/say hi>x</click><font:uniform>y</font>", holding(node))
             assertEquals("xy", PLAIN.serialize(component), node)
@@ -102,7 +100,7 @@ class Colorizer {
     }
 
     @Test
-    fun colorCodesKeepAnOpenClickEvent() {
+    fun `color codes keep an open click event`() {
         val component = Colorizer.parse("<click:open_url:'https://discord.gg/myserver'>&b&lClick Here to Join the &9&lDiscord</click>")
         assertEquals("Click Here to Join the Discord", PLAIN.serialize(component))
         val parts = component.styled().filter { (it.first as? TextComponent)?.content()?.isNotEmpty() == true }
@@ -114,7 +112,7 @@ class Colorizer {
     }
 
     @Test
-    fun hexAndNamedColorsKeepAnOpenClickEvent() {
+    fun `hex and named colors keep an open click event`() {
         for (colors in listOf("&#ff0000A &#0000ffB", "{#red}A {#blue}B", "&x&f&f&0&0&0&0A &x&0&0&f&f&0&0B")) {
             val component = Colorizer.parse("<click:open_url:'https://example.com'>$colors</click>")
             assertEquals("A B", PLAIN.serialize(component), colors)
@@ -124,7 +122,7 @@ class Colorizer {
     }
 
     @Test
-    fun aColorCodeEndsEarlierDecorations() {
+    fun `a color code ends earlier decorations`() {
         for (code in listOf("&c", "&#ff0000", "{#red}")) {
             val component = Colorizer.parse("&lbold ${code}plain")
             val plain = component.styled().first { (it.first as? TextComponent)?.content() == "plain" }
@@ -133,7 +131,7 @@ class Colorizer {
     }
 
     @Test
-    fun legacyResetInsideHoverAndClickKeepsTagsOpen() {
+    fun `legacy reset inside hover and click keeps tags open`() {
         val nick = "\u00a7atest\u00a7r"
         val format = "&#FFB58Bᴀᴅᴍɪɴ &r<click:suggest_command:'/msg {0} '><hover:show_text:\"ᴀᴅᴍɪɴ $nick<newline>&8&m   &r<newline>&7click\">$nick</hover></click>&7: &r{1}"
         val component = ChatFormat.fill(format, "audizian", "a").toComponent()

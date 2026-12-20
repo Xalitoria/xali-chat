@@ -39,21 +39,21 @@ internal object ItemModelRenderer {
     private const val DIFFUSE = 0.6
 
     private val DIRECTIONS: Map<String, DoubleArray> = mapOf(
-        "down" to doubleArrayOf(0.0, -1.0, 0.0),
-        "up" to doubleArrayOf(0.0, 1.0, 0.0),
+        "down"  to doubleArrayOf(0.0, -1.0, 0.0),
+        "up"    to doubleArrayOf(0.0, 1.0, 0.0),
         "north" to doubleArrayOf(0.0, 0.0, -1.0),
         "south" to doubleArrayOf(0.0, 0.0, 1.0),
-        "west" to doubleArrayOf(-1.0, 0.0, 0.0),
-        "east" to doubleArrayOf(1.0, 0.0, 0.0),
+        "west"  to doubleArrayOf(-1.0, 0.0, 0.0),
+        "east"  to doubleArrayOf(1.0, 0.0, 0.0),
     )
 
     private val CORNERS: Map<String, Array<IntArray>> = mapOf(
-        "down" to arrayOf(intArrayOf(0, 0, 1), intArrayOf(0, 0, 0), intArrayOf(1, 0, 0), intArrayOf(1, 0, 1)),
-        "up" to arrayOf(intArrayOf(0, 1, 0), intArrayOf(0, 1, 1), intArrayOf(1, 1, 1), intArrayOf(1, 1, 0)),
+        "down"  to arrayOf(intArrayOf(0, 0, 1), intArrayOf(0, 0, 0), intArrayOf(1, 0, 0), intArrayOf(1, 0, 1)),
+        "up"    to arrayOf(intArrayOf(0, 1, 0), intArrayOf(0, 1, 1), intArrayOf(1, 1, 1), intArrayOf(1, 1, 0)),
         "north" to arrayOf(intArrayOf(1, 1, 0), intArrayOf(1, 0, 0), intArrayOf(0, 0, 0), intArrayOf(0, 1, 0)),
         "south" to arrayOf(intArrayOf(0, 1, 1), intArrayOf(0, 0, 1), intArrayOf(1, 0, 1), intArrayOf(1, 1, 1)),
-        "west" to arrayOf(intArrayOf(0, 1, 0), intArrayOf(0, 0, 0), intArrayOf(0, 0, 1), intArrayOf(0, 1, 1)),
-        "east" to arrayOf(intArrayOf(1, 1, 1), intArrayOf(1, 0, 1), intArrayOf(1, 0, 0), intArrayOf(1, 1, 0)),
+        "west"  to arrayOf(intArrayOf(0, 1, 0), intArrayOf(0, 0, 0), intArrayOf(0, 0, 1), intArrayOf(0, 1, 1)),
+        "east"  to arrayOf(intArrayOf(1, 1, 1), intArrayOf(1, 0, 1), intArrayOf(1, 0, 0), intArrayOf(1, 1, 0)),
     )
 
     private class Quad(
@@ -111,16 +111,13 @@ internal object ItemModelRenderer {
             val isElements = baked.elements != null && baked.elements.isNotEmpty()
             val quads = when {
                 isElements -> bakeElements(baked)
-                hasFlatLayers(baked) -> bakeLayers(baked)
+                baked.builtin == "generated" || baked.textures.containsKey("layer0") -> bakeLayers(baked)
                 else -> continue
             }
             if (quads.isEmpty()) continue
             val transformed = if (entry.transformation != null) transformQuads(quads, entry.transformation) else quads
-            if (transformed.any { q -> q.texture != null && assets.texture(q.texture) != null }) {
-                hasAnyTexture = true
-            }
-            val effectiveLight = baked.guiLight ?: if (isElements) "side" else "front"
-            layers.add(RenderLayer(transformed, baked.guiDisplay, effectiveLight, entry.tints, is3d = isElements))
+            if (transformed.any { q -> q.texture != null && assets.texture(q.texture) != null }) hasAnyTexture = true
+            layers.add(RenderLayer(transformed, baked.guiDisplay, baked.guiLight ?: if (isElements) "side" else "front", entry.tints, is3d = isElements))
         }
         if (layers.isEmpty() || !hasAnyTexture) return null
 
@@ -130,7 +127,7 @@ internal object ItemModelRenderer {
 
         val texCache = HashMap<String, BufferedImage?>()
         fun loadTex(id: String): BufferedImage? = texCache.getOrPut(id) {
-            assets.texture(id)?.let(::cropSquareFrame)
+            assets.texture(id)?.let { if (it.height > it.width && it.width > 0) it.getSubimage(0, 0, it.width, it.width) else it }
         }
 
         val prepared = mutableListOf<PreparedQuad>()
@@ -148,6 +145,7 @@ internal object ItemModelRenderer {
                     else mixLight(litNormal, SIDE_LIGHT_0, SIDE_LIGHT_1)
                 }
                 val tex = quad.texture?.let(::loadTex)
+                if (!layer.is3d && tex == null) continue
                 val tint = if (quad.tintIndex >= 0) layer.tints.getOrNull(quad.tintIndex) else null
                 val verts = Array(4) { i ->
                     val p = quad.positions[i]
@@ -186,9 +184,6 @@ internal object ItemModelRenderer {
         return img
     }
 
-    private fun hasFlatLayers(model: BakedModel): Boolean =
-        model.builtin == "generated" || model.textures.containsKey("layer0")
-
     private fun bakeLayers(model: BakedModel): List<Quad> {
         val quads = mutableListOf<Quad>()
         var layer = 0
@@ -203,17 +198,15 @@ internal object ItemModelRenderer {
                 doubleArrayOf(1.0, 1.0),
                 doubleArrayOf(1.0, 0.0),
             )
-            quads.add(
-                Quad(
-                    positions = positions,
-                    uvs = uvs,
-                    normal = doubleArrayOf(0.0, 0.0, 1.0),
-                    direction = "south",
-                    texture = resolved?.value,
-                    translucent = true,
-                    tintIndex = layer,
-                )
-            )
+            quads.add(Quad(
+                positions = positions,
+                uvs = uvs,
+                normal = doubleArrayOf(0.0, 0.0, 1.0),
+                direction = "south",
+                texture = resolved?.value,
+                translucent = true,
+                tintIndex = layer,
+            ))
             layer++
         }
         return quads
@@ -241,7 +234,14 @@ internal object ItemModelRenderer {
                         arr[2].jsonPrimitive.doubleOrNull ?: 16.0,
                         arr[3].jsonPrimitive.doubleOrNull ?: 16.0,
                     ) else null
-                } ?: defaultUv(from, to, faceName)
+                } ?: when (faceName) {
+                    "down"  -> doubleArrayOf(from[0], 16.0 - to[2], to[0], 16.0 - from[2])
+                    "up"    -> doubleArrayOf(from[0], from[2], to[0], to[2])
+                    "north" -> doubleArrayOf(16.0 - to[0], 16.0 - to[1], 16.0 - from[0], 16.0 - from[1])
+                    "south" -> doubleArrayOf(from[0], 16.0 - to[1], to[0], 16.0 - from[1])
+                    "west"  -> doubleArrayOf(from[2], 16.0 - to[1], to[2], 16.0 - from[1])
+                    else    -> doubleArrayOf(16.0 - to[2], 16.0 - to[1], 16.0 - from[2], 16.0 - from[1])
+                }
 
                 val turn = ((face["rotation"]?.jsonPrimitive?.intOrNull ?: 0) / 90) % 4
                 val uvs = Array(4) { i ->
@@ -289,19 +289,16 @@ internal object ItemModelRenderer {
                 }
 
                 val texRef = face["texture"]?.jsonPrimitive?.content?.let { model.resolveTexture(it) }
-                val tintIndex = face["tintindex"]?.jsonPrimitive?.intOrNull ?: -1
-                quads.add(
-                    Quad(
-                        positions = positions,
-                        uvs = uvs,
-                        normal = normal,
-                        direction = nearestDirection(normal),
-                        texture = texRef?.value,
-                        translucent = texRef?.forceTranslucent == true,
-                        tintIndex = tintIndex,
-                        shade = shade,
-                    )
-                )
+                quads.add(Quad(
+                    positions = positions,
+                    uvs = uvs,
+                    normal = normal,
+                    direction = nearestDirection(normal),
+                    texture = texRef?.value,
+                    translucent = texRef?.forceTranslucent == true,
+                    tintIndex = face["tintindex"]?.jsonPrimitive?.intOrNull ?: -1,
+                    shade = shade,
+                ))
             }
         }
         return quads
@@ -490,15 +487,6 @@ internal object ItemModelRenderer {
         return min(1.0, (a + b) * DIFFUSE + AMBIENT)
     }
 
-    private fun defaultUv(from: DoubleArray, to: DoubleArray, face: String): DoubleArray = when (face) {
-        "down" -> doubleArrayOf(from[0], 16.0 - to[2], to[0], 16.0 - from[2])
-        "up" -> doubleArrayOf(from[0], from[2], to[0], to[2])
-        "north" -> doubleArrayOf(16.0 - to[0], 16.0 - to[1], 16.0 - from[0], 16.0 - from[1])
-        "south" -> doubleArrayOf(from[0], 16.0 - to[1], to[0], 16.0 - from[1])
-        "west" -> doubleArrayOf(from[2], 16.0 - to[1], to[2], 16.0 - from[1])
-        else -> doubleArrayOf(16.0 - to[2], 16.0 - to[1], 16.0 - from[2], 16.0 - from[1])
-    }
-
     private fun nearestDirection(n: DoubleArray): String {
         var best = "up"
         var score = Double.NEGATIVE_INFINITY
@@ -563,7 +551,4 @@ internal object ItemModelRenderer {
             (arr.getOrNull(3) as? JsonPrimitive)?.doubleOrNull ?: 1.0,
         )
     }
-
-    private fun cropSquareFrame(tex: BufferedImage): BufferedImage =
-        if (tex.height > tex.width && tex.width > 0) tex.getSubimage(0, 0, tex.width, tex.width) else tex
 }

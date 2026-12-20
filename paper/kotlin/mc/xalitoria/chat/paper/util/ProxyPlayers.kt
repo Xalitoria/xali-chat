@@ -29,7 +29,7 @@ object ProxyPlayers {
 
     /** The names [viewer] may know about, themselves left out; the console sees everyone. */
     fun visibleTo(viewer: CommandSender): List<String> {
-        if (!XaliChat.INSTANCE.config.data.crossServerMessages) return emptyList()
+        if (!XaliChat.INSTANCE.config.data.crossServerMessages) return []
         val isPlayer = viewer is Player
         val seesVanished = isPlayer && VanishAPI.seesVanished(viewer)
         return names.filter { name ->

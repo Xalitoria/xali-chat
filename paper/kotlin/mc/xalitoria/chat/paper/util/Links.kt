@@ -34,9 +34,6 @@ private fun trimAddress(raw: String): String? {
     return address
 }
 
-/** `http(s)://…` as typed, with `https://` put in front of a bare `www.`: a link only ever opens a web page. */
-private fun hrefOf(address: String): String = if (address.startsWith("www.", ignoreCase = true)) "https://$address" else address
-
 /** [text] cut into plain parts and links, or null when it has no address. */
 private fun split(text: String): List<Component>? {
     if ('.' !in text) return null
@@ -47,7 +44,9 @@ private fun split(text: String): List<Component>? {
         val address = trimAddress(match.value) ?: continue
         found = true
         if (match.range.first > from) parts += Component.text(text.substring(from, match.range.first))
-        parts += Component.text(address).clickEvent(ClickEvent.openUrl(hrefOf(address))).decorate(TextDecoration.UNDERLINED)
+        // `http(s)://…` as typed, with `https://` put in front of a bare `www.`: a link only ever opens a web page.
+        val href = if (address.startsWith("www.", ignoreCase = true)) "https://$address" else address
+        parts += Component.text(address).clickEvent(ClickEvent.openUrl(href)).decorate(TextDecoration.UNDERLINED)
         from = match.range.first + address.length
     }
     if (!found) return null
@@ -67,9 +66,7 @@ fun Component.linkified(): Component {
     if (clickEvent() != null) return this
     val own = (this as? TextComponent)?.let { split(it.content()) }
     val origChildren = children()
-    if (origChildren.isEmpty()) {
-        return if (own == null) this else (this as TextComponent).content("").children(own)
-    }
+    if (origChildren.isEmpty()) return if (own == null) this else content("").children(own)
     var changed = false
     val rest = ArrayList<Component>(origChildren.size)
     for (child in origChildren) {
@@ -79,7 +76,7 @@ fun Component.linkified(): Component {
     }
     // The parts become children, so the text node keeps its style and hover and they inherit it.
     return when {
-        own != null -> (this as TextComponent).content("").children(own + rest)
+        own != null -> content("").children(own + rest)
         changed -> children(rest)
         else -> this
     }

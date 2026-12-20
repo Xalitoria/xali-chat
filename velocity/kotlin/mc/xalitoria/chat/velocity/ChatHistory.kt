@@ -65,11 +65,20 @@ class ChatHistory(
         var exhausted = false
         val commands = viewerPriority(query.viewer, SpyPriority.Kind.COMMAND)
         val social = viewerPriority(query.viewer, SpyPriority.Kind.SOCIAL)
-        val rawFirstWord = query.words.firstOrNull()
         // Commands are stored in command_log without a leading slash, so strip `/` when pushing down to SQL while still verifying exact words on entry.text.
-        val dbText = rawFirstWord?.let { if (it.startsWith("/") && it.length > 1) it.removePrefix("/") else it }
+        val dbText = query.words.firstOrNull()?.let { if (it.startsWith("/") && it.length > 1) it.removePrefix("/") else it }
         for (round in 1..MAX_BATCHES) {
-            val filter = LogFilter(chosen, query.player, null, dbText, query.from.takeIf { it > 0 }, until, playerContains = true, maxCommandPriority = commands, maxMessagePriority = social)
+            val filter = LogFilter(
+                kinds = chosen,
+                player = query.player,
+                server = null,
+                text = dbText,
+                from = query.from.takeIf { it > 0 },
+                until = until,
+                playerContains = true,
+                maxCommandPriority = commands,
+                maxMessagePriority = social,
+            )
             val rows = runBlocking { search(filter, batch) }
             // Rows come newest first. A full batch may end in the middle of the rows of one millisecond: those wait for the next batch, which starts at that time again (unless the whole
             // batch is of one time, which cannot move on, and then it is all taken).
@@ -105,15 +114,14 @@ class ChatHistory(
     /** [row] as XaliStaff wants it. */
     fun entry(row: LogRow): HistoryEntry {
         val text = when (row.kind) {
-            LogKind.CHAT -> row.text
-            LogKind.COMMAND -> "/${row.text}"
-            LogKind.MESSAGE -> "-> ${row.target.orEmpty()}: ${row.text}"
+            CHAT -> row.text
+            COMMAND -> "/${row.text}"
+            MESSAGE -> "-> ${row.target.orEmpty()}: ${row.text}"
         }
-        val permission = if (row.kind == LogKind.MESSAGE) MESSAGES else LOG
         return HistoryEntry.builder(row.timestampMillis, channel(row.kind), text)
             .sender(row.username, row.uniqueId)
             .server(row.server)
-            .permission(permission)
+            .permission(if (row.kind == LogKind.MESSAGE) MESSAGES else LOG)
             .kind(kind(row.kind))
             .build()
     }
@@ -142,16 +150,16 @@ class ChatHistory(
         const val MAX_BATCHES = 5
 
         fun channel(kind: LogKind): String = when (kind) {
-            LogKind.CHAT -> StaffChannel.GENERAL
-            LogKind.COMMAND -> StaffChannel.COMMAND_SPY
-            LogKind.MESSAGE -> StaffChannel.SOCIAL_SPY
+            CHAT -> StaffChannel.GENERAL
+            COMMAND -> StaffChannel.COMMAND_SPY
+            MESSAGE -> StaffChannel.SOCIAL_SPY
         }
 
         /** The `kind:` filter value for [kind]. */
         fun kind(kind: LogKind): String = when (kind) {
-            LogKind.CHAT -> "chat"
-            LogKind.COMMAND -> "command"
-            LogKind.MESSAGE -> "message"
+            CHAT -> "chat"
+            COMMAND -> "command"
+            MESSAGE -> "message"
         }
     }
 }

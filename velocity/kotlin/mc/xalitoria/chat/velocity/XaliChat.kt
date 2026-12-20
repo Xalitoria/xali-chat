@@ -6,6 +6,7 @@ import com.velocitypowered.api.event.command.CommandExecuteEvent
 import com.velocitypowered.api.proxy.Player
 import com.velocitypowered.api.event.connection.DisconnectEvent
 import com.velocitypowered.api.event.connection.PluginMessageEvent
+import com.velocitypowered.api.event.connection.PluginMessageEvent.ForwardResult
 import com.velocitypowered.api.event.player.ServerPostConnectEvent
 import com.velocitypowered.api.event.player.ServerPreConnectEvent
 import com.velocitypowered.api.proxy.ProxyServer
@@ -21,7 +22,16 @@ import com.xalitoria.chat.logs.LogChanges
 import com.xalitoria.chat.logs.LogPings
 import com.xalitoria.chat.protocol.Entry
 import com.xalitoria.chat.protocol.Message
-import com.xalitoria.chat.protocol.Message.*
+import com.xalitoria.chat.protocol.Message.Announce
+import com.xalitoria.chat.protocol.Message.AnnounceAck
+import com.xalitoria.chat.protocol.Message.AnnouncementKeys
+import com.xalitoria.chat.protocol.Message.Broadcast
+import com.xalitoria.chat.protocol.Message.Players
+import com.xalitoria.chat.protocol.Message.PriorityReport
+import com.xalitoria.chat.protocol.Message.ProxyCommand
+import com.xalitoria.chat.protocol.Message.Reload
+import com.xalitoria.chat.protocol.Message.Whisper
+import com.xalitoria.chat.protocol.Message.WhisperAck
 import com.xalitoria.chat.protocol.Protocol
 import com.xalitoria.chat.protocol.Reassembler
 import com.xalitoria.chat.spy.SpyPriority
@@ -33,7 +43,7 @@ import java.nio.file.Path
 import java.nio.file.StandardWatchEventKinds.ENTRY_CREATE
 import java.nio.file.StandardWatchEventKinds.ENTRY_MODIFY
 import java.nio.file.WatchService
-import java.util.*
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -164,7 +174,14 @@ class XaliChat(
             logger.warn("The log is wanted by {}, but its database can't be reached ({}), so it is off: check `database` in config.yml", listOfNotNull("the log page".takeIf { page }, "XaliStaff's history".takeIf { history }).joinToString(" and "), why)
             return
         }
-        if (history) registerHistory()
+        if (history) try {
+            ChatHistory.Hook.register(ChatHistory({ config.staff.messages }, viewerPriority = { id, kind ->
+                priorities[id]?.let { if (kind == SpyPriority.Kind.COMMAND) it.first else it.second } ?: SpyPriority.NONE
+            }))
+            logger.info("XaliStaff found: staff can search the chat and command log from the mod")
+        } catch (e: Throwable) {
+            logger.warn("XaliStaff is loaded but its history API couldn't be used, so staff can't search the log from the mod", e)
+        }
         if (!page) return
         pings = LogPings(config.redis, config.logPings, "proxy", logChanges, SyncLog()).also { it.start() }
         if (planHooked) return
@@ -175,16 +192,6 @@ class XaliChat(
             planPage = page
         } catch (e: NoClassDefFoundError) {
             logger.warn("Plan is loaded but its API couldn't be used, so the log page is off", e)
-        }
-    }
-
-    /** Offers the log to XaliStaff's search of the past, which XaliStaff reaches only through this (it may be absent or too old to have the API). */
-    private fun registerHistory() {
-        try {
-            ChatHistory.Hook.register(ChatHistory({ config.staff.messages }, viewerPriority = { id, kind -> priorities[id]?.let { if (kind == SpyPriority.Kind.COMMAND) it.first else it.second } ?: SpyPriority.NONE }))
-            logger.info("XaliStaff found: staff can search the chat and command log from the mod")
-        } catch (e: Throwable) {
-            logger.warn("XaliStaff is loaded but its history API couldn't be used, so staff can't search the log from the mod", e)
         }
     }
 
@@ -210,9 +217,7 @@ class XaliChat(
         val file = dataDirectory.resolve("announcements.yml")
         store = AnnouncementStore(file, dataDirectory.resolve("announcements.state.json"))
         // Only when nothing has ever been held: with a history, a missing file reads as every key deleted.
-        if (!file.exists() && !store.hasHistory()) {
-            XaliChat::class.java.getResourceAsStream("/announcements.yml")?.use { Files.copy(it, file) }
-        }
+        if (!file.exists() && !store.hasHistory()) XaliChat::class.java.getResourceAsStream("/announcements.yml")?.use { Files.copy(it, file) }
         rescan()
         connect()
         connectLogs()
@@ -231,7 +236,7 @@ class XaliChat(
     }
 
     override fun close() {
-        runCatching { watchService?.close() }
+        try { watchService?.close() } catch (_: Throwable) {}
         watchService = null
         listTask.getAndSet(null)?.cancel()
         sync?.close()
@@ -279,7 +284,7 @@ class XaliChat(
         proxy.allServers.sortedBy { it.serverInfo.name }.forEach { server ->
             (if (frames != null && deliverFrames(server, frames)) asked else missed) += server.serverInfo.name
         }
-        logger.info("Asked {} of {} servers to reload{}", asked.size, asked.size + missed.size, if (missed.isEmpty()) "" else "; nobody on " + missed.joinToString(", "))
+        logger.info("Asked {} of {} servers to reload{}", asked.size, asked.size + missed.size, if (missed.isEmpty()) "" else "; nobody on " + missed.joinToString())
         return Reached(asked, missed)
     }
 
@@ -291,9 +296,7 @@ class XaliChat(
         refreshPlayers()
         // When a server goes from 0 -> 1 player, push current announcement keys to it once.
         val server = event.player.currentServer.orElse(null)?.server
-        if (server != null && server.playersConnected.size <= 1) {
-            sendKeysTo(server)
-        }
+        if (server != null && server.playersConnected.size == 1) deliver(server, AnnouncementKeys(currentAnnouncementKeys()))
     }
 
     @Subscribe
@@ -323,14 +326,13 @@ class XaliChat(
         val label = command.substringBefore(' ')
         if (label.isEmpty() || !proxy.commandManager.hasCommand(label)) return
         val server = player.currentServer.orElse(null)?.server ?: return
-        val logged = if (':' in label) command else "${namespace(label)}:$command"
+        val logged = if (':' in label) command else {
+            val ns = proxy.commandManager.getCommandMeta(label)?.plugin
+                ?.let { proxy.pluginManager.fromInstance(it).map { p -> p.description.id }.orElse("velocity") }
+                ?: "velocity"
+            "$ns:$command"
+        }
         deliver(server, ProxyCommand(player.uniqueId, player.username, logged))
-    }
-
-    /** The id of the plugin that registered [label], as in `essentials:gmc`; the commands Velocity has itself (`server`, `glist`) are `velocity`. */
-    private fun namespace(label: String): String {
-        val owner = proxy.commandManager.getCommandMeta(label)?.plugin ?: return "velocity"
-        return proxy.pluginManager.fromInstance(owner).map { it.description.id }.orElse("velocity")
     }
 
     @Subscribe
@@ -339,14 +341,13 @@ class XaliChat(
 
         // A client can send on any channel, and these frames would be taken as the proxy's own by the server behind
         // it, so nothing a player sends here goes anywhere. The secret would stop a forgery anyway; this saves the trip.
-        val source = event.source as? ServerConnection
-        if (source == null) {
-            event.result = PluginMessageEvent.ForwardResult.handled()
+        val source = event.source as? ServerConnection ?: run {
+            event.result = ForwardResult.handled()
             return
         }
         // Anything else on the channel isn't ours.
-        if (Protocol.subchannel(event.data) !in listOf(Protocol.SIGNED, Protocol.CHUNK)) return
-        event.result = PluginMessageEvent.ForwardResult.handled()
+        if (Protocol.subchannel(event.data) !in [Protocol.SIGNED, Protocol.CHUNK]) return
+        event.result = ForwardResult.handled()
 
         val origin = source.server
         val frame = reassemblers.getOrPut(origin.serverInfo.name) { Reassembler() }.accept(event.data) ?: return
@@ -388,10 +389,7 @@ class XaliChat(
         val viewer = message.fromUuid?.let { proxy.getPlayer(it).orElse(null) } ?: proxy.getPlayer(message.from).orElse(null)
         if (message.fromUuid != null) {
             val viewerServer = viewer?.currentServer?.map { it.server }?.orElse(null)
-            if (viewerServer != origin) {
-                logger.warn("Dropped a whisper from {}: sender {} is not on that server", origin.serverInfo.name, message.from)
-                return
-            }
+            if (viewerServer != origin) return logger.warn("Dropped a whisper from {}: sender {} is not on that server", origin.serverInfo.name, message.from)
         }
         val target = proxy.getPlayer(message.to).orElse(null)
             ?: proxy.allPlayers.filter { it.username.startsWith(message.to, ignoreCase = true) }.minByOrNull { it.username.length }
@@ -407,11 +405,11 @@ class XaliChat(
         val judged = pvInvisible && viewer != null
         val hidden = when {
             pvInvisible && viewer == null -> !message.seesVanished
-            judged -> try { !pv!!.canSee(viewer!!, target!!) } catch (_: Throwable) { true }
+            judged -> try { !pv.canSee(viewer, target) } catch (_: Throwable) { true }
             else -> target != null && target.uniqueId in serverVanished && !message.seesVanished
         }
         if (target == null || server == null || hidden || !participates(origin) || !participates(server)) {
-            deliver(origin, WhisperAck(message.id, WhisperAck.Status.NOT_FOUND, null))
+            deliver(origin, WhisperAck(message.id, NOT_FOUND, null))
             return
         }
         whispers[message.id] = origin
@@ -472,11 +470,11 @@ class XaliChat(
             deliverFrames(target, sealed)
         }
         when (status) {
-            AnnounceAck.Status.PLAYED -> {
+            PLAYED -> {
                 logger.info("Announcement {}{}", message.key, (message.name ?: message.uuid)?.let { " for $it" }.orEmpty())
                 debug("Relayed Announce {} from {} to {} of {} servers", message.key, origin.serverInfo.name, reached, proxy.allServers.size)
             }
-            AnnounceAck.Status.NOBODY_ONLINE -> debug("Announce {} from {} reached no servers (none matching had a player online)", message.key, origin.serverInfo.name)
+            NOBODY_ONLINE -> debug("Announce {} from {} reached no servers (none matching had a player online)", message.key, origin.serverInfo.name)
             else -> debug("Announce {} from {} turned down: {}", message.key, origin.serverInfo.name, status)
         }
         message.id?.let { deliver(origin, AnnounceAck(it, status)) }
@@ -531,7 +529,7 @@ class XaliChat(
     }
 
     private fun currentAnnouncementKeys(): List<String> =
-        if (sync == null) emptyList() else store.announcements.filterValues { it.enable }.keys.sorted()
+        if (sync == null) [] else store.announcements.filterValues { it.enable }.keys.sorted()
 
     /**
      * Each server with someone on it gets the keys of the master announcements, for `/xgannounce` to complete: a
@@ -540,11 +538,6 @@ class XaliChat(
     private fun sendKeys() {
         val frames = seal(AnnouncementKeys(currentAnnouncementKeys())) ?: return
         proxy.allServers.forEach { if (it.playersConnected.isNotEmpty()) deliverFrames(it, frames) }
-    }
-
-    private fun sendKeysTo(server: RegisteredServer) {
-        if (server.playersConnected.isEmpty()) return
-        deliver(server, AnnouncementKeys(currentAnnouncementKeys()))
     }
 
     /** Applies edits made to the master file by hand, the same way a server's save is. */

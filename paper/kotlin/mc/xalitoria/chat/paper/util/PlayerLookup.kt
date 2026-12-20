@@ -1,7 +1,7 @@
 package mc.xalitoria.chat.paper.util
 
 import com.mojang.brigadier.builder.RequiredArgumentBuilder
-import com.xalitoria.util.bukkit.suggestMatching
+import com.xalitoria.util.paper.suggestMatching
 import io.papermc.paper.command.brigadier.CommandSourceStack
 import mc.xalitoria.chat.paper.external.VanishAPI
 import org.bukkit.Server

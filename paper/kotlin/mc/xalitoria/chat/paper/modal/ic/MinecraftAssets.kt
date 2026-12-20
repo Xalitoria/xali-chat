@@ -13,11 +13,13 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import mc.xalitoria.chat.paper.external.NexoHook
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
+import net.kyori.adventure.text.Component
 import java.awt.Color
 import java.awt.color.ColorSpace
 import java.awt.image.BufferedImage
 import java.awt.image.DataBuffer
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.net.URI
 import java.net.http.HttpClient
 import java.net.http.HttpRequest
@@ -52,17 +54,13 @@ class MinecraftAssets(
         fun rawBytes(path: String): ByteArray?
 
         fun bytes(entryPath: String): ByteArray? {
-            for (dir in overlays) {
-                rawBytes("$dir/$entryPath")?.let { return it }
-            }
+            for (dir in overlays) rawBytes("$dir/$entryPath")?.let { return it }
             return rawBytes(entryPath)
         }
 
         fun allBytes(entryPath: String): List<ByteArray> {
             val out = mutableListOf<ByteArray>()
-            for (dir in overlays) {
-                rawBytes("$dir/$entryPath")?.let { out.add(it) }
-            }
+            for (dir in overlays) rawBytes("$dir/$entryPath")?.let { out.add(it) }
             rawBytes(entryPath)?.let { out.add(it) }
             return out
         }
@@ -75,11 +73,26 @@ class MinecraftAssets(
     ) : AssetSource {
         override fun rawBytes(path: String): ByteArray? {
             val entry = zip.getEntry(path) ?: return null
-            return runCatching { zip.getInputStream(entry).use { it.readBytes() } }.getOrNull()
+            if (entry.size > MAX_PACK_ENTRY_BYTES) return null
+            return runCatching {
+                zip.getInputStream(entry).use { input ->
+                    val out = ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0L
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read < 0) break
+                        total += read
+                        if (total > MAX_PACK_ENTRY_BYTES) return null
+                        out.write(buf, 0, read)
+                    }
+                    out.toByteArray()
+                }
+            }.getOrNull()
         }
 
         override fun close() {
-            runCatching { zip.close() }
+            try { zip.close() } catch (_: Throwable) {}
         }
     }
 
@@ -95,29 +108,32 @@ class MinecraftAssets(
     private val lock = Any()
     private val sources = mutableListOf<AssetSource>()
 
+    private class PalettedSpec(
+        val baseTexture: String,
+        val paletteKey: String,
+        val permutationPalette: String,
+    )
+
     @Volatile
     private var translations: Map<String, String> = emptyMap()
 
     @Volatile
+    private var palettedTextures: Map<String, PalettedSpec> = emptyMap()
+
+    @Volatile
     private var fontCache: MinecraftFont? = null
 
-    private val imageCache: MutableMap<String, BufferedImage?> = Collections.synchronizedMap(
-        object : LinkedHashMap<String, BufferedImage?>(128, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BufferedImage?>) = size > MAX_IMAGE_CACHE
-        }
-    )
+    private val imageCache: MutableMap<String, BufferedImage?> = Collections.synchronizedMap(object : LinkedHashMap<String, BufferedImage?>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BufferedImage?>) = size > MAX_IMAGE_CACHE
+    })
 
-    private val jsonCache: MutableMap<String, JsonObject?> = Collections.synchronizedMap(
-        object : LinkedHashMap<String, JsonObject?>(256, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JsonObject?>) = size > MAX_JSON_CACHE
-        }
-    )
+    private val jsonCache: MutableMap<String, JsonObject?> = Collections.synchronizedMap(object : LinkedHashMap<String, JsonObject?>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, JsonObject?>) = size > MAX_JSON_CACHE
+    })
 
-    private val modelCache: MutableMap<String, BakedModel?> = Collections.synchronizedMap(
-        object : LinkedHashMap<String, BakedModel?>(256, 0.75f, true) {
-            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BakedModel?>) = size > MAX_JSON_CACHE
-        }
-    )
+    private val modelCache: MutableMap<String, BakedModel?> = Collections.synchronizedMap(object : LinkedHashMap<String, BakedModel?>(256, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, BakedModel?>) = size > MAX_JSON_CACHE
+    })
 
     /** True once at least one asset source (live Nexo pack, pack zip, or vanilla client jar) is loaded. */
     val ready: Boolean get() = synchronized(lock) { sources.isNotEmpty() }
@@ -166,14 +182,20 @@ class MinecraftAssets(
             }
         }
         synchronized(lock) {
-            sources.forEach { runCatching { it.close() } }
+            sources.forEach { try { it.close() } catch (_: Throwable) {} }
             sources.clear()
             sources.addAll(opened)
             imageCache.clear()
             jsonCache.clear()
             modelCache.clear()
             fontCache = null
-            translations = loadTranslationsLocked()
+            // Load lowest-priority source first so overlay packs win.
+            val merged = HashMap<String, String>(8192)
+            for (src in sources.asReversed()) for (raw in src.allBytes("assets/minecraft/lang/en_us.json").asReversed()) {
+                parseJsonObject(raw)?.forEach { [k, v] -> if (v is JsonPrimitive) merged[k] = v.content }
+            }
+            translations = merged
+            palettedTextures = loadPalettedTexturesLocked()
         }
     }
 
@@ -201,9 +223,7 @@ class MinecraftAssets(
         if (vanilla != null && vanilla.isRegularFile()) archiveSources.add(vanilla)
         loadSources(memSources, archiveSources, minecraftVersion)
         val labels = synchronized(lock) { sources.map { it.label } }
-        if (labels.isNotEmpty()) {
-            logInfo("Loaded interactive chat assets from ${labels.joinToString()} (${translations.size} translations)")
-        }
+        if (labels.isNotEmpty()) logInfo("Loaded interactive chat assets from ${labels.joinToString()} (${translations.size} translations)")
     }
 
     /** Returns the Minecraft bitmap font backed by loaded font providers (and pixel fallbacks when assets are absent). */
@@ -218,25 +238,23 @@ class MinecraftAssets(
 
     /** Translates a Minecraft translation key (`item.minecraft.diamond_sword`) using `en_us.json`, applying `%s` arguments. */
     fun translate(key: String, args: List<String> = []): String {
-        val pattern = translations[key] ?: return fallbackTranslation(key)
+        val pattern = translations[key] ?: return key.substringAfterLast('.').split('_').joinToString(" ") { part ->
+            part.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+        }
         if (args.isEmpty()) return pattern.replace("%%", "%")
         var positional = 0
         return FORMAT_ARG.replace(pattern) { match ->
-            val raw = match.value
-            if (raw == "%%") "%"
+            if (match.value == "%%") "%"
             else {
                 val explicit = match.groupValues[1].toIntOrNull()
-                val index = if (explicit != null) explicit - 1 else positional++
-                args.getOrNull(index) ?: ""
+                args.getOrNull(if (explicit != null) explicit - 1 else positional++) ?: ""
             }
         }
     }
 
     /** Reads raw bytes for [entryPath] (e.g. `assets/minecraft/textures/item/diamond_sword.png`) from the highest-priority source. */
     fun bytes(entryPath: String): ByteArray? = synchronized(lock) {
-        for (src in sources) {
-            src.bytes(entryPath)?.let { return it }
-        }
+        for (src in sources) src.bytes(entryPath)?.let { return it }
         null
     }
 
@@ -249,7 +267,25 @@ class MinecraftAssets(
     }
 
     private fun decodeImage(raw: ByteArray): BufferedImage? {
-        val decoded = runCatching { ImageIO.read(ByteArrayInputStream(raw)) }.getOrNull() ?: return null
+        val decoded = runCatching {
+            ImageIO.createImageInputStream(ByteArrayInputStream(raw)).use { iis ->
+                if (iis == null) return null
+                val readers = ImageIO.getImageReaders(iis)
+                if (!readers.hasNext()) return null
+                val reader = readers.next()
+                try {
+                    reader.setInput(iis, true, true)
+                    val w = reader.getWidth(0)
+                    val h = reader.getHeight(0)
+                    if (w <= 0 || h <= 0 || w > MAX_IMAGE_DIMENSION || h > MAX_IMAGE_DIMENSION || w.toLong() * h > MAX_IMAGE_PIXELS) {
+                        return null
+                    }
+                    reader.read(0)
+                } finally {
+                    reader.dispose()
+                }
+            }
+        }.getOrNull() ?: return null
         if (decoded.colorModel.colorSpace.type != ColorSpace.TYPE_GRAY) return decoded
         // Java's ImageIO treats grayscale PNGs as linear CS_GRAY and gamma-boosts them on getRGB()/drawImage()
         // (e.g. vanilla stone.png avg 125.5 becomes ~186). Copy raw sRGB gray samples directly into TYPE_INT_ARGB.
@@ -284,20 +320,97 @@ class MinecraftAssets(
     /** Reads [entryPath] from every active overlay and root of every loaded source in priority order (overlay packs before vanilla). */
     fun allJsons(entryPath: String): List<JsonObject> = synchronized(lock) {
         val result = mutableListOf<JsonObject>()
-        for (src in sources) {
-            for (raw in src.allBytes(entryPath)) {
-                parseJsonObject(raw)?.let { result.add(it) }
-            }
-        }
+        for (src in sources) for (raw in src.allBytes(entryPath)) parseJsonObject(raw)?.let { result.add(it) }
         result
     }
 
-    /** Resolves a namespaced texture id (`minecraft:item/diamond_sword` or `item/diamond_sword`) to its PNG. */
+    /**
+     * Resolves a namespaced texture id (`minecraft:item/diamond_sword` or `item/diamond_sword`) to its PNG,
+     * falling back to atlas `paletted_permutations` synthesis (such as trimmed armor item overlays).
+     */
     fun texture(id: String): BufferedImage? {
         val clean = id.removePrefix("#")
         val [ns, rawPath] = splitKey(clean)
         val path = rawPath.removeSuffix(".png")
-        return image("assets/$ns/textures/$path.png")
+        image("assets/$ns/textures/$path.png")?.let { return it }
+        val canonical = "$ns:$path"
+        val spec = palettedTextures[canonical] ?: return null
+        val cacheKey = "paletted:$canonical"
+        if (imageCache.containsKey(cacheKey)) return imageCache[cacheKey]
+        val rendered = synthesizePalettedTexture(spec)
+        imageCache[cacheKey] = rendered
+        return rendered
+    }
+
+    private fun loadPalettedTexturesLocked(): Map<String, PalettedSpec> {
+        val result = HashMap<String, PalettedSpec>()
+        for (atlasPath in PALETTED_ATLASES) {
+            for (src in sources) for (raw in src.allBytes(atlasPath)) {
+                val doc = parseJsonObject(raw) ?: continue
+                val entries = doc["sources"] as? JsonArray ?: continue
+                for (elem in entries) {
+                    val obj = elem as? JsonObject ?: continue
+                    if (obj["type"]?.jsonPrimitive?.content?.removePrefix("minecraft:") != "paletted_permutations") continue
+                    val paletteKey = obj["palette_key"]?.jsonPrimitive?.content?.let(::normalizeKey) ?: continue
+                    val separator = obj["separator"]?.jsonPrimitive?.content ?: "_"
+                    val baseTextures = obj["textures"] as? JsonArray ?: continue
+                    val permutations = obj["permutations"] as? JsonObject ?: continue
+                    for (texElem in baseTextures) {
+                        val texId = (texElem as? JsonPrimitive)?.content?.let(::normalizeKey) ?: continue
+                        for ([suffix, permElem] in permutations) {
+                            if (result.size >= MAX_PALETTED_TEXTURES) return result
+                            val permId = (permElem as? JsonPrimitive)?.content?.let(::normalizeKey) ?: continue
+                            result.putIfAbsent("$texId$separator$suffix", PalettedSpec(texId, paletteKey, permId))
+                        }
+                    }
+                }
+            }
+        }
+        return result
+    }
+
+    private fun resolvePaletteImage(paletteId: String): BufferedImage? {
+        val [ns, rawPath] = splitKey(paletteId)
+        val path = rawPath.removeSuffix(".png")
+        // Minecraft 26.3+ stores palettes under textures/palettes/; 1.20-26.2 stores them directly under textures/.
+        return image("assets/$ns/textures/palettes/$path.png") ?: image("assets/$ns/textures/$path.png")
+    }
+
+    private fun synthesizePalettedTexture(spec: PalettedSpec): BufferedImage? {
+        val [baseNs, baseRawPath] = splitKey(spec.baseTexture)
+        val base = image("assets/$baseNs/textures/${baseRawPath.removeSuffix(".png")}.png") ?: return null
+        val keyImg = resolvePaletteImage(spec.paletteKey) ?: return null
+        val permImg = resolvePaletteImage(spec.permutationPalette) ?: return null
+        val keyPixels = palettePixels(keyImg)
+        val permPixels = palettePixels(permImg)
+        if (keyPixels.isEmpty() || keyPixels.size != permPixels.size) return null
+
+        val mapping = HashMap<Int, Int>(keyPixels.size * 2)
+        for (i in keyPixels.indices) {
+            val keyArgb = keyPixels[i]
+            if (((keyArgb ushr 24) and 0xFF) != 0) mapping[keyArgb or OPAQUE_ALPHA] = permPixels[i]
+        }
+        val out = BufferedImage(base.width, base.height, BufferedImage.TYPE_INT_ARGB)
+        for (y in 0 until base.height) {
+            for (x in 0 until base.width) {
+                val argb = base.getRGB(x, y)
+                val alpha = (argb ushr 24) and 0xFF
+                if (alpha == 0) continue
+                val opaqueKey = argb or OPAQUE_ALPHA
+                val mapped = mapping[opaqueKey] ?: opaqueKey
+                val mappedAlpha = (mapped ushr 24) and 0xFF
+                val outAlpha = (alpha * mappedAlpha) / 255
+                out.setRGB(x, y, (outAlpha shl 24) or (mapped and 0xFFFFFF))
+            }
+        }
+        return out
+    }
+
+    private fun palettePixels(img: BufferedImage): IntArray {
+        val out = IntArray(img.width * img.height)
+        var i = 0
+        for (y in 0 until img.height) for (x in 0 until img.width) out[i++] = img.getRGB(x, y)
+        return out
     }
 
     /** Resolves a font bitmap texture id (`minecraft:font/ascii.png` or `font/ascii.png`) to its PNG. */
@@ -454,7 +567,7 @@ class MinecraftAssets(
             itemModelKey = itemModelKey,
             customModelData = customModelData,
             amount = 1,
-            displayName = net.kyori.adventure.text.Component.empty(),
+            displayName = Component.empty(),
             tooltipLines = [],
             hideTooltip = false,
             accentColor = Color.WHITE,
@@ -468,30 +581,17 @@ class MinecraftAssets(
     }
 
     private fun walkItemDefinition(node: JsonElement?, item: ItemSnapshot, out: MutableList<SelectedModel>, depth: Int) {
-        if (depth > 32 || node !is JsonObject) return
-        val type = node["type"]?.jsonPrimitive?.content?.removePrefix("minecraft:") ?: "model"
-        when (type) {
+        if (depth > 32 || out.size >= MAX_ITEM_MODELS || node !is JsonObject) return
+        when (node["type"]?.jsonPrimitive?.content?.removePrefix("minecraft:") ?: "model") {
             "model" -> {
                 val model = node["model"]?.jsonPrimitive?.content ?: return
                 val tints = (node["tints"] as? JsonArray)?.map { resolveTint(it, item) }.orEmpty()
-                val transform = node["transformation"] as? JsonObject
-                out.add(SelectedModel(model, tints, transform))
+                out.add(SelectedModel(model, tints, node["transformation"] as? JsonObject))
             }
-            "composite" -> {
-                (node["models"] as? JsonArray)?.forEach { child ->
-                    walkItemDefinition(child, item, out, depth + 1)
-                }
-            }
-            "condition" -> {
-                val branch = if (evalCondition(node, item)) node["on_true"] else node["on_false"]
-                walkItemDefinition(branch, item, out, depth + 1)
-            }
-            "select" -> {
-                walkItemDefinition(evalSelect(node, item), item, out, depth + 1)
-            }
-            "range_dispatch" -> {
-                walkItemDefinition(evalRange(node, item), item, out, depth + 1)
-            }
+            "composite" -> (node["models"] as? JsonArray)?.forEach { walkItemDefinition(it, item, out, depth + 1) }
+            "condition" -> walkItemDefinition(if (evalCondition(node, item)) node["on_true"] else node["on_false"], item, out, depth + 1)
+            "select" -> walkItemDefinition(evalSelect(node, item), item, out, depth + 1)
+            "range_dispatch" -> walkItemDefinition(evalRange(node, item), item, out, depth + 1)
             "special" -> {
                 val base = node["base"]?.jsonPrimitive?.content ?: return
                 out.add(SelectedModel(base, []))
@@ -633,18 +733,18 @@ class MinecraftAssets(
         val damageRatio = if (item.maxDamage > 0) item.damage.toDouble() / item.maxDamage.toDouble() else 0.0
         val values = mapOf(
             "custom_model_data" to cmd,
-            "damaged" to if (item.maxDamage > 0 && item.damage > 0) 1.0 else 0.0,
-            "damage" to damageRatio,
-            "pull" to 0.0,
-            "pulling" to 0.0,
-            "blocking" to 0.0,
-            "cast" to 0.0,
-            "charged" to 0.0,
-            "firework" to 0.0,
+            "damaged"           to if (item.maxDamage > 0 && item.damage > 0) 1.0 else 0.0,
+            "damage"            to damageRatio,
+            "pull"       to 0.0,
+            "pulling"    to 0.0,
+            "blocking"   to 0.0,
+            "cast"       to 0.0,
+            "charged"    to 0.0,
+            "firework"   to 0.0,
             "lefthanded" to 0.0,
-            "time" to 0.0,
-            "angle" to 0.0,
-            "trim_type" to (item.trimMaterial?.let { LEGACY_TRIMS[it.removePrefix("minecraft:").lowercase()] } ?: 0.0),
+            "time"       to 0.0,
+            "angle"      to 0.0,
+            "trim_type"  to (item.trimMaterial?.let { LEGACY_TRIMS[it.removePrefix("minecraft:").lowercase()] } ?: 0.0),
         )
         var matched: String? = null
         for (entry in overrides) {
@@ -691,9 +791,7 @@ class MinecraftAssets(
         for ([k, v] in textures) {
             var value = v
             var hops = 0
-            while (value.startsWith("#") && hops++ < 8) {
-                value = textures[value.substring(1)] ?: break
-            }
+            while (value.startsWith("#") && hops++ < 8) value = textures[value.substring(1)] ?: break
             if (!value.startsWith("#")) resolved[k] = value
         }
         val layers = (0..4).mapNotNull { resolved["layer$it"] }
@@ -702,25 +800,10 @@ class MinecraftAssets(
             val top = resolved["top"] ?: resolved["up"] ?: resolved["end"] ?: resolved["all"] ?: resolved["particle"]
             val left = resolved["front"] ?: resolved["north"] ?: resolved["side"] ?: resolved["all"] ?: top
             val right = resolved["side"] ?: resolved["east"] ?: resolved["south"] ?: left ?: top
-            if (top != null && left != null && right != null) {
-                return ResolvedModel.Cube(top, left, right)
-            }
+            if (top != null && left != null && right != null) return ResolvedModel.Cube(top, left, right)
         }
         val fallback = resolved["particle"] ?: resolved.values.firstOrNull() ?: return null
         return ResolvedModel.Flat([fallback])
-    }
-
-    private fun loadTranslationsLocked(): Map<String, String> {
-        val merged = HashMap<String, String>(8192)
-        // Load lowest-priority source first so overlay packs win.
-        for (src in sources.asReversed()) {
-            for (raw in src.allBytes("assets/minecraft/lang/en_us.json").asReversed()) {
-                parseJsonObject(raw)?.forEach { [k, v] ->
-                    if (v is JsonPrimitive) merged[k] = v.content
-                }
-            }
-        }
-        return merged
     }
 
     private fun downloadClientJar(minecraftVersion: String, dir: Path): Path? {
@@ -758,7 +841,16 @@ class MinecraftAssets(
             val res = client.send(req, HttpResponse.BodyHandlers.ofFile(tmp))
             check(res.statusCode() == 200) { "HTTP ${res.statusCode()} downloading client jar" }
             if (expectedSha1 != null) {
-                val actualSha1 = sha1(tmp)
+                val digest = MessageDigest.getInstance("SHA-1")
+                Files.newInputStream(tmp).use { input ->
+                    val buf = ByteArray(16 * 1024)
+                    while (true) {
+                        val read = input.read(buf)
+                        if (read < 0) break
+                        digest.update(buf, 0, read)
+                    }
+                }
+                val actualSha1 = digest.digest().joinToString("") { "%02x".format(it) }
                 if (actualSha1 != expectedSha1) {
                     Files.deleteIfExists(tmp)
                     error("Client jar SHA-1 mismatch (expected $expectedSha1, got $actualSha1)")
@@ -784,11 +876,12 @@ class MinecraftAssets(
 
     override fun close() {
         synchronized(lock) {
-            sources.forEach { runCatching { it.close() } }
+            sources.forEach { try { it.close() } catch (_: Throwable) {} }
             sources.clear()
             imageCache.clear()
             jsonCache.clear()
             modelCache.clear()
+            palettedTextures = emptyMap()
             fontCache = null
         }
     }
@@ -831,17 +924,32 @@ class MinecraftAssets(
     }
 
     companion object {
-        private const val DEFAULT_VERSION = "26.3"
+        private const val DEFAULT_VERSION = "26.4.1"
         private const val VERSION_MANIFEST_URL = "https://piston-meta.mojang.com/mc/game/version_manifest_v2.json"
         private const val MAX_IMAGE_CACHE = 512
         private const val MAX_JSON_CACHE = 1024
+        internal const val MAX_PACK_ENTRY_BYTES = 16L * 1024 * 1024
+        internal const val MAX_IMAGE_DIMENSION = 4096
+        internal const val MAX_IMAGE_PIXELS = 16_777_216L
+        internal const val MAX_ITEM_MODELS = 64
+        private const val MAX_PALETTED_TEXTURES = 2048
+        private const val OPAQUE_ALPHA = 0xFF shl 24
+        private val PALETTED_ATLASES: List<String> = ["assets/minecraft/atlases/items.json", "assets/minecraft/atlases/blocks.json"]
         private val JSON = Json { ignoreUnknownKeys = true }
         private val FORMAT_ARG = Regex("%%|%(\\d+)\\\$s|%s")
         private val TRAILING_COMMA = Regex(",(\\s*[\\]}])")
         private val VERSION_PATTERN = Regex("(\\d+)\\.(\\d+)(?:\\.(\\d+))?")
         private val LEGACY_TRIMS = mapOf(
-            "quartz" to 0.1, "iron" to 0.2, "netherite" to 0.3, "redstone" to 0.4, "copper" to 0.5,
-            "gold" to 0.6, "emerald" to 0.7, "diamond" to 0.8, "lapis" to 0.9, "amethyst" to 1.0,
+            "quartz"    to 0.1,
+            "iron"      to 0.2,
+            "netherite" to 0.3,
+            "redstone"  to 0.4,
+            "copper"    to 0.5,
+            "gold"      to 0.6,
+            "emerald"   to 0.7,
+            "diamond"   to 0.8,
+            "lapis"     to 0.9,
+            "amethyst"  to 1.0,
         )
 
         fun splitKey(key: String): Pair<String, String> {
@@ -855,12 +963,13 @@ class MinecraftAssets(
         }
 
         internal fun packFormatForVersion(mcVersion: String): Int {
-            val match = VERSION_PATTERN.find(mcVersion) ?: return 97
-            val major = match.groupValues[1].toIntOrNull() ?: return 97
+            val match = VERSION_PATTERN.find(mcVersion) ?: return 104
+            val major = match.groupValues[1].toIntOrNull() ?: return 104
             val minor = match.groupValues[2].toIntOrNull() ?: 0
             val patch = match.groupValues[3].toIntOrNull() ?: 0
             return when {
-                major > 26 || (major == 26 && minor >= 3) -> 97
+                major > 26 || (major == 26 && minor >= 4) -> 104
+                major == 26 && minor == 3 -> 97
                 major == 26 && minor == 2 -> 90
                 major == 26 -> 84
                 major == 1 && minor == 21 && patch >= 11 -> 75
@@ -938,24 +1047,6 @@ class MinecraftAssets(
                 val repaired = TRAILING_COMMA.replace(text, "$1")
                 if (repaired == text) null else runCatching { JSON.parseToJsonElement(repaired).jsonObject }.getOrNull()
             }
-        }
-
-        private fun fallbackTranslation(key: String): String =
-            key.substringAfterLast('.').split('_').joinToString(" ") { part ->
-                part.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
-            }
-
-        private fun sha1(path: Path): String {
-            val digest = MessageDigest.getInstance("SHA-1")
-            Files.newInputStream(path).use { input ->
-                val buf = ByteArray(16 * 1024)
-                while (true) {
-                    val read = input.read(buf)
-                    if (read < 0) break
-                    digest.update(buf, 0, read)
-                }
-            }
-            return digest.digest().joinToString("") { "%02x".format(it) }
         }
     }
 }

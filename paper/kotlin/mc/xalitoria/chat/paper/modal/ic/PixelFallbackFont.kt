@@ -24,10 +24,8 @@ internal object PixelFallbackFont {
                 val bits = rows[py]
                 if (bits == 0) continue
                 val skew = if (italic) ((7 - py).coerceAtLeast(0) / 4) * scale else 0
-                for (px in 0 until width) {
-                    if (((bits ushr (width - 1 - px)) and 1) != 0) {
-                        g.fillRect(x + px * scale + skew, y + py * scale, scale, scale)
-                    }
+                for (px in 0 until width) if (((bits ushr (width - 1 - px)) and 1) != 0) {
+                    g.fillRect(x + px * scale + skew, y + py * scale, scale, scale)
                 }
             }
         }

@@ -9,12 +9,7 @@ import com.comphenix.protocol.wrappers.WrappedDataValue
 import mc.xalitoria.chat.paper.XaliChat
 
 /** ProtocolLib packet adapter re-coloring entity custom names inside metadata and spawn packets. */
-class EntityListener(plugin: XaliChat) : PacketAdapter(
-    plugin,
-    ListenerPriority.HIGHEST,
-    ENTITY_METADATA,
-    SPAWN_ENTITY
-) {
+class EntityListener(plugin: XaliChat) : PacketAdapter(plugin, ListenerPriority.HIGHEST, ENTITY_METADATA, SPAWN_ENTITY) {
     override fun onPacketSending(event: PacketEvent) {
         val packet = event.packet
         when (event.packetType) {
@@ -59,10 +54,8 @@ class EntityListener(plugin: XaliChat) : PacketAdapter(
             }
             SPAWN_ENTITY -> {
                 val mod = packet.dataWatcherModifier
-                if (mod.size() > 0) {
-                    val watcher = mod.readSafely(0) ?: return
-                    if (watcher.protocolorInPlace()) mod.write(0, watcher)
-                }
+                val watcher = mod.takeIf { it.size() > 0 }?.readSafely(0) ?: return
+                if (watcher.protocolorInPlace()) mod.write(0, watcher)
             }
         }
     }

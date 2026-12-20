@@ -10,6 +10,7 @@ import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InventorySnapshot
 import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
 import mc.xalitoria.chat.paper.modal.ic.MinecraftAssets.ResolvedModel
 import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.format.NamedTextColor
 import java.awt.Color
 import java.awt.GradientPaint
 import java.awt.Graphics2D
@@ -42,31 +43,37 @@ class MinecraftImages(private val assets: MinecraftAssets) {
         tooltipStyle: String? = null,
     ): ByteArray {
         val font = assets.font()
-        val effectiveLines = lines.ifEmpty { [Component.text("Item")] }
+        val effectiveLines = when {
+            lines.isEmpty() -> [Component.text("Item")]
+            lines.size > MAX_TOOLTIP_LINES -> lines.take(MAX_TOOLTIP_LINES - 1) + listOf(Component.text("...", NamedTextColor.GRAY))
+            else -> lines
+        }
         val runs = effectiveLines.map { font.flatten(it) }
         val baseLineH = font.lineHeight(scale)
         val titleGap = if (runs.size > 1) 2 * scale else 0
-        val textW = runs.maxOf { font.measureRuns(it, scale) }.coerceAtLeast(32 * scale)
+        val pad = 6 * scale
+        val textW = runs.maxOf { font.measureRuns(it, scale) }.coerceIn(32 * scale, (MAX_TOOLTIP_WIDTH - pad * 2).coerceAtLeast(32 * scale))
 
         // Compute per-line y positions respecting tall Nexo bitmap glyphs (height > 8 or ascent > 7).
         val lineYs = IntArray(runs.size)
-        val pad = 6 * scale
         var cursorY = pad
+        val maxContentBottom = MAX_TOOLTIP_HEIGHT - pad
         runs.forEachIndexed { index, line ->
             val [topOvershoot, bottomExtent] = font.measureVerticalBounds(line, scale)
-            if (topOvershoot > 0) cursorY += topOvershoot
+            if (topOvershoot > 0) cursorY = minOf(cursorY + topOvershoot, maxContentBottom)
             lineYs[index] = cursorY
             val step = maxOf(baseLineH, bottomExtent + 2 * scale)
-            cursorY += if (index == runs.lastIndex) maxOf(8 * scale, bottomExtent) else step + if (index == 0) titleGap else 0
+            val advance = if (index == runs.lastIndex) maxOf(8 * scale, bottomExtent) else step + if (index == 0) titleGap else 0
+            cursorY = minOf(cursorY + advance, maxContentBottom)
         }
-        val textH = cursorY - pad
+        val textH = (cursorY - pad).coerceAtLeast(8 * scale)
 
         val containerImg = container?.let { renderContainerImage(it, scale) }
         val gap = if (containerImg != null) 6 * scale else 0
         val innerW = maxOf(textW, containerImg?.width ?: 0)
         val innerH = textH + gap + (containerImg?.height ?: 0)
-        val width = innerW + pad * 2
-        val height = innerH + pad * 2
+        val width = (innerW + pad * 2).coerceIn(1, MAX_TOOLTIP_WIDTH)
+        val height = (innerH + pad * 2).coerceIn(1, MAX_TOOLTIP_HEIGHT)
 
         val img = BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
@@ -74,11 +81,10 @@ class MinecraftImages(private val assets: MinecraftAssets) {
         drawTooltipFrame(g, width, height, scale, tooltipStyle)
 
         runs.forEachIndexed { index, line ->
-            font.drawRuns(g, line, pad, lineYs[index], scale, shadow = true)
+            val lineY = lineYs[index]
+            if (lineY < height - pad) font.drawRuns(g, line, pad, lineY, scale, shadow = true)
         }
-        if (containerImg != null) {
-            g.drawImage(containerImg, pad, pad + textH + gap, null)
-        }
+        if (containerImg != null && pad + textH + gap < height) g.drawImage(containerImg, pad, pad + textH + gap, null)
         g.dispose()
         return toPng(img)
     }
@@ -196,10 +202,8 @@ class MinecraftImages(private val assets: MinecraftAssets) {
             g.drawImage(generic, 0, topAndSlots * scale, w, h, 0, 215, 176, 222, null)
         } else {
             drawPanelBackground(g, w, h, scale)
-            for (row in 0 until rows) {
-                for (col in 0 until 9) {
-                    drawSlotBackground(g, (8 + col * 18) * scale, (17 + row * 18) * scale, scale)
-                }
+            for (row in 0 until rows) for (col in 0 until 9) {
+                drawSlotBackground(g, (8 + col * 18) * scale, (17 + row * 18) * scale, scale)
             }
         }
 
@@ -255,7 +259,16 @@ class MinecraftImages(private val assets: MinecraftAssets) {
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR)
 
         val drawn = when (val resolved = assets.resolveItemModel(item.itemModelKey, item.customModelData)) {
-            is ResolvedModel.Flat -> drawFlatLayers(g, resolved.layers, item.tintColor, size)
+            is ResolvedModel.Flat -> {
+                var any = false
+                resolved.layers.forEachIndexed { idx, id ->
+                    val raw = assets.texture(id) ?: return@forEachIndexed
+                    val frame = cropSquareFrame(raw)
+                    g.drawImage(if (idx == 0 && item.tintColor != null) tintImage(frame, item.tintColor) else frame, 0, 0, size, size, null)
+                    any = true
+                }
+                any
+            }
             is ResolvedModel.Cube -> drawIsometricCube(g, resolved, size)
             null -> {
                 // Direct texture fallback when item model JSON is absent
@@ -264,8 +277,7 @@ class MinecraftImages(private val assets: MinecraftAssets) {
                     ?: assets.image("assets/$ns/textures/block/$path.png")
                 if (tex != null) {
                     val frame = cropSquareFrame(tex)
-                    val tinted = if (item.tintColor != null) tintImage(frame, item.tintColor) else frame
-                    g.drawImage(tinted, 0, 0, size, size, null)
+                    g.drawImage(if (item.tintColor != null) tintImage(frame, item.tintColor) else frame, 0, 0, size, size, null)
                     true
                 } else false
             }
@@ -274,18 +286,6 @@ class MinecraftImages(private val assets: MinecraftAssets) {
         if (item.enchanted) applyEnchantGlint(out)
         g.dispose()
         return out
-    }
-
-    private fun drawFlatLayers(g: Graphics2D, layers: List<String>, tint: Color?, size: Int): Boolean {
-        var any = false
-        layers.forEachIndexed { idx, id ->
-            val raw = assets.texture(id) ?: return@forEachIndexed
-            val frame = cropSquareFrame(raw)
-            val use = if (idx == 0 && tint != null) tintImage(frame, tint) else frame
-            g.drawImage(use, 0, 0, size, size, null)
-            any = true
-        }
-        return any
     }
 
     /** Renders a crisp isometric 3D block cube (top 100%, left 80%, right 60%) into a [size]x[size] icon. */
@@ -463,8 +463,7 @@ class MinecraftImages(private val assets: MinecraftAssets) {
         g.fillRect(s, 0, w - 2 * s, h)
         g.fillRect(0, s, w, h - 2 * s)
 
-        val borderPaint = GradientPaint(0f, s.toFloat(), TOOLTIP_BORDER_TOP, 0f, (h - s).toFloat(), TOOLTIP_BORDER_BOTTOM)
-        g.paint = borderPaint
+        g.paint = GradientPaint(0f, s.toFloat(), TOOLTIP_BORDER_TOP, 0f, (h - s).toFloat(), TOOLTIP_BORDER_BOTTOM)
         g.fillRect(s, s, w - 2 * s, s)
         g.fillRect(s, h - 2 * s, w - 2 * s, s)
         g.fillRect(s, s, s, h - 2 * s)
@@ -557,6 +556,9 @@ class MinecraftImages(private val assets: MinecraftAssets) {
     }
 
     companion object {
+        internal const val MAX_TOOLTIP_LINES = 48
+        internal const val MAX_TOOLTIP_WIDTH = 1280
+        internal const val MAX_TOOLTIP_HEIGHT = 2048
         private val TOOLTIP_BG = Color(16, 0, 16, 240)
         private val TOOLTIP_BORDER_TOP = Color(80, 0, 255, 110)
         private val TOOLTIP_BORDER_BOTTOM = Color(40, 0, 127, 110)

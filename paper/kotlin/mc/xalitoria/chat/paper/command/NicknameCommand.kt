@@ -1,16 +1,20 @@
 package mc.xalitoria.chat.paper.command
 
-import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
-import com.xalitoria.util.bukkit.findKnownPlayer
-import com.xalitoria.util.bukkit.nameOrId
-import com.xalitoria.util.bukkit.runOwned
-import com.xalitoria.util.bukkit.runOwnedLater
-import com.xalitoria.util.bukkit.suggestMatching
-import com.xalitoria.util.message.*
+import com.xalitoria.util.paper.findKnownPlayer
+import com.xalitoria.util.paper.hasAnyPermission
+import com.xalitoria.util.paper.nameOrId
+import com.xalitoria.util.paper.runOwned
+import com.xalitoria.util.paper.runOwnedLater
+import com.xalitoria.util.paper.suggestMatching
+import com.xalitoria.util.message.PLAIN
+import com.xalitoria.util.message.fail
+import com.xalitoria.util.message.pass
+import com.xalitoria.util.message.toComponent
 import io.papermc.paper.command.brigadier.CommandSourceStack
-import io.papermc.paper.command.brigadier.Commands
+import io.papermc.paper.command.brigadier.Commands.argument
+import io.papermc.paper.command.brigadier.Commands.literal
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -40,12 +44,10 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
     // One lock for every nickname write: the uniqueness check and the save must not interleave.
     private val lock = Mutex()
 
-    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = Commands
-        .literal(mainCommand)
-        .requires { it.sender.hasPermission(Permissions.NICKNAME) || it.sender.hasPermission(Permissions.NICKNAME_OTHERS) }
-        .executes { ctx -> ctx.source.sender fail msg.usage("nickname"); Command.SINGLE_SUCCESS }
-        .then(Commands
-            .argument("args", StringArgumentType.greedyString())
+    override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = literal(mainCommand)
+        .requires { it.sender.hasAnyPermission(Permissions.NICKNAME, Permissions.NICKNAME_OTHERS) }
+        .executor { it fail msg.usage("nickname") }
+        .then(argument("args", StringArgumentType.greedyString())
             .suggests { ctx, builder ->
                 // First word can be a target or reset/off; after one space, suggest reset/off for the target's nickname.
                 val space = builder.remaining.indexOf(' ')
@@ -53,35 +55,21 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
                 else if (' ' !in builder.remaining.substring(space + 1)) builder.createOffset(builder.start + space + 1).suggestMatching(NicknameFormatting.RESET_KEYWORDS)
                 else builder.buildFuture()
             }
-            .executes { ctx ->
-                val sender = ctx.source.sender
-                if (!plugin.config.data.nickname.enable) {
-                    sender fail msg.disabled
-                    return@executes Command.SINGLE_SUCCESS
-                }
-                val words = StringArgumentType.getString(ctx, "args").trim().split(Regex("\\s+"), limit = 2)
+            .executor { sender ->
+                if (!plugin.config.data.nickname.enable) return@executor sender fail msg.disabled
+                val words = getArgument("args", String::class.java).trim().split(Regex("\\s+"), limit = 2)
                 val input = words.last()
                 val targetInput = words.first().takeIf { words.size > 1 }
-
                 val target = if (targetInput == null) {
-                    if (sender !is Player) {
-                        sender fail cmdMsg.playerCommandOnly
-                        return@executes Command.SINGLE_SUCCESS
-                    }
-                    sender
+                    sender as? Player ?: return@executor sender fail cmdMsg.playerCommandOnly
                 } else {
-                    plugin.server.findKnownPlayer(targetInput)
-                }
-                if (target == null) {
-                    sender fail msg.targetInvalid(targetInput.orEmpty())
-                    return@executes Command.SINGLE_SUCCESS
+                    plugin.server.findKnownPlayer(targetInput) ?: return@executor sender fail msg.targetInvalid(targetInput)
                 }
 
                 val isSelf = sender is Player && sender.uniqueId == target.uniqueId
                 if (!sender.hasPermission(if (isSelf) Permissions.NICKNAME else Permissions.NICKNAME_OTHERS)) {
                     debug("/nickname denied for {0} (self={1})", sender.name, isSelf)
-                    sender fail cmdMsg.noPermission
-                    return@executes Command.SINGLE_SUCCESS
+                    return@executor sender fail cmdMsg.noPermission
                 }
 
                 if (NicknameFormatting.isResetKeyword(input)) {
@@ -90,15 +78,12 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
                             val backend = NicknameStore.active(plugin)
                             val result = lock.withLock { backend.clear(sender, target) }
                             debug("{0} reset the nickname of {1} via {2}: {3}", sender.name, target.nameOrId, backend.name, result)
-                            if (result is WriteResult.Saved && !backend.managesDisplayName) {
-                                plugin.server.getPlayer(target.uniqueId)?.applyNickname(result.applied)
-                            }
+                            if (result is WriteResult.Saved && !backend.managesDisplayName) plugin.server.getPlayer(target.uniqueId)?.applyNickname(result.applied)
                             sender.runOwned(plugin) {
                                 when (result) {
-                                    is WriteResult.Saved ->
-                                        if (isSelf) sender pass msg.reset else sender pass msg.resetOther(target.nameOrId)
-                                    WriteResult.Cancelled -> sender fail msg.canceled
-                                    WriteResult.UnknownTarget -> sender fail msg.targetInvalid(target.nameOrId)
+                                    is WriteResult.Saved -> sender pass if (isSelf) msg.reset else msg.resetOther(target.nameOrId)
+                                    Cancelled -> sender fail msg.canceled
+                                    UnknownTarget -> sender fail msg.targetInvalid(target.nameOrId)
                                 }
                             }
                         } catch (e: Exception) {
@@ -106,7 +91,7 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
                             sender.runOwned(plugin) { sender fail cmdMsg.unexpectedError }
                         }
                     }
-                    return@executes Command.SINGLE_SUCCESS
+                    return@executor
                 }
 
                 val nickname = input.stripColors(sender, if (isSelf) Permissions.FORMAT_NICKNAME else Permissions.FORMAT_NICKNAME_OTHERS)
@@ -115,23 +100,18 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
                 when {
                     plain.isBlank() || nickname.any(Char::isWhitespace) -> {
                         debug("Nickname '{0}' from {1} rejected: blank or contains whitespace", input, sender.name)
-                        sender fail msg.invalid
-                        return@executes Command.SINGLE_SUCCESS
+                        return@executor sender fail msg.invalid
                     }
                     plain.length > maxLength -> {
                         debug("Nickname '{0}' from {1} rejected: {2} > {3} characters", plain, sender.name, plain.length, maxLength)
-                        sender fail msg.tooLong(maxLength)
-                        return@executes Command.SINGLE_SUCCESS
+                        return@executor sender fail msg.tooLong(maxLength)
                     }
                 }
 
                 val unique = plugin.config.data.nickname.unique
-                val usedAsName = unique && plugin.server.findKnownPlayer(plain)
-                    ?.let { it.uniqueId != target.uniqueId } == true
-                if (usedAsName) {
+                if (unique && plugin.server.findKnownPlayer(plain)?.let { it.uniqueId != target.uniqueId } == true) {
                     debug("Nickname '{0}' from {1} rejected: it is another player's name", plain, sender.name)
-                    sender fail msg.taken
-                    return@executes Command.SINGLE_SUCCESS
+                    return@executor sender fail msg.taken
                 }
 
                 plugin.scope.launch(Dispatchers.IO) {
@@ -142,19 +122,16 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
                             else backend.set(sender, target, nickname, plain.lowercase())
                         }
                         debug("{0} set the nickname of {1} to '{2}' via {3}: {4}", sender.name, target.nameOrId, nickname, backend.name, result ?: "taken")
-                        if (result is WriteResult.Saved && !backend.managesDisplayName) {
-                            plugin.server.getPlayer(target.uniqueId)?.applyNickname(result.applied)
-                        }
+                        if (result is WriteResult.Saved && !backend.managesDisplayName) plugin.server.getPlayer(target.uniqueId)?.applyNickname(result.applied)
                         sender.runOwned(plugin) {
                             when (result) {
                                 null -> sender fail msg.taken
                                 is WriteResult.Saved -> {
                                     val shown = result.applied ?: nickname
-                                    if (isSelf) sender pass msg.set(shown)
-                                    else sender pass msg.setOther(target.nameOrId, shown)
+                                    sender pass if (isSelf) msg.set(shown) else msg.setOther(target.nameOrId, shown)
                                 }
-                                WriteResult.Cancelled -> sender fail msg.canceled
-                                WriteResult.UnknownTarget -> sender fail msg.targetInvalid(target.nameOrId)
+                                Cancelled -> sender fail msg.canceled
+                                UnknownTarget -> sender fail msg.targetInvalid(target.nameOrId)
                             }
                         }
                     } catch (e: Exception) {
@@ -162,7 +139,6 @@ object NicknameCommand : XCommand(XaliChat.INSTANCE) {
                         sender.runOwned(plugin) { sender fail cmdMsg.unexpectedError }
                     }
                 }
-                Command.SINGLE_SUCCESS
             }
         )
 

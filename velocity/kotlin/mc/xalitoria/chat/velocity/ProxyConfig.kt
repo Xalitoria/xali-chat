@@ -22,7 +22,7 @@ data class ProxyConfig(
     @SerialName("cross-server-messages")
     @YamlComment("/msg and /reply between players on different servers.")
     val crossServerMessages: CrossServerMessages = CrossServerMessages(),
-    @YamlComment("Where announcements are shared with the servers. The same host and prefix as theirs. Needs a restart.")
+    @YamlComment("Where announcements are shared with the servers. The same host and prefix as theirs. Reconnects on /xalichatv reload.")
     val redis: RedisConfig = RedisConfig(prefix = "xalichat"),
     @YamlComment("Tells the servers when this proxy's log page has something new to read, and hears the same from them. Needs redis.enable.")
     @SerialName("log-pings")

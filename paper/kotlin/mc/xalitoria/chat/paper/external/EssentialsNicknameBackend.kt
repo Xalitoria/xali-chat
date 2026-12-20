@@ -38,14 +38,14 @@ class EssentialsNicknameBackend(private val plugin: XaliChat) : NicknameBackend 
 
     override suspend fun get(owner: UUID): String? = withContext(Dispatchers.IO) {
         val ess = essentials() ?: return@withContext null
-        val user = findUser(ess, owner) ?: return@withContext null
-        user.nickname?.takeIf { it.isNotBlank() }
+        findUser(ess, owner)?.nickname?.takeIf { it.isNotBlank() }
     }
 
     override suspend fun isTaken(plain: String, except: UUID): Boolean = withContext(Dispatchers.IO) {
         val ess = essentials() ?: return@withContext false
-        val online = ess.onlineUsers.map { NicknameFormatting.UserIdentity(it.uuid, it.name, it.nickname) }
-        if (NicknameFormatting.isTakenByAny(plain, except, online)) return@withContext true
+        if (NicknameFormatting.isTakenByAny(plain, except, ess.onlineUsers.map { NicknameFormatting.UserIdentity(it.uuid, it.name, it.nickname) })) {
+            return@withContext true
+        }
         val byName = ess.getUser(plain)
         byName != null && byName.uuid != except
     }

@@ -1,5 +1,7 @@
+import com.djrapitops.plan.delivery.web.resolver.Response
 import com.djrapitops.plan.delivery.web.resolver.request.Request
 import com.djrapitops.plan.delivery.web.resolver.request.WebUser
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.xalitoria.chat.logs.ChatLogTable
 import com.xalitoria.chat.logs.CommandLogTable
@@ -80,20 +82,20 @@ class LogSearch {
         runBlocking { LogRepository.search(filter, 100, newestFirst) }
 
     @Test
-    fun theThreeLogsAreOneListOrderedByTime() {
+    fun `the three logs are one list ordered by time`() {
         chat(1000, steve, "Steve", "hello")
         command(2000, steve, "Steve", "home")
         whisper(3000, steve, "Steve", alex, "Alex", "psst")
-        assertEquals(listOf("psst", "home", "hello"), search().map { it.text })
-        assertEquals(listOf("hello", "home", "psst"), search(newestFirst = false).map { it.text })
-        assertEquals(listOf(LogKind.MESSAGE, LogKind.COMMAND, LogKind.CHAT), search().map { it.kind })
+        assertEquals(["psst", "home", "hello"], search().map { it.text })
+        assertEquals(["hello", "home", "psst"], search(newestFirst = false).map { it.text })
+        assertEquals([LogKind.MESSAGE, LogKind.COMMAND, LogKind.CHAT], search().map { it.kind })
         assertEquals("Alex", search().first().target)
         assertEquals("survival", search().first().server)
-        assertEquals(listOf("hello"), search(LogFilter(setOf(LogKind.CHAT))).map { it.text })
+        assertEquals(["hello"], search(LogFilter(setOf(LogKind.CHAT))).map { it.text })
     }
 
     @Test
-    fun aSpyPriorityLimitsCommandsAndMessagesButNotChat() {
+    fun `a spy priority limits commands and messages but not chat`() {
         chat(1, steve, "Steve", "hi")
         runBlocking {
             dbTransaction {
@@ -107,42 +109,42 @@ class LogSearch {
             }
         }
         command(4, steve, "Steve", "home")
-        assertEquals(listOf("home", "hi"), search(LogFilter(maxCommandPriority = 49, maxMessagePriority = 49)).map { it.text }, "default priority is 0; chat is never limited")
-        assertEquals(listOf("home", "secret", "ban", "hi"), search(LogFilter(maxCommandPriority = 50, maxMessagePriority = 50)).map { it.text })
-        assertEquals(listOf("home", "ban", "hi"), search(LogFilter(maxCommandPriority = 50, maxMessagePriority = 49)).map { it.text }, "each log has its own limit")
-        assertEquals(listOf("home", "secret", "hi"), search(LogFilter(maxCommandPriority = 49, maxMessagePriority = 50)).map { it.text })
+        assertEquals(["home", "hi"], search(LogFilter(maxCommandPriority = 49, maxMessagePriority = 49)).map { it.text }, "default priority is 0; chat is never limited")
+        assertEquals(["home", "secret", "ban", "hi"], search(LogFilter(maxCommandPriority = 50, maxMessagePriority = 50)).map { it.text })
+        assertEquals(["home", "ban", "hi"], search(LogFilter(maxCommandPriority = 50, maxMessagePriority = 49)).map { it.text }, "each log has its own limit")
+        assertEquals(["home", "secret", "hi"], search(LogFilter(maxCommandPriority = 49, maxMessagePriority = 50)).map { it.text })
         assertEquals(50, search(LogFilter(setOf(LogKind.COMMAND), player = "Alex")).single().priority)
         assertEquals(4, search().size, "no limit by default")
     }
 
     @Test
-    fun aPlayerIsFoundByNameOrIdAndAMessageOnEitherEnd() {
+    fun `a player is found by name or id and a message on either end`() {
         chat(1, steve, "Steve", "a")
         chat(2, alex, "Alex", "b")
         whisper(3, steve, "Steve", alex, "Alex", "c")
         whisper(4, null, "CONSOLE", null, "Steve", "d")
-        assertEquals(listOf("d", "c", "a"), search(LogFilter(player = "steve")).map { it.text })
-        assertEquals(emptyList(), search(LogFilter(player = "ste")).map { it.text }, "default player filter stays exact for Plan")
-        assertEquals(listOf("d", "c", "a"), search(LogFilter(player = "ste", playerContains = true)).map { it.text })
-        assertEquals(listOf("c", "b"), search(LogFilter(player = alex.toString())).map { it.text })
-        assertEquals(listOf("d", "c"), search(LogFilter(kinds = setOf(LogKind.MESSAGE), player = "STEVE")).map { it.text })
+        assertEquals(["d", "c", "a"], search(LogFilter(player = "steve")).map { it.text })
+        assertEquals([], search(LogFilter(player = "ste")).map { it.text }, "default player filter stays exact for Plan")
+        assertEquals(["d", "c", "a"], search(LogFilter(player = "ste", playerContains = true)).map { it.text })
+        assertEquals(["c", "b"], search(LogFilter(player = alex.toString())).map { it.text })
+        assertEquals(["d", "c"], search(LogFilter(kinds = setOf(LogKind.MESSAGE), player = "STEVE")).map { it.text })
     }
 
     @Test
-    fun serverTextAndTimeNarrowTheSearch() {
+    fun `server text and time narrow the search`() {
         chat(1, steve, "Steve", "100% sure", server = other)
         chat(2, steve, "Steve", "1000 sure")
         chat(3, alex, "Alex", "bye")
-        assertEquals(listOf("bye", "1000 sure"), search(LogFilter(server = "Survival")).map { it.text })
-        assertEquals(listOf("100% sure"), search(LogFilter(text = "00%")).map { it.text })
-        assertEquals(listOf("bye"), search(LogFilter(text = "alex")).map { it.text })
-        assertEquals(listOf("bye", "1000 sure"), search(LogFilter(from = 2)).map { it.text })
-        assertEquals(listOf("1000 sure", "100% sure"), search(LogFilter(until = 2)).map { it.text })
-        assertEquals(emptyList(), search(LogFilter(server = "nowhere")))
+        assertEquals(["bye", "1000 sure"], search(LogFilter(server = "Survival")).map { it.text })
+        assertEquals(["100% sure"], search(LogFilter(text = "00%")).map { it.text })
+        assertEquals(["bye"], search(LogFilter(text = "alex")).map { it.text })
+        assertEquals(["bye", "1000 sure"], search(LogFilter(from = 2)).map { it.text })
+        assertEquals(["1000 sure", "100% sure"], search(LogFilter(until = 2)).map { it.text })
+        assertEquals([], search(LogFilter(server = "nowhere")))
     }
 
     @Test
-    fun aFocusedRowComesWithItsNeighboursOnItsServer() {
+    fun `a focused row comes with its neighbours on its server`() {
         val ids = (1L..9L).map { chat(it * 10, steve, "Steve", "m$it") }
         chat(50, alex, "Alex", "elsewhere", server = other)
         val window = runBlocking { LogRepository.around(LogKind.CHAT, ids[4], LogFilter(), 2) }
@@ -153,7 +155,7 @@ class LogSearch {
     }
 
     @Test
-    fun theSearchBarSplitsKeywordsFromText() {
+    fun `the search bar splits keywords from text`() {
         val terms = SearchSyntax.parse("  player:Steve  hello server:creative  world ")
         assertEquals("Steve", terms.player)
         assertEquals("creative", terms.server)
@@ -166,11 +168,12 @@ class LogSearch {
 
     private fun page(messages: Boolean = true) = LogPage({ true }, { messages })
 
+    @Suppress("DEPRECATION") // Plan API test harness constructs Request/WebUser directly.
     private fun get(path: String, vararg permissions: String?): Request =
         Request("GET", path, permissions.firstOrNull()?.let { WebUser("web", *permissions.filterNotNull().toTypedArray()) }, emptyMap())
 
     @Test
-    fun onlyAPlanUserWithThePermissionGetsIn() {
+    fun `only a Plan user with the permission gets in`() {
         val page = page()
         assertFalse(page.canAccess(get("/xalichat")))
         assertFalse(page.canAccess(get("/xalichat", "page.server")))
@@ -182,7 +185,7 @@ class LogSearch {
     }
 
     @Test
-    fun theDataIsFilteredByThePermissionsOfTheUser() {
+    fun `the data is filtered by the permissions of the user`() {
         chat(1000, steve, "Steve", "<b>hi</b>")
         whisper(2000, steve, "Steve", alex, "Alex", "secret")
         fun texts(permission: Array<String>, query: String): List<String> {
@@ -190,9 +193,9 @@ class LogSearch {
             assertEquals(200, response.code)
             return JsonParser.parseString(response.asString).asJsonObject["entries"].asJsonArray.map { it.asJsonObject["text"].asString }
         }
-        assertEquals(listOf("<b>hi</b>"), texts([LogPage.VIEW], ""))
-        assertEquals(listOf("<b>hi</b>", "secret"), texts([LogPage.VIEW, LogPage.VIEW_MESSAGES], ""))
-        assertEquals(listOf("secret"), texts([LogPage.VIEW, LogPage.VIEW_MESSAGES], "&q=player:alex"))
+        assertEquals(["<b>hi</b>"], texts([LogPage.VIEW], ""))
+        assertEquals(["<b>hi</b>", "secret"], texts([LogPage.VIEW, LogPage.VIEW_MESSAGES], ""))
+        assertEquals(["secret"], texts([LogPage.VIEW, LogPage.VIEW_MESSAGES], "&q=player:alex"))
         assertFalse(LogPage({ true }, { false }).resolve(get("/xalichat/log?kinds=m", LogPage.VIEW, LogPage.VIEW_MESSAGES)).get().asString.contains("secret"))
         val html = page().resolve(get("/xalichat", LogPage.VIEW)).get().asString
         assertTrue(html.contains("const ALLOWED = [\"c\",\"k\"];"))
@@ -200,62 +203,62 @@ class LogSearch {
     }
 
     @Test
-    fun olderEntriesAreSignalledAndTheTailIsAfterATime() {
+    fun `older entries are signalled and the tail is after a time`() {
         repeat(5) { chat(1000L + it, steve, "Steve", "m$it") }
         fun body(query: String) = JsonParser.parseString(page().resolve(get("/xalichat/log?kinds=c$query", LogPage.VIEW)).get().asString).asJsonObject
         val newest = body("&limit=2")
         assertTrue(newest["more"].asBoolean)
-        assertEquals(listOf("m3", "m4"), newest["entries"].asJsonArray.map { it.asJsonObject["text"].asString })
+        assertEquals(["m3", "m4"], newest["entries"].asJsonArray.map { it.asJsonObject["text"].asString })
         assertFalse(body("&limit=5")["more"].asBoolean)
-        assertEquals(listOf("m3", "m4"), body("&after=1003")["entries"].asJsonArray.map { it.asJsonObject["text"].asString })
+        assertEquals(["m3", "m4"], body("&after=1003")["entries"].asJsonArray.map { it.asJsonObject["text"].asString })
     }
 
-    private fun json(response: com.djrapitops.plan.delivery.web.resolver.Response) = JsonParser.parseString(response.asString).asJsonObject
+    private fun json(response: Response) = JsonParser.parseString(response.asString).asJsonObject
 
-    private fun texts(body: com.google.gson.JsonObject) = body["entries"].asJsonArray.map { it.asJsonObject["text"].asString }
+    private fun texts(body: JsonObject) = body["entries"].asJsonArray.map { it.asJsonObject["text"].asString }
 
     @Test
-    fun aFramedPageIsLimitedToItsPlayerAndServerUnlessSearchedOtherwise() {
+    fun `a framed page is limited to its player and server unless searched otherwise`() {
         chat(1000, steve, "Steve", "on survival")
         chat(2000, steve, "Steve", "on creative", server = other)
         chat(3000, alex, "Alex", "alex on survival")
         fun get(query: String) = json(page().resolve(get("/xalichat/log?kinds=c$query", LogPage.VIEW)).get())
-        assertEquals(listOf("on survival", "on creative"), texts(get("&scopePlayer=$steve")))
-        assertEquals(listOf("on survival", "alex on survival"), texts(get("&scopeServer=Survival")))
-        assertEquals(listOf("on survival"), texts(get("&scopePlayer=Steve&scopeServer=survival")))
+        assertEquals(["on survival", "on creative"], texts(get("&scopePlayer=$steve")))
+        assertEquals(["on survival", "alex on survival"], texts(get("&scopeServer=Survival")))
+        assertEquals(["on survival"], texts(get("&scopePlayer=Steve&scopeServer=survival")))
         // A server that never wrote, such as a proxy, limits nothing.
-        assertEquals(listOf("on survival", "on creative", "alex on survival"), texts(get("&scopeServer=proxy")))
+        assertEquals(["on survival", "on creative", "alex on survival"], texts(get("&scopeServer=proxy")))
         // What is typed wins over the frame's own limit.
-        assertEquals(listOf("alex on survival"), texts(get("&scopePlayer=$steve&q=player:alex")))
+        assertEquals(["alex on survival"], texts(get("&scopePlayer=$steve&q=player:alex")))
     }
 
     @Test
-    fun anUnchangedTailIsAnsweredWithoutReadingTheLogsOnlyWhenPingsVouchForIt() {
+    fun `an unchanged tail is answered without reading the logs only when pings vouch for it`() {
         chat(1000, steve, "Steve", "first")
         val changes = LogChanges()
         val page = LogPage({ true }, { true }, changes)
         fun tail(v: Long?) = json(page.resolve(get("/xalichat/log?kinds=c&after=0${if (v != null) "&v=$v" else ""}", LogPage.VIEW)).get())
         val first = tail(null)
-        assertEquals(listOf("first"), texts(first))
+        assertEquals(["first"], texts(first))
         assertEquals(0, first["version"].asLong)
         // Without pings an unchanged version proves nothing, so the logs are read again.
-        assertEquals(listOf("first"), texts(tail(0)))
+        assertEquals(["first"], texts(tail(0)))
         changes.trusted = true
-        assertEquals(emptyList(), texts(tail(0)))
+        assertEquals([], texts(tail(0)))
         assertEquals(0, tail(0)["version"].asLong)
         // A write somewhere makes the version differ, and the answer is read and carries the new one.
         chat(2000, steve, "Steve", "second")
         changes.bump()
         val next = tail(0)
-        assertEquals(listOf("first", "second"), texts(next))
+        assertEquals(["first", "second"], texts(next))
         assertEquals(1, next["version"].asLong)
-        assertEquals(emptyList(), texts(tail(1)))
+        assertEquals([], texts(tail(1)))
         // The first read of a page (no `after`) always reads.
         assertEquals(2, texts(json(page.resolve(get("/xalichat/log?kinds=c&v=1", LogPage.VIEW)).get())).size)
     }
 
     @Test
-    fun theLogsAreCountedPerKindServerAndTime() {
+    fun `the logs are counted per kind server and time`() {
         chat(1_000, steve, "Steve", "a"); chat(2_000, steve, "Steve", "b"); chat(3_000, alex, "Alex", "c", other)
         command(2_500, steve, "Steve", "home")
         whisper(4_000, steve, "Steve", alex, "Alex", "hi")
@@ -272,7 +275,7 @@ class LogSearch {
     }
 
     @Test
-    fun theVersionsOfTheServersInUseAreAnswered() {
+    fun `the versions of the servers in use are answered`() {
         runBlocking { dbTransaction { ServerRepository.report("survival", "0.10.1") } }
         val body = json(LogPage({ true }, { true }, host = LogPage.Host(proxy = true, version = "0.10.2")).resolve(get("/xalichat/log?versions=1", LogPage.VIEW)).get())
         assertEquals(true, body["host"].asJsonObject["proxy"].asBoolean)
@@ -286,26 +289,26 @@ class LogSearch {
     }
 
     @Test
-    fun thePageListsTheServersThatHaveWritten() {
+    fun `the page lists the servers that have written`() {
         val body = json(page().resolve(get("/xalichat/log?servers=1", LogPage.VIEW)).get())
-        assertEquals(listOf("creative", "survival"), body["servers"].asJsonArray.map { it.asString })
+        assertEquals(["creative", "survival"], body["servers"].asJsonArray.map { it.asString })
     }
 
     @Test
-    fun aStretchOfTimePicksTheListAndPagesStayInsideIt() {
+    fun `a stretch of time picks the list and pages stay inside it`() {
         (1L..9L).forEach { chat(it * 1000, steve, "Steve", "m$it") }
         fun get(query: String) = json(page().resolve(get("/xalichat/log?kinds=c$query", LogPage.VIEW)).get())
-        assertEquals(listOf("m3", "m4", "m5"), texts(get("&since=3000&until=5000")))
+        assertEquals(["m3", "m4", "m5"], texts(get("&since=3000&until=5000")))
         // Older than the first page of the stretch, but not older than its start.
-        assertEquals(listOf("m3", "m4"), texts(get("&since=3000&until=5000&before=4000")))
+        assertEquals(["m3", "m4"], texts(get("&since=3000&until=5000&before=4000")))
         assertTrue(get("&since=3000&limit=2")["more"].asBoolean)
         assertFalse(get("&since=8000&until=9000&limit=2")["more"].asBoolean)
         // The tail never goes back before the start, an earlier `after` is lifted to it.
-        assertEquals(listOf("m8", "m9"), texts(get("&since=8000&after=1000")))
+        assertEquals(["m8", "m9"], texts(get("&since=8000&after=1000")))
     }
 
     @Test
-    fun theTimelineCountsEachLogPerStretchWhateverTimeIsPicked() {
+    fun `the timeline counts each log per stretch whatever time is picked`() {
         val hour = 3_600_000L
         chat(0, steve, "Steve", "a")
         chat(10 * 60_000, steve, "Steve", "b")
@@ -332,7 +335,7 @@ class LogSearch {
     }
 
     @Test
-    fun theTimelineIsAnAnswerOfThePageAndFollowsItsKindsAndSearch() {
+    fun `the timeline is an answer of the page and follows its kinds and search`() {
         chat(0, steve, "Steve", "hello")
         command(120_000, steve, "Steve", "home")
         fun hist(query: String) = json(page().resolve(get("/xalichat/log?hist=1$query", LogPage.VIEW)).get())
@@ -348,7 +351,7 @@ class LogSearch {
     }
 
     @Test
-    fun theScriptIsGivenToAnyoneAndTheFrameIsOnlyForTheSameSite() {
+    fun `the script is given to anyone and the frame is only for the same site`() {
         val page = page()
         val script = get("/xalichat/plan.js")
         assertTrue(page.canAccess(script))

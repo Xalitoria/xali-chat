@@ -1,6 +1,6 @@
 package mc.xalitoria.chat.paper.listener
 
-import com.xalitoria.chat.spy.SpyPriority
+import com.xalitoria.chat.spy.SpyPriority.Kind
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.CommandAliases
@@ -29,18 +29,18 @@ class CommandLogEvent(private val plugin: XaliChat) : Listener {
     /** Logs [command] (without the slash) run by a player; [qualify] puts the owner's namespace in front of the label. */
     fun record(uniqueId: UUID, name: String, command: String, qualify: Boolean) {
         val words = command.split(' ')
-        // `/xalichat msg ...` is logged under the subcommand, so it follows the same ignore rules as `/msg`.
+        // `/xalichat msg ...` and `/xview ...` follow the private/suppressed label rules.
         val label = words[0].substringAfter(':').let {
             if (it.lowercase() in CommandAliases.XALICHAT) words.getOrElse(1) { "" } else it
         }
-        if (label.lowercase() in CommandAliases.PRIVATE || plugin.config.data.logging.commands.isIgnored(label)) {
+        if (CommandAliases.isSuppressedFromSpyAndLog(command) || plugin.config.data.logging.commands.isIgnored(label)) {
             debug("Command /{0} by {1} not logged: ignored label", label, name)
             return
         }
 
         val logged = if (qualify) namespaced(words[0]) + command.substring(words[0].length) else command
         debug("Logging command /{0} by {1}", logged, name)
-        plugin.logs.command(CommandLogEntry(System.currentTimeMillis(), uniqueId, name, logged, SpyPriorities.of(plugin, uniqueId, SpyPriority.Kind.COMMAND)))
+        plugin.logs.command(CommandLogEntry(System.currentTimeMillis(), uniqueId, name, logged, SpyPriorities.of(plugin, uniqueId, Kind.COMMAND)))
     }
 
     /**
@@ -56,8 +56,7 @@ class CommandLogEvent(private val plugin: XaliChat) : Listener {
             val map = plugin.server.commandMap
             val owner = (map.getCommand(label) as? PluginIdentifiableCommand)?.plugin
             val entries = map.knownCommands.entries.filter { it.key.length > label.length && it.key.endsWith(":$label", ignoreCase = true) }
-            val resolved = (entries.firstOrNull { owner != null && (it.value as? PluginIdentifiableCommand)?.plugin == owner } ?: entries.firstOrNull())?.key
-            val result = resolved ?: label
+            val result = (entries.firstOrNull { owner != null && (it.value as? PluginIdentifiableCommand)?.plugin == owner } ?: entries.firstOrNull())?.key ?: label
             if (namespaceCache.size < 2048) namespaceCache[key] = result
             result
         } catch (e: Exception) {

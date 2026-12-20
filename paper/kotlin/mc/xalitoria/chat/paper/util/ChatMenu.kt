@@ -16,8 +16,7 @@ object ChatMenu {
         val totalPages = max(1, ceil(items.size / pageSize.toDouble()).toInt())
         val clamped = page.coerceIn(1, totalPages)
         val from = (clamped - 1) * pageSize
-        val slice = if (from >= items.size) emptyList() else items.subList(from, min(items.size, from + pageSize))
-        return Page(slice, clamped, totalPages, items.size)
+        return Page(if (from >= items.size) [] else items.subList(from, min(items.size, from + pageSize)), clamped, totalPages, items.size)
     }
 
     /**
@@ -36,21 +35,13 @@ object ChatMenu {
         entries.forEach { body.append(it).appendNewline() }
 
         val footer = Component.text()
-        if (page > 1) {
-            footer.append(
-                prevLabel
-                    .clickEvent(ClickEvent.runCommand(commandForPage(page - 1)))
-                    .hoverEvent(HoverEvent.showText(Component.text("Page ${page - 1}")))
-            )
-        }
+        if (page > 1) footer.append(prevLabel
+            .clickEvent(ClickEvent.runCommand(commandForPage(page - 1)))
+            .hoverEvent(HoverEvent.showText(Component.text("Page ${page - 1}"))))
         footer.append(Component.text(" $page/$totalPages "))
-        if (page < totalPages) {
-            footer.append(
-                nextLabel
-                    .clickEvent(ClickEvent.runCommand(commandForPage(page + 1)))
-                    .hoverEvent(HoverEvent.showText(Component.text("Page ${page + 1}")))
-            )
-        }
+        if (page < totalPages) footer.append(nextLabel
+            .clickEvent(ClickEvent.runCommand(commandForPage(page + 1)))
+            .hoverEvent(HoverEvent.showText(Component.text("Page ${page + 1}"))))
 
         return body.append(footer.build()).build()
     }

@@ -11,7 +11,7 @@ class DiscordComponentIdsTest {
     private val discordSrvPattern = Regex("""[\w\d-_]{1,40}""")
 
     @Test
-    fun slotMenuRoundTripsAndEnforcesInstanceOwnership() {
+    fun `slot menu round-trips and enforces instance ownership`() {
         val raw = DiscordComponentIds.slotMenu(instanceId = "a1b2c3d4", sessionKey = "deadbeef", page = 0)
         assertTrue(discordSrvPattern.matches(raw), "Expected '$raw' to satisfy DiscordSRV ComponentIdentifier regex")
         assertFalse(raw.startsWith("inv_"), "New slot menu IDs must not match legacy inv_ prefix on un-upgraded servers")
@@ -25,7 +25,7 @@ class DiscordComponentIdsTest {
     }
 
     @Test
-    fun bookButtonRoundTripsAndEnforcesInstanceOwnership() {
+    fun `book button round-trips and enforces instance ownership`() {
         for (action in listOf("open", "prev", "next")) {
             val raw = DiscordComponentIds.bookButton(instanceId = "a1b2c3d4", sessionKey = "deadbeef", action = action, page = 123)
             assertTrue(discordSrvPattern.matches(raw), "Expected '$raw' to satisfy DiscordSRV ComponentIdentifier regex")
@@ -42,7 +42,7 @@ class DiscordComponentIdsTest {
     }
 
     @Test
-    fun legacyAndMalformedIdentifiersAreIgnored() {
+    fun `legacy and malformed identifiers are ignored`() {
         assertNull(DiscordComponentIds.parseSlotMenu("inv_deadbeef_0"))
         assertNull(DiscordComponentIds.parseSlotMenu("inv2_deadbeef_0"))
         assertNull(DiscordComponentIds.parseSlotMenu("inv2__deadbeef_0"))
@@ -56,7 +56,7 @@ class DiscordComponentIdsTest {
     }
 
     @Test
-    fun selectedSlotParsesDiscordSrvWireFormat() {
+    fun `selected slot parses DiscordSRV wire format`() {
         val option = DiscordComponentIds.slotOption(10)
         assertTrue(discordSrvPattern.matches(option))
         assertEquals(10, DiscordComponentIds.parseSelectedSlot("DiscordSRV/xalichat:$option"))

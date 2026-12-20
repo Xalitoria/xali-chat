@@ -25,11 +25,8 @@ class CmiNicknameBackend(private val plugin: XaliChat) : NicknameBackend {
     override val managesDisplayName: Boolean
         get() = cmi()?.nickNameManager?.isDisplayNameChange == true
 
-    override suspend fun get(owner: UUID): String? {
-        val cmi = cmi() ?: return null
-        val user = cmi.playerManager.getUser(owner) ?: return null
-        return user.nickName?.takeIf { it.isNotBlank() }
-    }
+    override suspend fun get(owner: UUID): String? =
+        cmi()?.playerManager?.getUser(owner)?.nickName?.takeIf { it.isNotBlank() }
 
     override suspend fun isTaken(plain: String, except: UUID): Boolean {
         val cmi = cmi() ?: return false

@@ -12,7 +12,24 @@ import com.github.retrooper.packetevents.protocol.component.builtin.item.ItemLor
 import com.github.retrooper.packetevents.protocol.entity.data.EntityData
 import com.github.retrooper.packetevents.protocol.entity.data.EntityDataTypes
 import com.github.retrooper.packetevents.protocol.item.ItemStack as PacketItemStack
-import com.github.retrooper.packetevents.protocol.packettype.PacketType
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Client.CHAT_SESSION_UPDATE
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.ACTION_BAR
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.BOSS_BAR
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.DISGUISED_CHAT
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.ENTITY_METADATA
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.OPEN_WINDOW
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.PLAYER_INFO_UPDATE
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.PLAYER_LIST_HEADER_AND_FOOTER
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.SCOREBOARD_OBJECTIVE
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.SET_CURSOR_ITEM
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.SET_PLAYER_INVENTORY
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.SET_SLOT
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.SET_TITLE_SUBTITLE
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.SET_TITLE_TEXT
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.SYSTEM_CHAT_MESSAGE
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.TEAMS
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.UPDATE_SCORE
+import com.github.retrooper.packetevents.protocol.packettype.PacketType.Play.Server.WINDOW_ITEMS
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerActionBar
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerBossBar
 import com.github.retrooper.packetevents.wrapper.play.server.WrapperPlayServerDisguisedChat
@@ -61,12 +78,7 @@ internal object PacketEventsHook {
     @Synchronized
     fun clear() {
         if (registrations.isEmpty()) return
-        val eventManager = PacketEvents.getAPI()?.eventManager
-        if (eventManager != null) {
-            for (registration in registrations) {
-                eventManager.unregisterListener(registration)
-            }
-        }
+        PacketEvents.getAPI()?.eventManager?.let { manager -> registrations.forEach(manager::unregisterListener) }
         registrations.clear()
     }
 
@@ -78,7 +90,7 @@ internal object PacketEventsHook {
 
     /** Re-colorizes `CUSTOM_NAME` and `LORE` patches in [components] in place. Returns whether anything changed. */
     internal fun protocolorItemComponents(components: PatchableComponentMap): Boolean {
-        if (components.patches.isEmpty()) return false
+        if (!components.has(ComponentTypes.CUSTOM_NAME) && !components.has(ComponentTypes.LORE)) return false
         var changed = false
         val oldName = components.get(ComponentTypes.CUSTOM_NAME)
         if (oldName != null) {
@@ -172,7 +184,7 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
     override fun onPacketSend(event: PacketSendEvent) {
         if (event.isCancelled) return
         when (event.packetType) {
-            PacketType.Play.Server.BOSS_BAR -> {
+            BOSS_BAR -> {
                 val packet = WrapperPlayServerBossBar(event)
                 val action = packet.action
                 if (action != WrapperPlayServerBossBar.Action.ADD && action != WrapperPlayServerBossBar.Action.UPDATE_TITLE) return
@@ -184,7 +196,7 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 }
             }
 
-            PacketType.Play.Server.SYSTEM_CHAT_MESSAGE -> {
+            SYSTEM_CHAT_MESSAGE -> {
                 val packet = WrapperPlayServerSystemChatMessage(event)
                 val orig = packet.message ?: return
                 val colored = orig.protocolor()
@@ -194,7 +206,7 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 }
             }
 
-            PacketType.Play.Server.DISGUISED_CHAT -> {
+            DISGUISED_CHAT -> {
                 val packet = WrapperPlayServerDisguisedChat(event)
                 val orig = packet.message ?: return
                 val colored = orig.protocolor()
@@ -204,7 +216,7 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 }
             }
 
-            PacketType.Play.Server.SET_TITLE_TEXT -> {
+            SET_TITLE_TEXT -> {
                 val packet = WrapperPlayServerSetTitleText(event)
                 val orig = packet.title ?: return
                 val colored = orig.protocolor()
@@ -214,7 +226,7 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 }
             }
 
-            PacketType.Play.Server.SET_TITLE_SUBTITLE -> {
+            SET_TITLE_SUBTITLE -> {
                 val packet = WrapperPlayServerSetTitleSubtitle(event)
                 val orig = packet.subtitle ?: return
                 val colored = orig.protocolor()
@@ -224,7 +236,7 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 }
             }
 
-            PacketType.Play.Server.ACTION_BAR -> {
+            ACTION_BAR -> {
                 val packet = WrapperPlayServerActionBar(event)
                 val orig = packet.actionBarText ?: return
                 val colored = orig.protocolor()
@@ -234,7 +246,7 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 }
             }
 
-            PacketType.Play.Server.OPEN_WINDOW -> {
+            OPEN_WINDOW -> {
                 val packet = WrapperPlayServerOpenWindow(event)
                 val orig = packet.title ?: return
                 val colored = orig.protocolor()
@@ -244,7 +256,7 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 }
             }
 
-            PacketType.Play.Server.PLAYER_LIST_HEADER_AND_FOOTER -> {
+            PLAYER_LIST_HEADER_AND_FOOTER -> {
                 val packet = WrapperPlayServerPlayerListHeaderAndFooter(event)
                 var changed = false
                 packet.header?.let { orig ->
@@ -264,13 +276,13 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 if (changed) event.markForReEncode(true)
             }
 
-            PacketType.Play.Server.PLAYER_INFO_UPDATE -> {
+            PLAYER_INFO_UPDATE -> {
                 val packet = WrapperPlayServerPlayerInfoUpdate(event)
                 val actions = packet.actions
                 val entries = packet.entries
                 debug(
                     "PLAYER_INFO_UPDATE to {0}: actions={1}, entries={2}, withChatSession={3}",
-                    event.user?.name, actions, entries.size, entries.count { it.chatSession != null },
+                    event.user.name, actions, entries.size, entries.count { it.chatSession != null },
                 )
                 // Only touch display names when UPDATE_DISPLAY_NAME is present so chat-session packets stay untouched.
                 if (WrapperPlayServerPlayerInfoUpdate.Action.UPDATE_DISPLAY_NAME !in actions) return
@@ -284,12 +296,12 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                     }
                 }
                 if (changed) {
-                    debug("PLAYER_INFO_UPDATE to {0}: rewrote display names, actions={1}", event.user?.name, actions)
+                    debug("PLAYER_INFO_UPDATE to {0}: rewrote display names, actions={1}", event.user.name, actions)
                     event.markForReEncode(true)
                 }
             }
 
-            PacketType.Play.Server.SCOREBOARD_OBJECTIVE -> {
+            SCOREBOARD_OBJECTIVE -> {
                 val packet = WrapperPlayServerScoreboardObjective(event)
                 val mode = packet.mode
                 if (mode != WrapperPlayServerScoreboardObjective.ObjectiveMode.CREATE &&
@@ -303,9 +315,8 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 }
             }
 
-            PacketType.Play.Server.TEAMS -> {
-                val packet = WrapperPlayServerTeams(event)
-                val info = packet.teamInfo.orElse(null) ?: return
+            TEAMS -> {
+                val info = WrapperPlayServerTeams(event).teamInfo.orElse(null) ?: return
                 var changed = false
                 info.displayName?.let { orig ->
                     val colored = orig.protocolor()
@@ -331,7 +342,7 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 if (changed) event.markForReEncode(true)
             }
 
-            PacketType.Play.Server.UPDATE_SCORE -> {
+            UPDATE_SCORE -> {
                 val packet = WrapperPlayServerUpdateScore(event)
                 val orig = packet.entityDisplayName ?: return
                 val colored = orig.protocolor()
@@ -341,36 +352,24 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
                 }
             }
 
-            PacketType.Play.Server.ENTITY_METADATA -> {
-                val packet = WrapperPlayServerEntityMetadata(event)
-                val metadata = packet.entityMetadata ?: return
+            ENTITY_METADATA -> {
+                val metadata = WrapperPlayServerEntityMetadata(event).entityMetadata ?: return
                 if (PacketEventsHook.protocolorEntityData(metadata)) event.markForReEncode(true)
             }
 
-            PacketType.Play.Server.SET_SLOT -> {
-                val packet = WrapperPlayServerSetSlot(event)
-                if (PacketEventsHook.protocolorItem(packet.item)) event.markForReEncode(true)
-            }
+            SET_SLOT -> if (PacketEventsHook.protocolorItem(WrapperPlayServerSetSlot(event).item)) event.markForReEncode(true)
 
-            PacketType.Play.Server.WINDOW_ITEMS -> {
+            WINDOW_ITEMS -> {
                 val packet = WrapperPlayServerWindowItems(event)
                 var changed = false
-                for (item in packet.items) {
-                    if (PacketEventsHook.protocolorItem(item)) changed = true
-                }
+                for (item in packet.items) if (PacketEventsHook.protocolorItem(item)) changed = true
                 if (PacketEventsHook.protocolorItem(packet.carriedItem.orElse(null))) changed = true
                 if (changed) event.markForReEncode(true)
             }
 
-            PacketType.Play.Server.SET_CURSOR_ITEM -> {
-                val packet = WrapperPlayServerSetCursorItem(event)
-                if (PacketEventsHook.protocolorItem(packet.stack)) event.markForReEncode(true)
-            }
+            SET_CURSOR_ITEM -> if (PacketEventsHook.protocolorItem(WrapperPlayServerSetCursorItem(event).stack)) event.markForReEncode(true)
 
-            PacketType.Play.Server.SET_PLAYER_INVENTORY -> {
-                val packet = WrapperPlayServerSetPlayerInventory(event)
-                if (PacketEventsHook.protocolorItem(packet.stack)) event.markForReEncode(true)
-            }
+            SET_PLAYER_INVENTORY -> if (PacketEventsHook.protocolorItem(WrapperPlayServerSetPlayerInventory(event).stack)) event.markForReEncode(true)
 
             else -> Unit
         }
@@ -380,10 +379,10 @@ private class PacketEventsColorListener : PacketListenerAbstract(PacketListenerP
 /** Logs each client chat-session update (debug only), to tell a client or proxy key problem from a plugin one. Never changes packets. */
 private class PacketEventsChatSessionDebugListener(private val plugin: XaliChat) : PacketListenerAbstract(PacketListenerPriority.MONITOR) {
     override fun onPacketReceive(event: PacketReceiveEvent) {
-        if (event.packetType != PacketType.Play.Client.CHAT_SESSION_UPDATE) return
+        if (event.packetType != CHAT_SESSION_UPDATE) return
         debug(
             "CHAT_SESSION_UPDATE from {0}: canceled={1}, online-mode={2}, enforce-secure-profile={3}",
-            event.user?.name, event.isCancelled, plugin.server.onlineMode,
+            event.user.name, event.isCancelled, plugin.server.onlineMode,
             plugin.server.isEnforcingSecureProfiles,
         )
     }

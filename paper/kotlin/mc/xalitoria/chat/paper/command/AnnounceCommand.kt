@@ -1,26 +1,24 @@
 package mc.xalitoria.chat.paper.command
 
-import com.mojang.brigadier.Command
 import com.mojang.brigadier.arguments.StringArgumentType
 import com.mojang.brigadier.builder.LiteralArgumentBuilder
-import com.mojang.brigadier.context.CommandContext
-import com.xalitoria.chat.protocol.Message
-import com.xalitoria.util.bukkit.nameOrId
-import com.xalitoria.util.bukkit.runOwned
-import com.xalitoria.util.bukkit.suggestMatching
-import com.xalitoria.util.message.*
+import com.xalitoria.util.paper.nameOrId
+import com.xalitoria.util.paper.runOwned
+import com.xalitoria.util.paper.suggestMatching
+import com.xalitoria.util.message.fail
+import com.xalitoria.util.message.pass
+import com.xalitoria.util.message.warn
 import io.papermc.paper.command.brigadier.CommandSourceStack
-import io.papermc.paper.command.brigadier.Commands
+import io.papermc.paper.command.brigadier.Commands.argument
+import io.papermc.paper.command.brigadier.Commands.literal
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.command.argument.KnownPlayerArgument
-import mc.xalitoria.chat.paper.concurrent.ProxyMessenger
 import mc.xalitoria.chat.paper.data.constants.Permissions
-import mc.xalitoria.chat.paper.modal.announce.Announcements
 import mc.xalitoria.chat.paper.modal.command.XCommand
 import mc.xalitoria.chat.paper.util.ProxyAnnouncements
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
 import org.bukkit.OfflinePlayer
 import org.bukkit.command.CommandSender
 
@@ -37,46 +35,31 @@ object AnnounceCommand : XCommand(XaliChat.INSTANCE) {
     override fun builder(): LiteralArgumentBuilder<CommandSourceStack> = node(mainCommand, global = false)
 
     /** The command tree under [label]; [global] relays it through the proxy to every server, this one included. */
-    fun node(label: String, global: Boolean): LiteralArgumentBuilder<CommandSourceStack> = Commands
-        .literal(label)
+    fun node(label: String, global: Boolean): LiteralArgumentBuilder<CommandSourceStack> = literal(label)
         .requires { it.sender.hasPermission(if (global) Permissions.CMD_ADMIN_ANNOUNCE_GLOBAL else Permissions.CMD_ADMIN_ANNOUNCE) }
-        .executes { ctx -> ctx.source.sender fail msg.usage(label); Command.SINGLE_SUCCESS }
-        .then(Commands
-            .argument("announcement", StringArgumentType.word())
+        .executor { it fail msg.usage(label) }
+        .then(argument("announcement", StringArgumentType.word())
             // A server holds only the announcements that name it; the proxy's master has the rest, which a global one can play.
             .suggests { _, builder -> builder.suggestMatching(if (global) plugin.announcements.announcements.keys + ProxyAnnouncements.keys else plugin.announcements.announcements.keys) }
-            .executes { ctx -> play(ctx, label, global, null) }
-            .then(Commands
-                .argument("player", KnownPlayerArgument(plugin.server) { msg.targetInvalid(it) })
-                .executes { ctx -> play(ctx, label, global, ctx.getArgument("player", OfflinePlayer::class.java)) }
+            .executor { play(it, label, global, getArgument("announcement", String::class.java), null) }
+            .then(argument("player", KnownPlayerArgument(plugin.server) { msg.targetInvalid(it) })
+                .executor { play(it, label, global, getArgument("announcement", String::class.java), getArgument("player", OfflinePlayer::class.java)) }
             )
         )
 
-    private fun play(ctx: CommandContext<CommandSourceStack>, label: String, global: Boolean, target: OfflinePlayer?): Int {
-        val sender = ctx.source.sender
+    private fun play(sender: CommandSender, label: String, global: Boolean, key: String, target: OfflinePlayer?) {
         val permission = if (global) Permissions.CMD_ADMIN_ANNOUNCE_GLOBAL else Permissions.CMD_ADMIN_ANNOUNCE
         if (!sender.hasPermission(permission)) {
             debug("/{0} denied for {1}: missing {2}", label, sender.name, permission)
-            sender fail noPermission
-            return Command.SINGLE_SUCCESS
+            return sender fail noPermission
         }
 
-        val key = StringArgumentType.getString(ctx, "announcement")
         val announcement = plugin.announcements.announcements[key]
-        if (announcement == null && !global) {
-            sender fail msg.unknown(key)
-            return Command.SINGLE_SUCCESS
-        }
-        if (announcement != null && !announcement.enable) {
-            sender fail msg.disabled(key)
-            return Command.SINGLE_SUCCESS
-        }
+        if (announcement == null && !global) return sender fail msg.unknown(key)
+        if (announcement != null && !announcement.enable) return sender fail msg.disabled(key)
 
         debug("/{0} by {1}: {2} for {3}", label, sender.name, key, target?.nameOrId ?: "everyone")
-        if (!global) {
-            playHere(sender, key, target)
-            return Command.SINGLE_SUCCESS
-        }
+        if (!global) return playHere(sender, key, target)
 
         // The proxy's master knows every announcement, which this server may not hold (it keeps the ones that name it), so it answers.
         plugin.scope.launch(Dispatchers.Default) {
@@ -84,33 +67,32 @@ object AnnounceCommand : XCommand(XaliChat.INSTANCE) {
             sender.runOwned(plugin) {
                 debug("Proxy announce {0}: status={1} {2}", key, outcome.status, outcome.ack?.status)
                 when (outcome.ack?.status) {
-                    Message.AnnounceAck.Status.PLAYED -> sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
-                    Message.AnnounceAck.Status.DISABLED -> sender fail msg.disabled(key)
-                    Message.AnnounceAck.Status.UNKNOWN -> sender fail msg.unknown(key)
-                    Message.AnnounceAck.Status.NOBODY_ONLINE -> sender fail msg.nobodyOnTargets(key)
+                    PLAYED -> sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
+                    DISABLED -> sender fail msg.disabled(key)
+                    UNKNOWN -> sender fail msg.unknown(key)
+                    NOBODY_ONLINE -> sender fail msg.nobodyOnTargets(key)
                     null -> when (outcome.status) {
-                        ProxyMessenger.SendStatus.SENT -> sender warn msg.proxySilent
+                        SENT -> sender warn msg.proxySilent
                         // Velocity forwarding is on, so a player here is needed to reach the proxy; without one nothing runs anywhere.
-                        ProxyMessenger.SendStatus.NO_CARRIER -> sender fail msg.nobodyToCarry(key)
+                        NO_CARRIER -> sender fail msg.nobodyToCarry(key)
                         // Velocity forwarding is off, so this server is all there is.
-                        ProxyMessenger.SendStatus.NO_SECRET -> playHere(sender, key, target, warnLocalOnly = true)
+                        NO_SECRET -> playHere(sender, key, target, warnLocalOnly = true)
                     }
                 }
             }
         }
-        return Command.SINGLE_SUCCESS
     }
 
     /** Plays [key] on this server and tells [sender] how it went; warns [msg.localOnly] only when it actually starts. */
     private fun playHere(sender: CommandSender, key: String, target: OfflinePlayer?, warnLocalOnly: Boolean = false) {
         when (plugin.announcements.announce(key, target?.uniqueId, target?.name, respectServers = false)) {
-            Announcements.Result.STARTED -> {
+            STARTED -> {
                 if (warnLocalOnly) sender warn msg.localOnly
                 sender pass if (target == null) msg.playedForAll(key) else msg.played(key, target.nameOrId)
             }
-            Announcements.Result.NOBODY_ONLINE -> sender fail msg.nobodyOnline(key)
-            Announcements.Result.DISABLED -> sender fail msg.disabled(key)
-            Announcements.Result.UNKNOWN, Announcements.Result.SKIPPED_SERVER -> sender fail msg.unknown(key)
+            NOBODY_ONLINE -> sender fail msg.nobodyOnline(key)
+            DISABLED -> sender fail msg.disabled(key)
+            UNKNOWN, SKIPPED_SERVER -> sender fail msg.unknown(key)
         }
     }
 

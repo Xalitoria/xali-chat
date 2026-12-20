@@ -29,8 +29,7 @@ object ChatLogFiles {
         val format = SimpleDateFormat(DATE_PATTERN)
         file.bufferedWriter().use { out ->
             for (entry in entries) {
-                val message = entry.message.replace('\n', ' ')
-                out.write(listOf(format.format(Date(entry.timestampMillis)), entry.uniqueId, entry.username, message).joinToString(SEPARATOR))
+                out.write("${format.format(Date(entry.timestampMillis))}$SEPARATOR${entry.uniqueId}$SEPARATOR${entry.username}$SEPARATOR${entry.message.replace('\n', ' ')}")
                 out.newLine()
             }
         }

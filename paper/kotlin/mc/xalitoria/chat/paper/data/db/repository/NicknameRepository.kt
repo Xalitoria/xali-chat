@@ -13,21 +13,19 @@ import kotlin.uuid.toKotlinUuid
 
 /** Database operations for XaliChat's local nickname table. */
 object NicknameRepository {
-    suspend fun get(owner: UUID): String? =
-        nicknameTransaction {
-            NicknameTable.selectAll()
-                .where { NicknameTable.owner eq owner.toKotlinUuid() }
-                .firstOrNull()
-                ?.get(NicknameTable.nickname)
-        }
+    suspend fun get(owner: UUID): String? = nicknameTransaction {
+        NicknameTable.selectAll()
+            .where { NicknameTable.owner eq owner.toKotlinUuid() }
+            .firstOrNull()
+            ?.get(NicknameTable.nickname)
+    }
 
     /** Whether another player already uses a nickname with this lowercased visible text. */
-    suspend fun isTaken(plain: String, except: UUID): Boolean =
-        nicknameTransaction {
-            NicknameTable.selectAll()
-                .where { (NicknameTable.plain eq plain) and (NicknameTable.owner neq except.toKotlinUuid()) }
-                .empty().not()
-        }
+    suspend fun isTaken(plain: String, except: UUID): Boolean = nicknameTransaction {
+        NicknameTable.selectAll()
+            .where { (NicknameTable.plain eq plain) and (NicknameTable.owner neq except.toKotlinUuid()) }
+            .empty().not()
+    }
 
     suspend fun set(owner: UUID, nickname: String, plain: String) {
         nicknameTransaction {

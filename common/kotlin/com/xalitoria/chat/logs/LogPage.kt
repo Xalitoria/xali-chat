@@ -3,6 +3,7 @@ package com.xalitoria.chat.logs
 import com.djrapitops.plan.capability.CapabilityService
 import com.djrapitops.plan.delivery.web.ResolverService
 import com.djrapitops.plan.delivery.web.ResourceService
+import com.djrapitops.plan.delivery.web.ResourceService.Position
 import com.djrapitops.plan.delivery.web.resolver.Resolver
 import com.djrapitops.plan.delivery.web.resolver.Response
 import com.djrapitops.plan.delivery.web.resolver.request.Request
@@ -44,12 +45,25 @@ class LogPage(
 
     override fun resolve(request: Request): Optional<Response> {
         if (!enabled() || request.method != "GET") return Optional.empty()
-        if (isScript(request)) return Optional.of(script())
+        if (isScript(request)) return Optional.of(Response.builder()
+            .setMimeType("application/javascript")
+            .setHeader("Cache-Control", "no-cache")
+            .setHeader("X-Content-Type-Options", "nosniff")
+            .setContent(SCRIPT_SOURCE, StandardCharsets.UTF_8)
+            .build()
+        )
         // Plan skips canAccess without its login, so this is the check that holds then.
         val kinds = viewable(request)
         if (kinds.isEmpty()) return Optional.of(text(403, "Forbidden: sign in to Plan with a user that has $VIEW."))
         return when (request.path.asString().trimEnd('/').substringAfterLast('/')) {
-            PAGE -> Optional.of(page(kinds))
+            PAGE -> Optional.of(Response.builder()
+                .setMimeType("text/html")
+                .setHeader("Cache-Control", "no-store")
+                .setHeader("X-Content-Type-Options", "nosniff")
+                .setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'")
+                .setContent(TEMPLATE.replace("__KINDS__", kinds.joinToString(",", "[", "]") { "\"${it.code}\"" }), StandardCharsets.UTF_8)
+                .build()
+            )
             DATA -> Optional.of(data(request, kinds))
             else -> Optional.empty()
         }
@@ -66,21 +80,6 @@ class LogPage(
         }
     }
 
-    private fun page(kinds: Set<LogKind>): Response = Response.builder()
-        .setMimeType("text/html")
-        .setHeader("Cache-Control", "no-store")
-        .setHeader("X-Content-Type-Options", "nosniff")
-        .setHeader("Content-Security-Policy", "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'self'")
-        .setContent(TEMPLATE.replace("__KINDS__", kinds.joinToString(",", "[", "]") { "\"${it.code}\"" }), StandardCharsets.UTF_8)
-        .build()
-
-    private fun script(): Response = Response.builder()
-        .setMimeType("application/javascript")
-        .setHeader("Cache-Control", "no-cache")
-        .setHeader("X-Content-Type-Options", "nosniff")
-        .setContent(SCRIPT_SOURCE, StandardCharsets.UTF_8)
-        .build()
-
     /**
      * The newest entries before `before` (all of them, back to the first one logged, when it is missing), the entries
      * after `after` for the live tail and for paging towards the present, or with `around` (a row's key) the window around it. `since` and `until` keep to a stretch of time, which `hist` (the counts per stretch for the timeline) ignores. `kinds` and `q` narrow all of them, see [SearchSyntax].
@@ -95,18 +94,36 @@ class LogPage(
         val terms = SearchSyntax.parse(query.get("q").orElse("")!!.take(200))
         val version = changes?.version
         if (changes != null && changes.trusted && number("after") != null && number("v") == version) {
-            return Response.builder().setHeader("Cache-Control", "no-store")
-                .setJSONContent(mapOf("entries" to emptyList<Any>(), "more" to false, "version" to version)).build()
+            return Response.builder()
+                .setHeader("Cache-Control", "no-store")
+                .setJSONContent(mapOf(
+                    "entries" to emptyList<Any>(),
+                    "more"    to false,
+                    "version" to version,
+                ))
+                .build()
         }
         val kinds = query.get("kinds").orElse("")!!.mapNotNullTo(HashSet()) { LogKind.of(it) }.filterTo(HashSet()) { it in allowed }
         return try {
-            if (query.get("versions").isPresent) return versions()
-            // Only query ServerTable when the request actually asks for the server list or needs to validate scopeServer.
-            if (query.get("servers").isPresent) {
-                val servers = runBlocking { LogRepository.servers() }
-                return Response.builder().setHeader("Cache-Control", "no-store")
-                    .setJSONContent(mapOf("servers" to servers.sortedBy { it.lowercase() })).build()
+            if (query.get("versions").isPresent) {
+                val now = System.currentTimeMillis()
+                val servers = runBlocking { LogRepository.serverInfos() }.sortedBy { it.name.lowercase() }.map {
+                    mapOf(
+                        "name"    to it.name,
+                        "version" to it.version,
+                        "active"  to (it.seen != null && now - it.seen <= IN_USE_MILLIS),
+                    )
+                }
+                return Response.builder()
+                    .setHeader("Cache-Control", "no-store")
+                    .setJSONContent(mapOf("host" to mapOf("proxy" to host.proxy, "version" to host.version), "servers" to servers))
+                    .build()
             }
+            // Only query ServerTable when the request actually asks for the server list or needs to validate scopeServer.
+            if (query.get("servers").isPresent) return Response.builder()
+                .setHeader("Cache-Control", "no-store")
+                .setJSONContent(mapOf("servers" to runBlocking { LogRepository.servers() }.sortedBy { it.lowercase() }))
+                .build()
             val scopeServerParam = query.get("scopeServer").orElse(null)?.take(64)
             val scopeServer = if (scopeServerParam != null && terms.server == null) {
                 runBlocking { LogRepository.servers() }.firstOrNull { it.equals(scopeServerParam, ignoreCase = true) }
@@ -115,15 +132,25 @@ class LogPage(
             val since = number("since")
             val until = number("until")
             val filter = LogFilter(kinds, terms.player ?: query.get("scopePlayer").orElse(null)?.take(64), terms.server ?: scopeServer, terms.text, since, until)
-            if (query.get("hist").isPresent) return histogram(filter)
+            if (query.get("hist").isPresent) {
+                val found = if (filter.kinds.isEmpty()) null else runBlocking { LogRepository.histogram(filter, BUCKETS) }
+                val body: Map<String, Any?> = if (found == null) mapOf("buckets" to emptyList<Any>()) else mapOf(
+                    "from"    to found.from,
+                    "to"      to found.to,
+                    "size"    to found.bucketMillis,
+                    // [start, chat, commands, messages] per stretch that has an entry
+                    "buckets" to found.counts.toSortedMap().map { [start, counts] -> listOf(start) + LogKind.entries.map { counts[it] ?: 0L } },
+                )
+                return Response.builder().setHeader("Cache-Control", "no-store").setJSONContent(body).build()
+            }
             val around = query.get("around").orElse(null)
             val result = when {
-                kinds.isEmpty() -> Result(emptyList(), false)
+                kinds.isEmpty() -> Result([], false)
                 around != null -> {
                     val focus = LogKind.of(around.firstOrNull() ?: ' ')?.takeIf { it in allowed }
                     val id = around.drop(1).toLongOrNull()
                     val window = if (focus != null && id != null) runBlocking { LogRepository.around(focus, id, filter.copy(from = null, until = null), (number("radius") ?: 25).coerceIn(1, 200).toInt()) } else null
-                    Result(window ?: emptyList(), false)
+                    Result(window ?: [], false)
                 }
                 number("after") != null -> Result(runBlocking { LogRepository.search(filter.copy(from = maxOf(number("after")!!, since ?: Long.MIN_VALUE)), limit, newestFirst = false) }, false)
                 else -> {
@@ -134,7 +161,22 @@ class LogPage(
             }
             Response.builder()
                 .setHeader("Cache-Control", "no-store")
-                .setJSONContent(mapOf("entries" to result.rows.map { it.toJson() }, "more" to result.more, "version" to version))
+                .setJSONContent(mapOf(
+                    "entries" to result.rows.map {
+                        mapOf(
+                            "key"    to it.key,
+                            "kind"   to it.kind.code.toString(),
+                            "ts"     to it.timestampMillis,
+                            "uuid"   to it.uniqueId?.toString(),
+                            "user"   to it.username,
+                            "text"   to it.text,
+                            "target" to it.target,
+                            "server" to it.server,
+                        )
+                    },
+                    "more"    to result.more,
+                    "version" to version,
+                ))
                 .build()
         } catch (e: Exception) {
             failed(e)
@@ -142,51 +184,11 @@ class LogPage(
         }
     }
 
-    /**
-     * The plugin versions the page shows: the one serving it, and each server's, with whether it has reported lately
-     * (a server that has is one in use; the others are gone, or on a release that doesn't report).
-     */
-    private fun versions(): Response {
-        val now = System.currentTimeMillis()
-        val servers = runBlocking { LogRepository.serverInfos() }.sortedBy { it.name.lowercase() }.map {
-            mapOf("name" to it.name, "version" to it.version, "active" to (it.seen != null && now - it.seen <= IN_USE_MILLIS))
-        }
-        return Response.builder().setHeader("Cache-Control", "no-store")
-            .setJSONContent(mapOf("host" to mapOf("proxy" to host.proxy, "version" to host.version), "servers" to servers)).build()
-    }
-
-    /** The timeline: how many entries there are over time for the logs and search, whatever time is picked. */
-    private fun histogram(filter: LogFilter): Response = try {
-        val found = if (filter.kinds.isEmpty()) null else runBlocking { LogRepository.histogram(filter, BUCKETS) }
-        val body: Map<String, Any?> = if (found == null) mapOf("buckets" to emptyList<Any>()) else mapOf(
-            "from" to found.from,
-            "to" to found.to,
-            "size" to found.bucketMillis,
-            // [start, chat, commands, messages] per stretch that has an entry
-            "buckets" to found.counts.toSortedMap().map { entry -> listOf(entry.key) + LogKind.entries.map { entry.value[it] ?: 0L } },
-        )
-        Response.builder().setHeader("Cache-Control", "no-store").setJSONContent(body).build()
-    } catch (e: Exception) {
-        failed(e)
-        text(500, "The log could not be read.")
-    }
-
     private fun text(status: Int, message: String): Response = Response.builder()
         .setStatus(status)
         .setMimeType("text/plain")
         .setContent(message, StandardCharsets.UTF_8)
         .build()
-
-    private fun LogRow.toJson() = mapOf(
-        "key" to key,
-        "kind" to kind.code.toString(),
-        "ts" to timestampMillis,
-        "uuid" to uniqueId?.toString(),
-        "user" to username,
-        "text" to text,
-        "target" to target,
-        "server" to server,
-    )
 
     private class Result(val rows: List<LogRow>, val more: Boolean)
 
@@ -244,7 +246,7 @@ class LogPage(
             // position every Plan version with a React page applies to index.html (5.8 has no <script></script> placeholder
             // for PRE_MAIN_SCRIPT to replace); the script waits for the page's cards on its own.
             if (CapabilityService.getInstance().hasCapability("PAGE_EXTENSION_RESOURCES")) try {
-                ResourceService.getInstance().addScriptsToResource("XaliChat", "index.html", ResourceService.Position.PRE_CONTENT, SCRIPT_PATH)
+                ResourceService.getInstance().addScriptsToResource("XaliChat", "index.html", Position.PRE_CONTENT, SCRIPT_PATH)
             } catch (e: Exception) {
                 debug("Plan did not take the log script", e)
             }

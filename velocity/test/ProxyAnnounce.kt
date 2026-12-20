@@ -6,7 +6,7 @@ import kotlin.test.assertEquals
 
 class ProxyAnnounce {
     @Test
-    fun reportsNobodyOnlineWhenNoMatchingServerReceivesTheRelay() {
+    fun `reports nobody online when no matching server receives the relay`() {
         val survivalOnly = Announcement(enable = true, servers = ["survival"])
         val servers = ["lobby", "survival"]
         val attempted = mutableListOf<String>()
@@ -29,7 +29,7 @@ class ProxyAnnounce {
     }
 
     @Test
-    fun relaysToMatchingPopulatedServersAndRespectsDisabledAndUnknown() {
+    fun `relays to matching populated servers and respects disabled and unknown`() {
         val survivalOnly = Announcement(enable = true, servers = ["survival"])
         val disabled = Announcement(enable = false, servers = ["lobby"])
         val servers = ["lobby", "survival"]

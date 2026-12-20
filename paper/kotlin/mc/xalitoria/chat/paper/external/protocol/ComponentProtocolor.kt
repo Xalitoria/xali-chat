@@ -24,10 +24,10 @@ internal fun selectProtocolBackend(
     packetEventsAvailable: Boolean,
     protocolLibAvailable: Boolean,
 ): ProtocolBackend = when {
-    !enabled -> ProtocolBackend.NONE
-    packetEventsAvailable -> ProtocolBackend.PACKET_EVENTS
-    protocolLibAvailable -> ProtocolBackend.PROTOCOL_LIB
-    else -> ProtocolBackend.NONE
+    !enabled -> NONE
+    packetEventsAvailable -> PACKET_EVENTS
+    protocolLibAvailable -> PROTOCOL_LIB
+    else -> NONE
 }
 
 /**
@@ -104,6 +104,5 @@ internal fun ItemStack.protocolor(): ItemStack {
             }
         }
     }
-    if (!changed) return this
-    return clone().apply { itemMeta = meta }
+    return if (changed) clone().apply { itemMeta = meta } else this
 }

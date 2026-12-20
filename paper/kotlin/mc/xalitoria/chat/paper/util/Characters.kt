@@ -1,11 +1,11 @@
 package mc.xalitoria.chat.paper.util
 
-import com.xalitoria.util.bukkit.runOwned
+import com.xalitoria.util.paper.runOwned
 import com.xalitoria.util.message.PLAIN
 import com.xalitoria.util.message.toComponent
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
-import mc.xalitoria.chat.paper.data.config.MainConfig
+import mc.xalitoria.chat.paper.data.config.MainConfig.Characters.Action
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextReplacementConfig
@@ -42,7 +42,7 @@ class CharacterRule(allow: String) {
          * (an emoji, which the message formatting would split). Past [limit] it says how many more.
          */
         fun describe(codePoints: List<Int>, limit: Int = 5): String {
-            val shown = codePoints.take(limit).joinToString(", ") { cp ->
+            val shown = codePoints.take(limit).joinToString { cp ->
                 val printable = cp <= 0xFFFF && !Character.isISOControl(cp) && !Character.isWhitespace(cp) && cp != '§'.code &&
                     Character.getType(cp) != Character.FORMAT.toInt() && Character.isDefined(cp)
                 if (printable) "${String(Character.toChars(cp))} (U+%04X)".format(cp) else "U+%04X".format(cp)
@@ -83,28 +83,24 @@ sealed interface CharacterCheck {
 fun XaliChat.checkCharacters(sender: Player, typed: String, privateMessage: Boolean): CharacterCheck {
     val settings = config.data.characters
     val action = settings.action
-    if (action == MainConfig.Characters.Action.ALLOW || (privateMessage && !settings.messages)) return CharacterCheck.Allowed
+    if (action == Action.ALLOW || (privateMessage && !settings.messages)) return CharacterCheck.Allowed
     if (sender.isOp || sender.hasPermission(Permissions.BYP_CHARACTERS)) return CharacterCheck.Allowed
     val bad = characterRule.disallowed(typed)
     if (bad.isEmpty()) return CharacterCheck.Allowed
     val described = CharacterRule.describe(bad)
     return when (action) {
-        MainConfig.Characters.Action.ALERT -> {
-            alertStaff(sender, described, privateMessage)
+        Action.ALERT -> {
+            // Tells the console and everyone online with `xalichat.admin.alert.characters`. The text itself is not repeated: it may be private.
+            val messages = messageConfig.data.commands.characters
+            val text = if (privateMessage) messages.alertMessage(sender.name, described) else messages.alertChat(sender.name, described)
+            debug("Character alert for {0}: {1}", sender.name, described)
+            val component = text.toComponent()
+            logger.info(PLAIN.serialize(component))
+            server.onlinePlayers.filter { it.hasPermission(Permissions.CMD_ADMIN_ALERT_CHARACTERS) }
+                .forEach { staff -> staff.runOwned(this) { staff.sendMessage(component) } }
             CharacterCheck.Alerted(described)
         }
-        MainConfig.Characters.Action.STRIP -> CharacterCheck.Strip(bad, described)
+        Action.STRIP -> CharacterCheck.Strip(bad, described)
         else -> CharacterCheck.Block(described)
     }
-}
-
-/** Tells the console and everyone online with `xalichat.admin.alert.characters`. The text itself is not repeated: it may be private. */
-private fun XaliChat.alertStaff(sender: Player, characters: String, privateMessage: Boolean) {
-    val messages = messageConfig.data.commands.characters
-    val text = if (privateMessage) messages.alertMessage(sender.name, characters) else messages.alertChat(sender.name, characters)
-    debug("Character alert for {0}: {1}", sender.name, characters)
-    val component = text.toComponent()
-    logger.info(PLAIN.serialize(component))
-    server.onlinePlayers.filter { it.hasPermission(Permissions.CMD_ADMIN_ALERT_CHARACTERS) }
-        .forEach { staff -> staff.runOwned(this) { staff.sendMessage(component) } }
 }

@@ -46,7 +46,7 @@ object PlanHook {
         this.extension = null
         try {
             ExtensionService.getInstance().unregister(extension)
-        } catch (e: Throwable) {
+        } catch (_: Throwable) {
             // Plan went first, or was never there: nothing left to take it out of.
         }
     }
@@ -58,18 +58,25 @@ object PlanHook {
                 if (caller.isPresent) plugin.logger.info("Added the chat and command log to Plan.")
                 else debug("Plan has XaliChat's extension switched off in its own config")
             }
-            if (page) registerPage(plugin)
+            if (page) {
+                LogPage.register(
+                    {
+                        LogPage(
+                            { plugin.isEnabled },
+                            { plugin.config.data.logging.messages.enable },
+                            plugin.logChanges,
+                            { debug("The log page could not read the database: {0}", it) },
+                            LogPage.Host(proxy = false, version = plugin.pluginMeta.version),
+                        )
+                    },
+                    { plugin.logger.info(it) },
+                    { message, error -> debug("$message: {0}", error) },
+                )
+            }
         } catch (e: IllegalStateException) {
             debug("Plan is not enabled yet; waiting for it: {0}", e)
         } catch (e: IllegalArgumentException) {
             plugin.logger.fail("Plan rejected XaliChat.", e)
         }
     }
-
-    /** Called again after a Plan reload, which may have dropped the resolver. */
-    private fun registerPage(plugin: XaliChat) = LogPage.register(
-        { LogPage({ plugin.isEnabled }, { plugin.config.data.logging.messages.enable }, plugin.logChanges, { debug("The log page could not read the database: {0}", it) }, LogPage.Host(proxy = false, version = plugin.pluginMeta.version)) },
-        { plugin.logger.info(it) },
-        { message, error -> debug("$message: {0}", error) },
-    )
 }

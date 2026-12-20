@@ -2,7 +2,6 @@ package com.xalitoria.chat.announce
 
 import com.charleskorn.kaml.Yaml
 import com.charleskorn.kaml.YamlConfiguration
-import com.charleskorn.kaml.YamlMap
 import com.xalitoria.chat.protocol.Entry
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
@@ -11,6 +10,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.jsonObject
+import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
@@ -90,16 +90,18 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
             loaded = decode(text)
             written = Layout.of(text, yaml)?.parts?.associate { it.key to it.source }.orEmpty()
         } catch (e: Exception) {
-            backup()
+            val good = lastGood?.takeIf { it.isNotBlank() && announcements.isNotEmpty() }
+                ?: announcements.takeIf { it.isNotEmpty() }?.let { compose() }
+            if (good != null) file.resolveSibling(file.fileName.toString() + ".bak").writeText(good)
             throw e
         }
         lastGood = text
         sources.clear()
-        loaded.forEach { (key = key, announcement = value) -> sources[key] = source(key, announcement, written[key]) }
+        loaded.forEach { [key, announcement] -> sources[key] = source(key, announcement, written[key]) }
         val saved = if (file.exists()) file.getLastModifiedTime().toMillis() else System.currentTimeMillis()
 
         val changes = ArrayList<Entry>()
-        loaded.forEach { (key = key, announcement = value) ->
+        loaded.forEach { [key, announcement] ->
             val source = sources.getValue(key)
             val hash = hash(announcement, source)
             val known = stamps[key]
@@ -111,7 +113,7 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
                 changes += Entry(key, saved, shared(announcement, source))
             }
         }
-        stamps.toMap().forEach { (key = key, stamp = value) ->
+        stamps.toMap().forEach { [key, stamp] ->
             if (stamp.hash != null && key !in loaded) {
                 stamps[key] = Stamp(null, saved, pending = true)
                 changes += Entry(key, saved, null)
@@ -137,20 +139,20 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
             announcements = announcements - entry.key
             sources.remove(entry.key)
             stamps[entry.key] = Stamp(null, entry.modified, dropped = entry.dropped)
-        } else {
-            val announcement: Announcement
-            val source: String
-            try {
-                val received = wire.parseToJsonElement(entry.json).jsonObject
-                announcement = wire.decodeFromJsonElement(Announcement.serializer(), received).normalized()
-                source = source(entry.key, announcement, (received[SOURCE] as? JsonPrimitive)?.takeIf { it.isString }?.content)
-            } catch (e: Exception) {
-                return false
-            }
-            announcements = announcements + (entry.key to announcement)
-            sources[entry.key] = source
-            stamps[entry.key] = Stamp(hash(announcement, source), entry.modified)
+            return true
         }
+        val announcement: Announcement
+        val source: String
+        try {
+            val received = wire.parseToJsonElement(entry.json).jsonObject
+            announcement = wire.decodeFromJsonElement(Announcement.serializer(), received).normalized()
+            source = source(entry.key, announcement, (received[SOURCE] as? JsonPrimitive)?.takeIf { it.isString }?.content)
+        } catch (e: Exception) {
+            return false
+        }
+        announcements = announcements + (entry.key to announcement)
+        sources[entry.key] = source
+        stamps[entry.key] = Stamp(hash(announcement, source), entry.modified)
         return true
     }
 
@@ -183,18 +185,12 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
         }
         try {
             Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-        } catch (e: java.nio.file.AtomicMoveNotSupportedException) {
+        } catch (e: AtomicMoveNotSupportedException) {
             Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING)
         }
         lastGood = text
         saveState()
         return true
-    }
-
-    /** Keeps the last working text as `<file>.bak`, from what is loaded if the file never parsed. */
-    private fun backup() {
-        val good = lastGood?.takeIf { it.isNotBlank() && announcements.isNotEmpty() } ?: announcements.takeIf { it.isNotEmpty() }?.let { compose() } ?: return
-        file.resolveSibling(file.fileName.toString() + ".bak").writeText(good)
     }
 
     /** What is loaded as a file: the text last read or written here, changed only where its announcements did. */
@@ -231,15 +227,14 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
         }
         text.append(tail)
         // Should the pieces not add up to what is loaded, the announcements are written one after another.
-        val whole = text.toString().takeIf { says(it) } ?: (HEADER + announcements.keys.joinToString("") { "\n" + sources.getValue(it) })
+        val whole = text.toString().takeIf { candidate ->
+            try {
+                decode(candidate) == announcements && (announcements.isEmpty() || Layout.of(candidate, yaml)?.parts?.associate { it.key to it.source } == sources)
+            } catch (e: Exception) {
+                false
+            }
+        } ?: (HEADER + announcements.keys.joinToString("") { "\n" + sources.getValue(it) })
         return if ("\r\n" in before) whole.replace("\n", "\r\n") else whole
-    }
-
-    /** Whether [text] reads back as what is loaded, lines and all. */
-    private fun says(text: String): Boolean = try {
-        decode(text) == announcements && (announcements.isEmpty() || Layout.of(text, yaml)?.parts?.associate { it.key to it.source } == sources)
-    } catch (e: Exception) {
-        false
     }
 
     private fun decode(text: String): Map<String, Announcement> =
@@ -250,16 +245,15 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
      * it, with only the settings that differ from their defaults. Lines that lean on the rest of their file (a YAML
      * alias) don't, nor do ones that arrived saying something else.
      */
-    private fun source(key: String, announcement: Announcement, written: String?): String = written?.takeIf { saysAlone(it, key, announcement) }
-        ?: (yaml.encodeToString(fileSerializer, mapOf(key to announcement)).trimEnd() + "\n")
-
-    private fun saysAlone(source: String, key: String, announcement: Announcement): Boolean = try {
-        val layout = Layout.of(source, yaml)
-        val part = layout?.parts?.singleOrNull()
-        part != null && layout.tail.isEmpty() && part.gap.isEmpty() && part.source == source && decode(source) == mapOf(key to announcement)
-    } catch (e: Exception) {
-        false
-    }
+    private fun source(key: String, announcement: Announcement, written: String?): String = written?.takeIf { candidate ->
+        try {
+            val layout = Layout.of(candidate, yaml)
+            val part = layout?.parts?.singleOrNull()
+            part != null && layout.tail.isEmpty() && part.gap.isEmpty() && part.source == candidate && decode(candidate) == mapOf(key to announcement)
+        } catch (e: Exception) {
+            false
+        }
+    } ?: (yaml.encodeToString(fileSerializer, mapOf(key to announcement)).trimEnd() + "\n")
 
     /** [announcement] and its lines as they travel. */
     private fun shared(announcement: Announcement, source: String): String =
@@ -283,7 +277,7 @@ class AnnouncementStore(private val file: Path, private val stateFile: Path) {
 
     /** The saves and removals made here that the shared set hasn't taken yet, oldest key first. */
     @Synchronized
-    fun pending(): List<Pending> = stamps.filterValues { it.pending }.toSortedMap().map { (key = key, stamp = value) ->
+    fun pending(): List<Pending> = stamps.filterValues { it.pending }.toSortedMap().map { [key, stamp] ->
         val announcement = announcements[key]
         Pending(key, stamp.modified, if (stamp.hash == null || announcement == null) null else shared(announcement, sources.getValue(key)), stamp.hash)
     }

@@ -7,11 +7,7 @@ import com.comphenix.protocol.events.PacketEvent
 import mc.xalitoria.chat.paper.XaliChat
 
 /** ProtocolLib packet adapter re-coloring boss bar titles with XaliChat formatting. */
-class BossBarListener(plugin: XaliChat) : PacketAdapter(
-    plugin,
-    ListenerPriority.HIGHEST,
-    BOSS
-) {
+class BossBarListener(plugin: XaliChat) : PacketAdapter(plugin, ListenerPriority.HIGHEST, BOSS) {
     override fun onPacketSending(event: PacketEvent) {
         val packet = event.packet
         val comp = packet.chatComponents ?: return
@@ -19,6 +15,7 @@ class BossBarListener(plugin: XaliChat) : PacketAdapter(
         else packet.structures
             ?.takeIf { it.size() > 0 }
             ?.readSafely(0)
-            ?.let { it.chatComponents?.protocolor() }
+            ?.chatComponents
+            ?.protocolor()
     }
 }

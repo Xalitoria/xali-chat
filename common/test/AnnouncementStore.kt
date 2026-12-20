@@ -6,6 +6,7 @@ import com.xalitoria.chat.protocol.Entry
 import kotlinx.serialization.json.Json
 import java.nio.file.Files
 import java.nio.file.attribute.FileTime
+import java.security.MessageDigest
 import kotlin.io.path.createTempDirectory
 import kotlin.io.path.readText
 import kotlin.io.path.writeText
@@ -43,7 +44,7 @@ class AnnouncementStore {
     """.trimIndent()
 
     @Test
-    fun globsMatchServerNames() {
+    fun `globs match server names`() {
         val a = Announcement(servers = ["skyblock-*", "survival-1"])
         assertTrue(a.appliesTo("skyblock-2"))
         assertTrue(a.appliesTo("SKYBLOCK-lobby"))
@@ -58,11 +59,11 @@ class AnnouncementStore {
     }
 
     @Test
-    fun scanReportsNewEditedAndRemovedKeys() {
+    fun `scan reports new edited and removed keys`() {
         val store = store()
         save(titan, 1_000)
         val first = store.scan()
-        assertEquals(listOf("rank-titan" to 1_000L), first.map { it.key to it.modified })
+        assertEquals(["rank-titan" to 1_000L], first.map { it.key to it.modified })
         assertTrue(store.scan().isEmpty(), "nothing changed")
 
         // What is set apart from the announcements is the file's own, not a change to one of them.
@@ -71,10 +72,10 @@ class AnnouncementStore {
 
         // A comment written on one is.
         save("# about titan\n$titan\n", 2_500)
-        assertEquals(listOf("rank-titan" to 2_500L), store.scan().map { it.key to it.modified })
+        assertEquals(["rank-titan" to 2_500L], store.scan().map { it.key to it.modified })
 
         save(titan.replace("Titan", "Titan+"), 3_000)
-        assertEquals(listOf("rank-titan" to 3_000L), store.scan().map { it.key to it.modified })
+        assertEquals(["rank-titan" to 3_000L], store.scan().map { it.key to it.modified })
 
         save("", 4_000)
         val removed = store.scan().single()
@@ -84,7 +85,7 @@ class AnnouncementStore {
     }
 
     @Test
-    fun brokenFileChangesNothing() {
+    fun `broken file changes nothing`() {
         val store = store()
         save(titan, 1_000)
         store.scan()
@@ -94,7 +95,7 @@ class AnnouncementStore {
     }
 
     @Test
-    fun brokenFileLeavesTheLastWorkingOneAsABackup() {
+    fun `broken file leaves the last working one as a backup`() {
         val store = store()
         val backup = directory.resolve("announcements.yml.bak")
         save(titan, 1_000)
@@ -113,7 +114,7 @@ class AnnouncementStore {
     }
 
     @Test
-    fun stateSurvivesARestart() {
+    fun `state survives a restart`() {
         save(titan, 1_000)
         store().scan()
         assertTrue(store().scan().isEmpty(), "the key was already known, so a restart reports nothing")
@@ -122,7 +123,7 @@ class AnnouncementStore {
     }
 
     @Test
-    fun newestSaveWins() {
+    fun `newest save wins`() {
         val store = store()
         save(titan, 1_000)
         val entry = store.scan().single()
@@ -131,7 +132,7 @@ class AnnouncementStore {
         assertFalse(store.apply(Entry("rank-titan", 1_000, entry.json)), "same time")
         assertFalse(store.apply(Entry("rank-titan", 500, entry.json!!.replace("yay", "old"))), "older")
         assertTrue(store.apply(Entry("rank-titan", 2_000, entry.json.replace("yay", "new"))))
-        assertEquals(listOf("playsound @a new"), store.announcements.getValue("rank-titan").commands())
+        assertEquals(["playsound @a new"], store.announcements.getValue("rank-titan").commands())
         assertEquals(2_000L, store.entry("rank-titan")!!.modified)
         assertFalse(store.apply(Entry("rank-titan", 3_000, "not json")), "an entry that doesn't parse is dropped")
 
@@ -143,7 +144,7 @@ class AnnouncementStore {
     }
 
     @Test
-    fun aSaveNotYetSentIsNotComparedWithAnotherClock() {
+    fun `a save not yet sent is not compared with another clock`() {
         val store = store()
         save(titan, 1_000)
         val entry = store.scan().single()
@@ -153,7 +154,7 @@ class AnnouncementStore {
 
         // Whatever time the shared set claims for its copy, it can't be put over a save that hasn't been sent.
         assertFalse(store.apply(Entry("rank-titan", 9_999_999, entry.json!!.replace("yay", "new"))))
-        assertEquals(listOf("playsound @a yay"), store.announcements.getValue("rank-titan").commands())
+        assertEquals(["playsound @a yay"], store.announcements.getValue("rank-titan").commands())
 
         // Once it is sent the time is the shared set's, and a copy newer than that is taken.
         store.settle(pending, 5_000)
@@ -164,17 +165,17 @@ class AnnouncementStore {
     }
 
     @Test
-    fun aSaveTurnedDownGivesWayToTheSharedCopy() {
+    fun `a save turned down gives way to the shared copy`() {
         val store = store()
         save(titan, 1_000)
         store.scan()
         store.settle(store.pending().single(), 0)
         assertTrue(store.apply(Entry("rank-titan", 7_000, """{"messages":["theirs"]}""")), "any copy is newer than a turned-down save")
-        assertEquals(listOf("theirs"), store.announcements.getValue("rank-titan").lines())
+        assertEquals(["theirs"], store.announcements.getValue("rank-titan").lines())
     }
 
     @Test
-    fun settlingIgnoresAKeySavedAgainInTheMeantime() {
+    fun `settling ignores a key saved again in the meantime`() {
         val store = store()
         save(titan, 1_000)
         store.scan()
@@ -189,18 +190,18 @@ class AnnouncementStore {
     }
 
     @Test
-    fun pendingSavesSurviveARestartAndSettledOnesDoNot() {
+    fun `pending saves survive a restart and settled ones do not`() {
         save(titan, 1_000)
         store().scan()
         val restarted = store()
         assertEquals(1_000L, restarted.pending().single().saved, "a save sent after the restart is still found")
         restarted.settle(restarted.pending().single(), 3_000)
         assertTrue(store().pending().isEmpty())
-        assertEquals(listOf("rank-titan"), store().settledEntries().map { it.key })
+        assertEquals(["rank-titan"], store().settledEntries().map { it.key })
     }
 
     @Test
-    fun aSaveThatSlipsInBeforeAWriteIsKept() {
+    fun `a save that slips in before a write is kept`() {
         val store = store()
         save(titan, 1_000)
         store.scan()
@@ -220,7 +221,7 @@ class AnnouncementStore {
     }
 
     @Test
-    fun wireJsonLeavesOutDefaults() {
+    fun `wire JSON leaves out defaults`() {
         val sender = store()
         save("\"hi\":\n  actions:\n  - message: hello\n", 1_000)
         val entry = sender.scan().single()
@@ -236,7 +237,7 @@ class AnnouncementStore {
     }
 
     @Test
-    fun writtenEntriesAreNotReportedAgain() {
+    fun `written entries are not reported again`() {
         val store = store()
         val json = Announcement(actions = [Action.Message(["hi"])]).let { json.encodeToString(Announcement.serializer(), it) }
         assertTrue(store.apply(Entry("hello", 9_000, json)))
@@ -251,7 +252,7 @@ class AnnouncementStore {
     private fun AnnouncementStore.take(entries: List<Entry>) = entries.forEach { apply(it) }
 
     @Test
-    fun serverTakesItsKeysAndDropsTheOnesThatStopNamingIt() {
+    fun `server takes its keys and drops the ones that stop naming it`() {
         val master = store()
         save(
             """
@@ -295,7 +296,7 @@ class AnnouncementStore {
         )
         master.scan()
         val moved = skyblock.relevant("skyblock-2", master.allEntries())
-        assertEquals(listOf("skyblock-only"), moved.filter { it.json == null && it.modified == 2_000L }.map { it.key })
+        assertEquals(["skyblock-only"], moved.filter { it.json == null && it.modified == 2_000L }.map { it.key })
         skyblock.take(moved)
         assertEquals(setOf("everywhere"), skyblock.announcements.keys)
         assertEquals(setOf("everywhere"), holder().also { it.take(it.relevant("skyblock-2", master.allEntries())) }.announcements.keys)
@@ -308,41 +309,41 @@ class AnnouncementStore {
     }
 
     @Test
-    fun aKeyThatStoppedNamingAServerIsNotARemovalToTheSharedSet() {
+    fun `a key that stopped naming a server is not a removal to the shared set`() {
         val directory = createTempDirectory("holder")
         fun open() = AnnouncementStore(directory.resolve("announcements.yml"), directory.resolve("state.json"))
         val skyblock = open()
         val everywhere = Entry("a", 1_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["hi"])])))
-        skyblock.take(skyblock.relevant("skyblock-2", listOf(everywhere)))
-        assertEquals(listOf("a"), skyblock.settledEntries().map { it.key })
+        skyblock.take(skyblock.relevant("skyblock-2", [everywhere]))
+        assertEquals(["a"], skyblock.settledEntries().map { it.key })
 
         // Saved on another server for survival-1 only: here it is dropped, but the announcement lives on.
         val moved = Entry("a", 2_000, json.encodeToString(Announcement.serializer(), Announcement(servers = ["survival-1"], actions = [Action.Message(["hi"])])))
-        skyblock.take(skyblock.relevant("skyblock-2", listOf(moved)))
+        skyblock.take(skyblock.relevant("skyblock-2", [moved]))
         assertTrue(skyblock.announcements.isEmpty())
-        assertEquals(emptyList(), skyblock.settledEntries(), "nothing is offered back to the shared set for a key that only left this server")
+        assertEquals([], skyblock.settledEntries(), "nothing is offered back to the shared set for a key that only left this server")
         assertNull(skyblock.entry("a"))
         skyblock.write()
-        assertEquals(emptyList(), open().settledEntries(), "a restart does not turn the dropped key into a removal either")
+        assertEquals([], open().settledEntries(), "a restart does not turn the dropped key into a removal either")
 
         // It is still held back from an older copy, and comes back when a newer one names the server again.
-        assertEquals(0, skyblock.relevant("skyblock-2", listOf(everywhere)).count { skyblock.apply(it) })
+        assertEquals(0, skyblock.relevant("skyblock-2", [everywhere]).count { skyblock.apply(it) })
         val back = Entry("a", 3_000, json.encodeToString(Announcement.serializer(), Announcement(servers = ["skyblock-*"], actions = [Action.Message(["hi"])])))
-        assertEquals(1, skyblock.relevant("skyblock-2", listOf(back)).count { skyblock.apply(it) })
-        assertEquals(listOf("a"), skyblock.settledEntries().map { it.key })
+        assertEquals(1, skyblock.relevant("skyblock-2", [back]).count { skyblock.apply(it) })
+        assertEquals(["a"], skyblock.settledEntries().map { it.key })
 
         // A real deletion is still offered, so that an old copy somewhere can't bring the key back.
-        skyblock.take(listOf(Entry("a", 4_000, null)))
-        assertEquals(listOf("a"), skyblock.settledEntries().map { it.key })
+        skyblock.take([Entry("a", 4_000, null)])
+        assertEquals(["a"], skyblock.settledEntries().map { it.key })
     }
 
     @Test
-    fun olderSharedCopyDoesNotReplaceANewerLocalOne() {
+    fun `older shared copy does not replace a newer local one`() {
         val server = holder()
-        server.take(listOf(Entry("a", 5_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["new"])])))))
+        server.take([Entry("a", 5_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["new"])])))])
         val old = Entry("a", 1_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["old"])])))
-        assertEquals(0, server.relevant("x", listOf(old)).count { server.apply(it) })
-        assertEquals(listOf("new"), server.announcements.getValue("a").lines())
+        assertEquals(0, server.relevant("x", [old]).count { server.apply(it) })
+        assertEquals(["new"], server.announcements.getValue("a").lines())
     }
 
     /** The [key] entry a store of its own would send after [text] was saved to it, as of [time]. */
@@ -376,7 +377,7 @@ class AnnouncementStore {
     """.trimIndent()
 
     @Test
-    fun writingKeepsTheFileAsItWasButForWhatChanged() {
+    fun `writing keeps the file as it was but for what changed`() {
         val store = store()
         save(commented, 1_000)
         store.scan()
@@ -414,15 +415,15 @@ class AnnouncementStore {
     }
 
     @Test
-    fun commentsTravelWithTheirAnnouncement() {
+    fun `comments travel with their announcement`() {
         val master = store()
         save(commented, 1_000)
         val sent = master.scan()
         val server = holder()
         sent.forEach { assertTrue(server.apply(it)) }
         assertTrue(server.write())
-        assertEquals(listOf("kept", "plain"), server.announcements.keys.toList())
-        assertEquals(emptyList(), server.scan(), "nothing is sent back")
+        assertEquals(["kept", "plain"], server.announcements.keys.toList())
+        assertEquals([], server.scan(), "nothing is sent back")
         val kept = master.entry("kept")!!.json
         assertEquals(kept, server.entry("kept")!!.json, "and it is passed on as it came")
         assertTrue("# Shown to everyone." in kept!! && "even though that is the default" in kept && "last week's" in kept)
@@ -430,7 +431,7 @@ class AnnouncementStore {
     }
 
     @Test
-    fun anAnnouncementThatLeansOnItsFileOrCannotBeCutOutIsWrittenFromWhatItSays() {
+    fun `an announcement that leans on its file or cannot be cut out is written from what it says`() {
         for (text in listOf(
             "# head\n\n{a: {repeat: 5}, b: {repeat: 6}}\n",
             "  # indented\n  a:\n    repeat: 5 # five\n  b:\n    repeat: 6\n",
@@ -446,17 +447,17 @@ class AnnouncementStore {
             sender.scan().forEach { assertTrue(master.apply(it), text) }
             assertEquals(sender.announcements, master.announcements, text)
             assertTrue(master.write())
-            assertEquals(emptyList(), master.scan(), text)
+            assertEquals([], master.scan(), text)
             sender.pending().forEach { sender.settle(it, 1_000) }
             assertTrue(sender.apply(sentFrom("c:\n  repeat: 7\n", "c", 2_000)), text)
             assertTrue(sender.write(), text)
-            assertEquals(emptyList(), sender.scan(), text)
+            assertEquals([], sender.scan(), text)
             assertEquals(setOf("a", "b", "c"), sender.announcements.keys, text)
         }
     }
 
     @Test
-    fun anEntryWithoutItsLinesIsWrittenWithNoDefaults() {
+    fun `an entry without its lines is written with no defaults`() {
         val store = store()
         for (yaml in listOf("", ""","yaml":"\"a\":\n  repeat: 999\n"""", ""","yaml":"[broken"""")) {
             val time = store.entry("a")?.modified?.plus(1) ?: 1
@@ -467,7 +468,7 @@ class AnnouncementStore {
     }
 
     @Test
-    fun theBlankLineAboveARemovedAnnouncementStaysBetweenItsNeighbors() {
+    fun `the blank line above a removed announcement stays between its neighbors`() {
         val store = store()
         save("a:\n  repeat: 1\n\nb:\n  repeat: 2\n# about c\nc:\n  repeat: 3\n", 1_000)
         store.scan()
@@ -478,26 +479,26 @@ class AnnouncementStore {
     }
 
     @Test
-    fun theStateOfAnEarlierVersionKeepsItsTimes() {
+    fun `the state of an earlier version keeps its times`() {
         // 1.4 hashed what an announcement says, not its lines.
         val said = json.encodeToString(Announcement.serializer(), Announcement(repeat = 60))
-        val hash = java.security.MessageDigest.getInstance("SHA-256").digest(said.toByteArray()).joinToString("") { "%02x".format(it) }
+        val hash = MessageDigest.getInstance("SHA-256").digest(said.toByteArray()).joinToString("") { "%02x".format(it) }
         state.writeText("""{"same":{"hash":"$hash","modified":500},"edited":{"hash":"$hash","modified":500}}""")
         save("# a comment\nsame:\n  repeat: 60\nedited:\n  repeat: 90\n", 9_000)
 
         val store = store()
-        assertEquals(listOf("edited" to 9_000L), store.scan().map { it.key to it.modified })
+        assertEquals(["edited" to 9_000L], store.scan().map { it.key to it.modified })
         assertEquals(500L, store.entry("same")!!.modified)
-        assertEquals(listOf("edited"), store.pending().map { it.key })
+        assertEquals(["edited"], store.pending().map { it.key })
         assertTrue(store().scan().isEmpty())
 
         // From here on its lines count.
         save("# another comment\nsame:\n  repeat: 60\nedited:\n  repeat: 90\n", 10_000)
-        assertEquals(listOf("same" to 10_000L), store().scan().map { it.key to it.modified })
+        assertEquals(["same" to 10_000L], store().scan().map { it.key to it.modified })
     }
 
     @Test
-    fun aFileThatNeverParsedIsNotWrittenOver() {
+    fun `a file that never parsed is not written over`() {
         save("rank-titan: [unclosed\n", 1_000)
         val store = store()
         assertFailsWith<Exception> { store.scan() }
@@ -507,20 +508,20 @@ class AnnouncementStore {
     }
 
     @Test
-    fun aFileWrittenFromNothingExplainsTheSettingsOnceAndNotAboveEveryKey() {
+    fun `a file written from nothing explains the settings once and not above every key`() {
         val store = store()
         for (key in listOf("a", "b", "c")) {
             store.apply(Entry(key, 5_000, json.encodeToString(Announcement.serializer(), Announcement(repeat = 60, actions = [Action.Message(["hi $key"])]))))
         }
         store.write()
         val text = file.readText()
-        assertEquals(emptyList(), text.substringAfter("\"a\":").lines().filter { it.trimStart().startsWith("#") }, "no comment is repeated for an announcement")
+        assertEquals([], text.substringAfter("\"a\":").lines().filter { it.trimStart().startsWith("#") }, "no comment is repeated for an announcement")
         assertEquals(1, text.lines().count { it.startsWith("# Settings of an announcement") })
-        assertEquals(listOf("a", "b", "c"), store().also { it.scan() }.announcements.keys.toList())
+        assertEquals(["a", "b", "c"], store().also { it.scan() }.announcements.keys.toList())
     }
 
     @Test
-    fun emptyStoreWritesAFileThatScansAsNothing() {
+    fun `empty store writes a file that scans as nothing`() {
         val store = store()
         assertFalse(store.exists())
         assertFalse(store.hasHistory())
@@ -531,13 +532,13 @@ class AnnouncementStore {
     }
 
     @Test
-    fun anAnswerToAFirstSyncCreatesTheFile() {
+    fun `an answer to a first sync creates the file`() {
         val store = store()
         assertTrue(store.apply(Entry("a", 5_000, json.encodeToString(Announcement.serializer(), Announcement(actions = [Action.Message(["hi"])])))))
         store.write()
         val again = store()
-        assertEquals(emptyList(), again.scan().map { it.key }, "what was written is what the state already holds")
-        assertEquals(listOf("hi"), again.announcements.getValue("a").lines())
+        assertEquals([], again.scan().map { it.key }, "what was written is what the state already holds")
+        assertEquals(["hi"], again.announcements.getValue("a").lines())
     }
 
     companion object {

@@ -21,9 +21,7 @@ sealed interface DurationParseResult {
 object DurationParser {
     fun parse(input: String?): DurationParseResult {
         val trimmed = input?.trim().orEmpty()
-        if (trimmed.isEmpty() || trimmed.equals("perm", true) || trimmed.equals("permanent", true)) {
-            return DurationParseResult.Ok(null)
-        }
+        if (trimmed.isEmpty() || trimmed.equals("perm", true) || trimmed.equals("permanent", true)) return DurationParseResult.Ok(null)
         val match = PATTERN.matchEntire(trimmed) ?: return DurationParseResult.Invalid
         val amount = match.groupValues[1].toLongOrNull() ?: return DurationParseResult.Invalid
         val duration = when (match.groupValues[2].lowercase()) {

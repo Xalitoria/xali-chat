@@ -21,23 +21,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NicknameStore {
-    private fun offlinePlayer(uuid: UUID, name: String): OfflinePlayer =
-        Proxy.newProxyInstance(OfflinePlayer::class.java.classLoader, arrayOf(OfflinePlayer::class.java)) { _, method, _ ->
-            when (method.name) {
-                "getUniqueId" -> uuid
-                "getName" -> name
-                else -> error("unexpected ${method.name}")
-            }
-        } as OfflinePlayer
-
-    private fun sender(name: String = "CONSOLE"): CommandSender =
-        Proxy.newProxyInstance(CommandSender::class.java.classLoader, arrayOf(CommandSender::class.java)) { _, method, _ ->
-            when (method.name) {
-                "getName" -> name
-                else -> error("unexpected ${method.name}")
-            }
-        } as CommandSender
-
     @Test
     fun `provider selection prefers Essentials, then CMI, then local`() {
         assertEquals(NicknameProvider.LOCAL, selectNicknameProvider(emptySet()))
@@ -123,8 +106,19 @@ class NicknameStore {
             DatabaseManager.attach(source, MainConfig.Database(serverName = "test"))
             val alice = UUID.randomUUID()
             val bob = UUID.randomUUID()
-            val alicePlayer = offlinePlayer(alice, "Alice")
-            val console = sender()
+            val alicePlayer = Proxy.newProxyInstance(OfflinePlayer::class.java.classLoader, arrayOf(OfflinePlayer::class.java)) { _, method, _ ->
+                when (method.name) {
+                    "getUniqueId" -> alice
+                    "getName" -> "Alice"
+                    else -> error("unexpected ${method.name}")
+                }
+            } as OfflinePlayer
+            val console = Proxy.newProxyInstance(CommandSender::class.java.classLoader, arrayOf(CommandSender::class.java)) { _, method, _ ->
+                when (method.name) {
+                    "getName" -> "CONSOLE"
+                    else -> error("unexpected ${method.name}")
+                }
+            } as CommandSender
 
             assertNull(LocalNicknameBackend.get(alice))
             assertFalse(LocalNicknameBackend.isTaken("star", bob))

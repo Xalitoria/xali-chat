@@ -17,7 +17,7 @@ subprojects {
         "velocity" -> "mc.xalitoria.chat.velocity"
         else -> error("No group for $path")
     }
-    version = "1.9.0"
+    version = "1.9.1"
 }
 
 tasks.named("build") {
@@ -28,7 +28,8 @@ paper {
     name = "XaliChat"
     main = "mc.xalitoria.chat.paper.XaliChat"
     prefix = "XaliChat"
-    author = "audizian"
+    author = "Xalitoria"
+    authors += "audizian"
     website = "https://github.com/Xalitoria/xali-chat"
     apiVersion = "26.1"
     load = Load.POSTWORLD
@@ -70,7 +71,8 @@ velocity {
     name = "XaliChat"
     id = "xalichat"
     main = "mc.xalitoria.chat.velocity.XaliChat"
-    author = "audizian"
+    author = "Xalitoria"
+    authors += "audizian"
     url = "https://github.com/Xalitoria/xali-chat"
     description = "Relays XaliChat's announcements, global broadcasts and global announcements between servers."
     relocateSources = true

@@ -1,10 +1,11 @@
 package mc.xalitoria.chat.paper.external
 
-import com.xalitoria.util.bukkit.isVanished
-import com.xalitoria.util.bukkit.seesVanished
+import com.xalitoria.util.paper.isVanished
+import com.xalitoria.util.paper.seesVanished
 import de.myzelyam.api.vanish.PlayerHideEvent
 import de.myzelyam.api.vanish.PlayerShowEvent
 import mc.xalitoria.chat.paper.XaliChat.Companion.INSTANCE
+import mc.xalitoria.chat.paper.util.SpyPriorities
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
@@ -26,17 +27,15 @@ object VanishAPI {
 
     fun find(): Boolean {
         val pm = INSTANCE.server.pluginManager
-        val support = ["SuperVanish", "PremiumVanish"].find {
-            pm.getPlugin(it) != null
-        } ?: return false
+        val support = ["SuperVanish", "PremiumVanish"].find { pm.getPlugin(it) != null } ?: return false
         _isSuperVanished = { SuperVanishApi.isInvisible(this) }
         _isVanished = { SuperVanishApi.isInvisible(this) || isVanished() }
         _canSee = { viewer, target -> SuperVanishApi.canSee(viewer, target) }
         installed = true
-        runCatching {
+        try {
             pm.registerEvents(VanishEventListener(), INSTANCE)
             eventDriven = true
-        }
+        } catch (_: Throwable) {}
         INSTANCE.logger.info("$support support found")
         return true
     }
@@ -44,12 +43,12 @@ object VanishAPI {
     private class VanishEventListener : Listener {
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun onHide(event: PlayerHideEvent) {
-            mc.xalitoria.chat.paper.util.SpyPriorities.report(INSTANCE, event.player, vanished = true)
+            SpyPriorities.report(INSTANCE, event.player, vanished = true)
         }
 
         @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
         fun onShow(event: PlayerShowEvent) {
-            mc.xalitoria.chat.paper.util.SpyPriorities.report(INSTANCE, event.player, vanished = false)
+            SpyPriorities.report(INSTANCE, event.player, vanished = false)
         }
     }
 
@@ -73,6 +72,5 @@ object VanishAPI {
      * Whether [viewer] may see vanished players at all (`pv.see`, `sv.see`, or a layered see level), for a message
      * that reaches a player on another server, where [canSee] can't be asked about someone who isn't here.
      */
-    fun seesVanished(viewer: CommandSender): Boolean =
-        viewer.seesVanished()
+    fun seesVanished(viewer: CommandSender): Boolean = viewer.seesVanished()
 }

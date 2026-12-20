@@ -2,14 +2,20 @@ package mc.xalitoria.chat.paper.modal.ic
 
 import com.destroystokyo.paper.event.player.PlayerRecipeBookClickEvent
 import com.xalitoria.util.message.PLAIN
-import com.xalitoria.util.message.SafeFiller
+import com.xalitoria.util.strings.SafeFiller
+import com.xalitoria.util.strings.escapeTagOpenings
 import com.xalitoria.util.message.toComponent
 import io.papermc.paper.datacomponent.DataComponentTypes
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
-import mc.xalitoria.chat.paper.data.config.MainConfig
+import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat
+import mc.xalitoria.chat.paper.data.config.MainConfig.InteractiveChat.MatchTarget
 import mc.xalitoria.chat.paper.data.constants.Permissions
 import mc.xalitoria.chat.paper.external.NexoHook
+import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ContainerSnapshot
+import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InteractiveCapture
+import mc.xalitoria.chat.paper.modal.ic.ItemDetails.InventorySnapshot
+import mc.xalitoria.chat.paper.modal.ic.ItemDetails.ItemSnapshot
 import mc.xalitoria.chat.paper.util.withPlaceholders
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.TextReplacementConfig
@@ -20,7 +26,6 @@ import net.kyori.adventure.translation.GlobalTranslator
 import org.bukkit.Bukkit
 import org.bukkit.GameMode
 import org.bukkit.NamespacedKey
-import org.bukkit.block.Container
 import org.bukkit.block.Crafter
 import org.bukkit.entity.Player
 import org.bukkit.event.EventHandler
@@ -69,9 +74,8 @@ import org.bukkit.inventory.ItemStack
 import org.bukkit.inventory.LoomInventory
 import org.bukkit.inventory.MerchantInventory
 import org.bukkit.inventory.StonecutterInventory
-import org.bukkit.inventory.meta.BlockStateMeta
-import org.bukkit.inventory.meta.BundleMeta
 import org.bukkit.persistence.PersistentDataType
+import java.util.Collections
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -93,7 +97,14 @@ class Interactives(private val plugin: XaliChat) : Listener {
         PING("[ping]", Permissions.INTERACTIVE_PING),
     }
 
-    private class Snapshot(val title: Component, val size: Int, val slots: Map<Int, ItemStack>)
+    private class Snapshot(
+        val title: Component,
+        val size: Int,
+        val slots: Map<Int, ItemStack>,
+        val owner: UUID,
+        val allowedViewers: Set<UUID>?,
+        val createdAt: Long = System.currentTimeMillis(),
+    )
 
     /** Holds a snapshot inventory, so clicks in it are recognized and canceled. */
     private class SnapshotHolder(val viewerId: UUID) : InventoryHolder {
@@ -129,45 +140,43 @@ class Interactives(private val plugin: XaliChat) : Listener {
 
     private val snapshots = object : LinkedHashMap<String, Snapshot>() {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Snapshot>) = size > MAX_SNAPSHOTS
-    }.let(java.util.Collections::synchronizedMap)
+    }.let(Collections::synchronizedMap)
 
     /** Resolved interactive chat replacements for a single message, applied in a single pass. */
     class Expansion internal constructor(
-        private val renderers: Map<MainConfig.InteractiveChat.MatchTarget, (matched: String) -> Component>,
-        private val placeholders: Map<String, MainConfig.InteractiveChat.MatchTarget>,
+        private val renderers: Map<MatchTarget, (matched: String) -> Component>,
+        private val placeholders: Map<String, MatchTarget>,
         private val pattern: Pattern?,
     ) {
         val isEmpty: Boolean get() = renderers.isEmpty() || pattern == null
         val size: Int get() = renderers.size
-        val matchedTargets: Set<MainConfig.InteractiveChat.MatchTarget> get() = renderers.keys
+        val matchedTargets: Set<MatchTarget> get() = renderers.keys
 
         /** Replaces every matched placeholder in [component] in one pass (longest literal first, never re-scanning replacements). */
         fun applyTo(component: Component): Component {
             val regex = pattern ?: return component
-            return component.replaceText(
-                TextReplacementConfig.builder()
-                    .match(regex)
-                    .replacement { match, _ ->
-                        val literal = match.group()
-                        val target = placeholders[literal] ?: return@replacement Component.text(literal)
-                        val renderer = renderers[target] ?: return@replacement Component.text(literal)
-                        renderer(literal)
-                    }
-                    .build()
-            )
+            return component.replaceText(TextReplacementConfig.builder()
+                .match(regex)
+                .replacement { match, _ ->
+                    val literal = match.group()
+                    val target = placeholders[literal] ?: return@replacement Component.text(literal)
+                    val renderer = renderers[target] ?: return@replacement Component.text(literal)
+                    renderer(literal)
+                }
+                .build())
         }
 
         companion object {
             val EMPTY = Expansion(emptyMap(), emptyMap(), null)
 
             internal fun from(
-                matchedPlaceholders: Map<String, MainConfig.InteractiveChat.MatchTarget>,
-                renderers: Map<MainConfig.InteractiveChat.MatchTarget, (matched: String) -> Component>,
+                matchedPlaceholders: Map<String, MatchTarget>,
+                renderers: Map<MatchTarget, (matched: String) -> Component>,
             ): Expansion {
                 if (renderers.isEmpty()) return EMPTY
                 val active = matchedPlaceholders.filterValues { it in renderers }
                 if (active.isEmpty()) return EMPTY
-                return Expansion(renderers, active, MainConfig.InteractiveChat.buildCombinedPattern(active.keys))
+                return Expansion(renderers, active, InteractiveChat.buildCombinedPattern(active.keys))
             }
         }
     }
@@ -178,31 +187,33 @@ class Interactives(private val plugin: XaliChat) : Listener {
      * Pass [allowSnapshots] as `false` for messages delivered to another server (such as cross-server `/msg`), where
      * in-memory `/xview` inventory and ender-chest snapshots cannot be opened.
      */
-    fun expand(player: Player, text: String, allowSnapshots: Boolean = true): Expansion {
+    fun expand(
+        player: Player,
+        text: String,
+        allowSnapshots: Boolean = true,
+        allowedViewers: Set<UUID>? = null,
+    ): Expansion {
         val cfg = plugin.config.data.interactiveChat
         val matched = findMatches(cfg, text)
         if (matched.isEmpty()) return Expansion.EMPTY
         val uniqueTargets = matched.values.toSet().filterTo(LinkedHashSet()) { target ->
-            allowSnapshots || target !is MainConfig.InteractiveChat.MatchTarget.Builtin ||
-                (target.token != Token.INVENTORY && target.token != Token.ENDER)
+            allowSnapshots || target !is MatchTarget.Builtin || (target.token != Token.INVENTORY && target.token != Token.ENDER)
         }
         if (uniqueTargets.isEmpty()) return Expansion.EMPTY
         val renderers = player.onOwnThread {
-            val built = LinkedHashMap<MainConfig.InteractiveChat.MatchTarget, (String) -> Component>()
-            for (target in uniqueTargets) {
-                when (target) {
-                    is MainConfig.InteractiveChat.MatchTarget.Builtin -> {
-                        if (!player.hasPermission(target.token.permission)) continue
-                        render(target.token, player, cfg)?.let { built[target] = it }
-                    }
-                    is MainConfig.InteractiveChat.MatchTarget.Custom -> {
-                        val entry = cfg.custom[target.key] ?: continue
-                        if (!entry.isActive) continue
-                        if (entry.permission.isNotBlank() && !player.hasPermission(entry.permission)) continue
-                        val expanded = entry.replacement.withPlaceholders(player)
-                        val playerName = player.name
-                        built[target] = { literal -> renderReplacement(expanded, playerName, literal) }
-                    }
+            val built = LinkedHashMap<MatchTarget, (String) -> Component>()
+            for (target in uniqueTargets) when (target) {
+                is MatchTarget.Builtin -> {
+                    if (!player.hasPermission(target.token.permission)) continue
+                    render(target.token, player, cfg, allowedViewers)?.let { built[target] = it }
+                }
+                is MatchTarget.Custom -> {
+                    val entry = cfg.custom[target.key] ?: continue
+                    if (!entry.isActive) continue
+                    if (entry.permission.isNotBlank() && !player.hasPermission(entry.permission)) continue
+                    val expanded = expandTemplateSafely(entry.replacement) { it.withPlaceholders(player) }
+                    val playerName = player.name
+                    built[target] = { literal -> renderReplacement(expanded, playerName, literal, expandNexo = false) }
                 }
             }
             built
@@ -222,100 +233,98 @@ class Interactives(private val plugin: XaliChat) : Listener {
      * Captures both plain-text stand-ins and full immutable snapshots (item, inventory, ender chest, ping) on the
      * player's owning region thread so DiscordSRV can render PNG embeds and handle interactive slot inspection off-thread.
      */
-    fun capture(player: Player, text: String): ItemDetails.InteractiveCapture {
+    fun capture(player: Player, text: String): InteractiveCapture {
         val cfg = plugin.config.data.interactiveChat
         val matched = findMatches(cfg, text)
-        if (matched.isEmpty()) {
-            return ItemDetails.InteractiveCapture(player.name, emptyMap(), replacements = emptyMap())
-        }
+        if (matched.isEmpty()) return InteractiveCapture(player.name, emptyMap(), replacements = emptyMap())
         val uniqueTargets = matched.values.toSet()
         return player.onOwnThread {
             val descriptions = LinkedHashMap<Token, String>()
-            val literalResolvers = LinkedHashMap<MainConfig.InteractiveChat.MatchTarget, (String) -> String>()
-            var itemSnap: ItemDetails.ItemSnapshot? = null
-            var invSnap: ItemDetails.InventorySnapshot? = null
-            var enderSnap: ItemDetails.ContainerSnapshot? = null
+            val literalResolvers = LinkedHashMap<MatchTarget, (String) -> String>()
+            var itemSnap: ItemSnapshot? = null
+            var invSnap: InventorySnapshot? = null
+            var enderSnap: ContainerSnapshot? = null
             var pingVal: Int? = null
             val playerName = player.name
 
-            for (target in uniqueTargets) {
-                when (target) {
-                    is MainConfig.InteractiveChat.MatchTarget.Builtin -> {
-                        val token = target.token
-                        if (!player.hasPermission(token.permission)) continue
-                        when (token) {
-                            Token.ITEM -> {
-                                val held = player.inventory.itemInMainHand.takeUnless { it.isEmpty }
-                                if (held != null) {
-                                    val rawDesc = PLAIN.serialize(GlobalTranslator.render(itemComponent(held), Locale.US))
-                                    val clean = NexoHook.sanitizeDiscordText(rawDesc)
-                                    val desc = if (clean == "[]" || clean.isBlank()) "[${held.type.key.key}]" else clean
-                                    descriptions[token] = desc
-                                    literalResolvers[target] = { desc }
-                                    itemSnap = ItemDetails.captureItem(held)
-                                }
-                            }
-                            Token.INVENTORY -> {
-                                val expanded = cfg.inventory.replacement.takeIf { it.isNotBlank() }?.withPlaceholders(player)
-                                descriptions[token] = expanded?.let { plainReplacement(it, playerName, token.text) } ?: "[Inventory]"
-                                literalResolvers[target] = { literal ->
-                                    expanded?.let { plainReplacement(it, playerName, literal) } ?: "[Inventory]"
-                                }
-                                val contents = player.inventory.storageContents
-                                val storage = LinkedHashMap<Int, ItemDetails.ItemSnapshot>()
-                                val hotbar = LinkedHashMap<Int, ItemDetails.ItemSnapshot>()
-                                contents.drop(HOTBAR).forEachIndexed { idx, stack ->
-                                    if (stack != null && !stack.isEmpty) storage[idx] = ItemDetails.captureItem(stack)
-                                }
-                                contents.take(HOTBAR).forEachIndexed { idx, stack ->
-                                    if (stack != null && !stack.isEmpty) hotbar[idx] = ItemDetails.captureItem(stack)
-                                }
-                                val armor = LinkedHashMap<Int, ItemDetails.ItemSnapshot>()
-                                player.inventory.armorContents.reversed().forEachIndexed { idx, stack ->
-                                    if (stack != null && !stack.isEmpty) armor[idx] = ItemDetails.captureItem(stack)
-                                }
-                                val offhand = player.inventory.itemInOffHand.takeUnless { it.isEmpty }?.let { ItemDetails.captureItem(it) }
-                                invSnap = ItemDetails.InventorySnapshot(
-                                    title = msg.inventoryTitle(playerName),
-                                    playerName = playerName,
-                                    storage = storage,
-                                    hotbar = hotbar,
-                                    armor = armor,
-                                    offhand = offhand,
-                                    xpLevel = player.level,
-                                )
-                            }
-                            Token.ENDER -> {
-                                val expanded = cfg.enderChest.replacement.takeIf { it.isNotBlank() }?.withPlaceholders(player)
-                                descriptions[token] = expanded?.let { plainReplacement(it, playerName, token.text) } ?: "[Ender Chest]"
-                                literalResolvers[target] = { literal ->
-                                    expanded?.let { plainReplacement(it, playerName, literal) } ?: "[Ender Chest]"
-                                }
-                                val slots = LinkedHashMap<Int, ItemDetails.ItemSnapshot>()
-                                player.enderChest.contents.forEachIndexed { idx, stack ->
-                                    if (stack != null && !stack.isEmpty) slots[idx] = ItemDetails.captureItem(stack)
-                                }
-                                enderSnap = ItemDetails.ContainerSnapshot(
-                                    title = NexoHook.expandTags(msg.enderTitle(playerName)).toComponent(),
-                                    rows = ((player.enderChest.size + 8) / 9).coerceIn(1, 6),
-                                    slots = slots,
-                                )
-                            }
-                            Token.PING -> {
-                                pingVal = player.ping
-                                val desc = "[${player.ping}ms]"
+            for (target in uniqueTargets) when (target) {
+                is MatchTarget.Builtin -> {
+                    val token = target.token
+                    if (!player.hasPermission(token.permission)) continue
+                    when (token) {
+                        Token.ITEM -> {
+                            val held = player.inventory.itemInMainHand.takeUnless { it.isEmpty }
+                            if (held != null) {
+                                val clean = NexoHook.sanitizeDiscordText(PLAIN.serialize(GlobalTranslator.render(itemComponent(held), Locale.US)))
+                                val desc = if (clean == "[]" || clean.isBlank()) "[${held.type.key.key}]" else clean
                                 descriptions[token] = desc
                                 literalResolvers[target] = { desc }
+                                itemSnap = ItemDetails.captureItem(held)
                             }
                         }
+                        Token.INVENTORY -> {
+                            val expanded = cfg.inventory.replacement.takeIf { it.isNotBlank() }?.let {
+                                expandTemplateSafely(it) { token -> token.withPlaceholders(player) }
+                            }
+                            descriptions[token] = expanded?.let { plainReplacement(it, playerName, token.text, expandNexo = false) } ?: "[Inventory]"
+                            literalResolvers[target] = { literal ->
+                                expanded?.let { plainReplacement(it, playerName, literal, expandNexo = false) } ?: "[Inventory]"
+                            }
+                            val contents = player.inventory.storageContents
+                            val storage = LinkedHashMap<Int, ItemSnapshot>()
+                            val hotbar = LinkedHashMap<Int, ItemSnapshot>()
+                            contents.drop(HOTBAR).forEachIndexed { idx, stack ->
+                                if (stack != null && !stack.isEmpty) storage[idx] = ItemDetails.captureItem(stack)
+                            }
+                            contents.take(HOTBAR).forEachIndexed { idx, stack ->
+                                if (stack != null && !stack.isEmpty) hotbar[idx] = ItemDetails.captureItem(stack)
+                            }
+                            val armor = LinkedHashMap<Int, ItemSnapshot>()
+                            player.inventory.armorContents.reversed().forEachIndexed { idx, stack ->
+                                if (stack != null && !stack.isEmpty) armor[idx] = ItemDetails.captureItem(stack)
+                            }
+                            invSnap = InventorySnapshot(
+                                title = msg.inventoryTitle(playerName),
+                                playerName = playerName,
+                                storage = storage,
+                                hotbar = hotbar,
+                                armor = armor,
+                                offhand = player.inventory.itemInOffHand.takeUnless { it.isEmpty }?.let { ItemDetails.captureItem(it) },
+                                xpLevel = player.level,
+                            )
+                        }
+                        Token.ENDER -> {
+                            val expanded = cfg.enderChest.replacement.takeIf { it.isNotBlank() }?.let {
+                                expandTemplateSafely(it) { token -> token.withPlaceholders(player) }
+                            }
+                            descriptions[token] = expanded?.let { plainReplacement(it, playerName, token.text, expandNexo = false) } ?: "[Ender Chest]"
+                            literalResolvers[target] = { literal ->
+                                expanded?.let { plainReplacement(it, playerName, literal, expandNexo = false) } ?: "[Ender Chest]"
+                            }
+                            val slots = LinkedHashMap<Int, ItemSnapshot>()
+                            player.enderChest.contents.forEachIndexed { idx, stack ->
+                                if (stack != null && !stack.isEmpty) slots[idx] = ItemDetails.captureItem(stack)
+                            }
+                            enderSnap = ContainerSnapshot(
+                                title = NexoHook.expandTags(msg.enderTitle(playerName)).toComponent(),
+                                rows = ((player.enderChest.size + 8) / 9).coerceIn(1, 6),
+                                slots = slots,
+                            )
+                        }
+                        Token.PING -> {
+                            pingVal = player.ping
+                            val desc = "[${player.ping}ms]"
+                            descriptions[token] = desc
+                            literalResolvers[target] = { desc }
+                        }
                     }
-                    is MainConfig.InteractiveChat.MatchTarget.Custom -> {
-                        val entry = cfg.custom[target.key] ?: continue
-                        if (!entry.isActive) continue
-                        if (entry.permission.isNotBlank() && !player.hasPermission(entry.permission)) continue
-                        val expanded = entry.replacement.withPlaceholders(player)
-                        literalResolvers[target] = { literal -> plainReplacement(expanded, playerName, literal) }
-                    }
+                }
+                is MatchTarget.Custom -> {
+                    val entry = cfg.custom[target.key] ?: continue
+                    if (!entry.isActive) continue
+                    if (entry.permission.isNotBlank() && !player.hasPermission(entry.permission)) continue
+                    val expanded = expandTemplateSafely(entry.replacement) { it.withPlaceholders(player) }
+                    literalResolvers[target] = { literal -> plainReplacement(expanded, playerName, literal, expandNexo = false) }
                 }
             }
             val replacements = LinkedHashMap<String, String>()
@@ -323,8 +332,8 @@ class Interactives(private val plugin: XaliChat) : Listener {
                 val resolver = literalResolvers[target] ?: continue
                 replacements[literal] = resolver(literal)
             }
-            ItemDetails.InteractiveCapture(playerName, descriptions, itemSnap, invSnap, enderSnap, pingVal, replacements)
-        } ?: ItemDetails.InteractiveCapture(player.name, emptyMap(), replacements = emptyMap())
+            InteractiveCapture(playerName, descriptions, itemSnap, invSnap, enderSnap, pingVal, replacements)
+        } ?: InteractiveCapture(player.name, emptyMap(), replacements = emptyMap())
     }
 
     fun Component.expandTokens(expansion: Expansion): Component = expansion.applyTo(this)
@@ -336,10 +345,16 @@ class Interactives(private val plugin: XaliChat) : Listener {
             debug("Snapshot {0} requested by {1} is gone", id, viewer.name)
             return false
         }
+        val now = System.currentTimeMillis()
+        if (!canAccessSnapshot(snapshot.allowedViewers, snapshot.createdAt, viewer.uniqueId, now)) {
+            if (now - snapshot.createdAt > SNAPSHOT_TTL_MS) snapshots.remove(id, snapshot)
+            debug("Snapshot {0} denied or expired for {1}", id, viewer.name)
+            return false
+        }
         val holder = SnapshotHolder(viewer.uniqueId)
         holder.view = Bukkit.createInventory(holder, snapshot.size, snapshot.title)
-        snapshot.slots.forEach { (slot = key, item = value) -> holder.view.setItem(slot, markSnapshotItem(item)) }
-        openViewers.put(viewer.uniqueId, holder)?.let { prev -> prev.view.clear() }
+        snapshot.slots.forEach { [slot, item] -> holder.view.setItem(slot, markSnapshotItem(item)) }
+        openViewers.put(viewer.uniqueId, holder)?.view?.clear()
         if (viewer.openInventory(holder.view) == null) {
             openViewers.remove(viewer.uniqueId, holder)
             holder.view.clear()
@@ -353,10 +368,17 @@ class Interactives(private val plugin: XaliChat) : Listener {
         resyncPending.clear()
         for (id in openViewers.keys.toList()) {
             val holder = openViewers.remove(id) ?: continue
-            runCatching { holder.view.clear() }
+            try { holder.view.clear() } catch (_: Exception) {}
             val player = Bukkit.getPlayer(id) ?: continue
-            runCatching {
-                if (player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory()
+            val closeOwned = {
+                if (player.isOnline && player.openInventory.topInventory.getHolder(false) === holder) player.closeInventory()
+                sweepSnapshotItems(player)
+            }
+            if (plugin.isEnabled) {
+                try { player.scheduler.run(plugin, { closeOwned().run {} }, null) }
+                catch (_: Exception) { try { closeOwned().run {} } catch (_: Exception) {} }
+            } else {
+                try { closeOwned().run {} } catch (_: Exception) {}
             }
         }
     }
@@ -380,9 +402,7 @@ class Interactives(private val plugin: XaliChat) : Listener {
             }, null)
             return
         }
-        if (needsResync(event.click, player.gameMode == GameMode.CREATIVE)) {
-            scheduleResync(player, sweep = true)
-        }
+        if (needsResync(event.click, player.gameMode == GameMode.CREATIVE)) scheduleResync(player, sweep = true)
     }
 
     @EventHandler(priority = EventPriority.HIGHEST)
@@ -437,6 +457,8 @@ class Interactives(private val plugin: XaliChat) : Listener {
         if (event.isCancelled || event.view.topInventory.getHolder(false) !is SnapshotHolder) return
         val player = event.whoClicked as? Player ?: return
         plugin.logger.warning("Another plugin un-cancelled a ${event.click} click in a XaliChat /xview inventory for ${player.name}; resyncing inventory.")
+        if (isSnapshotItem(player.itemOnCursor)) player.setItemOnCursor(null)
+        sweepSnapshotItems(player)
         scheduleResync(player, sweep = true)
     }
 
@@ -468,9 +490,7 @@ class Interactives(private val plugin: XaliChat) : Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     fun onCrafterCraft(event: CrafterCraftEvent) {
         val crafter = event.block.getState(false) as? Crafter
-        if (isSnapshotItem(event.result) || crafter?.inventory?.contents?.any(::isSnapshotItem) == true) {
-            event.isCancelled = true
-        }
+        if (isSnapshotItem(event.result) || crafter?.inventory?.contents?.any(::isSnapshotItem) == true) event.isCancelled = true
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
@@ -635,18 +655,32 @@ class Interactives(private val plugin: XaliChat) : Listener {
         val id = event.player.uniqueId
         resyncPending.remove(id)
         openViewers.remove(id)?.view?.clear()
+        sweepSnapshotItems(event.player)
     }
 
-    private fun render(token: Token, player: Player, config: MainConfig.InteractiveChat): ((String) -> Component)? = when (token) {
+    private fun render(
+        token: Token,
+        player: Player,
+        config: InteractiveChat,
+        allowedViewers: Set<UUID>? = null,
+    ): ((String) -> Component)? = when (token) {
         Token.ITEM -> player.inventory.itemInMainHand.takeUnless { it.isEmpty }?.let(::itemComponent)?.let { comp -> { comp } }
         Token.INVENTORY -> snapshotRenderer(
-            token, player, msg.inventoryTitle(player.name), size = INVENTORY_VIEW_SIZE, slots = inventorySlots(player),
-            replacementTemplate = config.inventory.replacement,
+            token, player, msg.inventoryTitle(player.name), size = INVENTORY_VIEW_SIZE,
+            // Armor (helmet first) and offhand on row 0, then 3 storage rows (rows 1..3), then hotbar (row 4) on a 5-row chest.
+            slots = buildMap {
+                player.inventory.armorContents.reversed().forEachIndexed { slot, item -> put(slot, item) }
+                put(OFFHAND_SLOT, player.inventory.itemInOffHand)
+                val contents = player.inventory.storageContents
+                contents.drop(HOTBAR).forEachIndexed { slot, item -> put(STORAGE_ROW + slot, item) }
+                contents.take(HOTBAR).forEachIndexed { slot, item -> put(HOTBAR_ROW + slot, item) }
+            },
+            replacementTemplate = config.inventory.replacement, allowedViewers = allowedViewers,
         )
         Token.ENDER -> snapshotRenderer(
             token, player, msg.enderTitle(player.name), size = 27,
-            slots = player.enderChest.contents.withIndex().associate { (slot = index, item = value) -> slot to item },
-            replacementTemplate = config.enderChest.replacement,
+            slots = player.enderChest.contents.withIndex().associate { [slot, item] -> slot to item },
+            replacementTemplate = config.enderChest.replacement, allowedViewers = allowedViewers,
         )
         Token.PING -> Component.text("[${player.ping}ms]", NamedTextColor.GREEN).let { comp -> { comp } }
     }
@@ -664,28 +698,22 @@ class Interactives(private val plugin: XaliChat) : Listener {
         size: Int,
         slots: Map<Int, ItemStack?>,
         replacementTemplate: String,
+        allowedViewers: Set<UUID>? = null,
     ): (String) -> Component {
         val id = Uuid.random().toHexString().take(ID_LENGTH)
         snapshots[id] = Snapshot(
             NexoHook.expandTags(title).toComponent(),
             size,
-            slots.mapNotNull { (slot = key, item = value) -> item?.takeUnless { it.isEmpty }?.let { slot to it.clone() } }.toMap(),
+            slots.mapNotNull { [slot, item] -> item?.takeUnless { it.isEmpty }?.let { slot to it.clone() } }.toMap(),
+            owner = player.uniqueId,
+            allowedViewers = allowedViewers,
         )
         debug("Stored snapshot {0} ({1}) for {2}, {3} of {4} snapshots kept", id, token, player.name, snapshots.size, MAX_SNAPSHOTS)
         val hover = NexoHook.expandTags(msg.hover(player.name)).toComponent()
         val click = ClickEvent.runCommand("/xview $id")
-        val expandedTemplate = if (replacementTemplate.isNotBlank()) replacementTemplate.withPlaceholders(player) else ""
+        val expandedTemplate = if (replacementTemplate.isNotBlank()) expandTemplateSafely(replacementTemplate) { it.withPlaceholders(player) } else ""
         val playerName = player.name
-        return { matched -> renderSnapshotComponent(expandedTemplate, playerName, matched, hover, click) }
-    }
-
-    /** Armor (helmet first) and offhand on row 0, then 3 storage rows (rows 1..3), then hotbar (row 4) on a 5-row chest. */
-    private fun inventorySlots(player: Player): Map<Int, ItemStack?> = buildMap {
-        player.inventory.armorContents.reversed().forEachIndexed { slot, item -> put(slot, item) }
-        put(OFFHAND_SLOT, player.inventory.itemInOffHand)
-        val contents = player.inventory.storageContents
-        contents.drop(HOTBAR).forEachIndexed { slot, item -> put(STORAGE_ROW + slot, item) }
-        contents.take(HOTBAR).forEachIndexed { slot, item -> put(HOTBAR_ROW + slot, item) }
+        return { matched -> renderSnapshotComponent(expandedTemplate, playerName, matched, hover, click, expandNexo = false) }
     }
 
     /** Runs [block] on the thread that owns [this] (the region thread on Folia), waiting briefly for the result. */
@@ -705,17 +733,14 @@ class Interactives(private val plugin: XaliChat) : Listener {
         private val FILLER = SafeFiller(Locale.ROOT)
 
         /**
-         * Finds every configured active placeholder occurring in [text], mapped to its [MainConfig.InteractiveChat.MatchTarget],
+         * Finds every configured active placeholder occurring in [text], mapped to its [MatchTarget],
          * using a single longest-first scan so overlapping literals resolve deterministically.
          */
-        internal fun findMatches(
-            config: MainConfig.InteractiveChat,
-            text: String,
-        ): Map<String, MainConfig.InteractiveChat.MatchTarget> {
+        internal fun findMatches(config: InteractiveChat, text: String): Map<String, MatchTarget> {
             val pattern = config.combinedPattern ?: return emptyMap()
             val matcher = pattern.matcher(text)
             if (!matcher.find()) return emptyMap()
-            val matched = LinkedHashMap<String, MainConfig.InteractiveChat.MatchTarget>()
+            val matched = LinkedHashMap<String, MatchTarget>()
             do {
                 val literal = matcher.group()
                 val target = config.placeholderMap[literal] ?: continue
@@ -724,17 +749,54 @@ class Interactives(private val plugin: XaliChat) : Listener {
             return matched
         }
 
+        private val VAULT_TOKEN = Regex("""\{vault_(?:prefix|suffix|group)}""")
+        private val PAPI_TOKEN = Regex("""%[^%\s]+%""")
+
+        /**
+         * Expands Nexo `<glyph:...>` / `<shift:...>` tags on the admin-authored [template] BEFORE expanding
+         * `{vault_...}` / PlaceholderAPI `%...%` placeholders, and escapes every tag opening in substituted
+         * placeholder values via [escapeTagOpenings] so PAPI/Vault output cannot inject click/Nexo tags while
+         * preserving legacy color codes for Vault prefixes.
+         */
+        internal fun expandTemplateSafely(
+            template: String,
+            resolvePlaceholder: (String) -> String,
+        ): String {
+            if (template.isBlank()) return template
+            val withNexo = NexoHook.expandTags(template)
+            val escapedVault = VAULT_TOKEN.replace(withNexo) { match ->
+                val raw = match.value
+                val resolved = resolvePlaceholder(raw)
+                if (resolved == raw) raw else resolved.escapeTagOpenings()
+            }
+            return PAPI_TOKEN.replace(escapedVault) { match ->
+                val raw = match.value
+                val resolved = resolvePlaceholder(raw)
+                if (resolved == raw) raw else resolved.escapeTagOpenings()
+            }
+        }
+
         /**
          * Renders an admin-configured `replacement` template (after any PlaceholderAPI expansion) into a [Component],
-         * expanding Nexo `<glyph:...>` / `<shift:...>` tags on the admin template before substituting `{player}` and
+         * optionally expanding Nexo `<glyph:...>` / `<shift:...>` tags on the admin template before substituting `{player}` and
          * `{placeholder}` via [SafeFiller] so player names or literals cannot inject tags.
          */
-        internal fun renderReplacement(template: String, playerName: String, matchedPlaceholder: String): Component =
-            FILLER.fill(NexoHook.expandTags(template), "player" to playerName, "placeholder" to matchedPlaceholder).toComponent()
+        internal fun renderReplacement(
+            template: String,
+            playerName: String,
+            matchedPlaceholder: String,
+            expandNexo: Boolean = true,
+        ): Component =
+            FILLER.fill(if (expandNexo) NexoHook.expandTags(template) else template, "player" to playerName, "placeholder" to matchedPlaceholder).toComponent()
 
         /** Plain-text rendering of [renderReplacement], used for Discord stand-ins (with PUA glyphs stripped). */
-        internal fun plainReplacement(template: String, playerName: String, matchedPlaceholder: String): String =
-            NexoHook.sanitizeDiscordText(PLAIN.serialize(renderReplacement(template, playerName, matchedPlaceholder)))
+        internal fun plainReplacement(
+            template: String,
+            playerName: String,
+            matchedPlaceholder: String,
+            expandNexo: Boolean = true,
+        ): String =
+            NexoHook.sanitizeDiscordText(PLAIN.serialize(renderReplacement(template, playerName, matchedPlaceholder, expandNexo)))
 
         /**
          * Builds the clickable/hoverable snapshot component using [expandedTemplate] when non-blank, or falling back
@@ -746,9 +808,10 @@ class Interactives(private val plugin: XaliChat) : Listener {
             matchedPlaceholder: String,
             hover: Component,
             click: ClickEvent<*>,
+            expandNexo: Boolean = true,
         ): Component {
             val base = if (expandedTemplate.isNotBlank()) {
-                renderReplacement(expandedTemplate, playerName, matchedPlaceholder)
+                renderReplacement(expandedTemplate, playerName, matchedPlaceholder, expandNexo)
             } else {
                 Component.text(matchedPlaceholder, NamedTextColor.AQUA, TextDecoration.UNDERLINED)
             }
@@ -771,9 +834,7 @@ class Interactives(private val plugin: XaliChat) : Listener {
         /** Clones [stack] and stamps the snapshot-only PDC marker so any escaped copy is recognized and swept. */
         fun markSnapshotItem(stack: ItemStack): ItemStack {
             val copy = stack.clone()
-            if (!copy.isEmpty) {
-                copy.editMeta { it.persistentDataContainer.set(SNAPSHOT_ITEM_MARK, PersistentDataType.BYTE, 1) }
-            }
+            if (!copy.isEmpty) copy.editMeta { it.persistentDataContainer.set(SNAPSHOT_ITEM_MARK, PersistentDataType.BYTE, 1) }
             return copy
         }
 
@@ -784,18 +845,8 @@ class Interactives(private val plugin: XaliChat) : Listener {
             if (stack == null || stack.isEmpty || depth > 4) return false
             // Zero-copy PDC view on Paper: avoids cloning ItemMeta on every click/move/craft/pickup event.
             if (stack.persistentDataContainer.has(SNAPSHOT_ITEM_MARK, PersistentDataType.BYTE)) return true
-            val bundle = stack.getData(DataComponentTypes.BUNDLE_CONTENTS)
-            if (bundle != null) {
-                for (inner in bundle.contents()) {
-                    if (containsSnapshotMark(inner, depth + 1)) return true
-                }
-            }
-            val container = stack.getData(DataComponentTypes.CONTAINER)
-            if (container != null) {
-                for (inner in container.contents()) {
-                    if (containsSnapshotMark(inner, depth + 1)) return true
-                }
-            }
+            if (stack.getData(DataComponentTypes.BUNDLE_CONTENTS)?.contents()?.any { containsSnapshotMark(it, depth + 1) } == true) return true
+            if (stack.getData(DataComponentTypes.CONTAINER)?.contents()?.any { containsSnapshotMark(it, depth + 1) } == true) return true
             return false
         }
 
@@ -827,8 +878,12 @@ class Interactives(private val plugin: XaliChat) : Listener {
             return removed
         }
 
+        internal fun canAccessSnapshot(allowedViewers: Set<UUID>?, createdAt: Long, viewerId: UUID, now: Long): Boolean =
+            (now - createdAt) in 0L..SNAPSHOT_TTL_MS && (allowedViewers == null || viewerId in allowedViewers)
+
         const val MAX_SNAPSHOTS = 200
-        const val ID_LENGTH = 8
+        const val ID_LENGTH = 16
+        const val SNAPSHOT_TTL_MS = 15 * 60 * 1000L
         const val TIMEOUT_SECONDS = 2L
         const val HOTBAR = 9
         const val OFFHAND_SLOT = 5

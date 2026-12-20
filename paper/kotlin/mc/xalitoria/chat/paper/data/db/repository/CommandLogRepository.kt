@@ -11,7 +11,6 @@ import org.jetbrains.exposed.v1.core.compoundAnd
 import org.jetbrains.exposed.v1.core.eq
 import org.jetbrains.exposed.v1.core.greaterEq
 import org.jetbrains.exposed.v1.core.isNull
-import org.jetbrains.exposed.v1.core.or
 import org.jetbrains.exposed.v1.jdbc.batchInsert
 import org.jetbrains.exposed.v1.jdbc.selectAll
 import java.util.UUID
@@ -52,7 +51,12 @@ object CommandLogRepository {
             .orderBy(CommandLogTable.timestamp to SortOrder.DESC, CommandLogTable.id to SortOrder.DESC)
             .limit(limit)
             .map {
-                CommandLogEntry(it[CommandLogTable.timestamp], it[CommandLogTable.uniqueId].toJavaUuid(), it[CommandLogTable.username], it[CommandLogTable.command])
+                CommandLogEntry(
+                    it[CommandLogTable.timestamp],
+                    it[CommandLogTable.uniqueId].toJavaUuid(),
+                    it[CommandLogTable.username],
+                    it[CommandLogTable.command],
+                )
             }
         val current = fetch(CommandLogTable.server eq DatabaseManager.serverId)
         val legacy = fetch(CommandLogTable.server.isNull())

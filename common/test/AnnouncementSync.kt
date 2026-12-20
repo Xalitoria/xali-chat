@@ -50,7 +50,7 @@ class AnnouncementSync {
         private fun create() = AnnouncementSync(
             RedisConfig(enable = true, host = address!![0], port = address[1].toInt(), password = password, prefix = prefix),
             store, { server },
-            { entries -> synchronized(store) { store.scan(); entries.count { store.apply(it) }; store.write() } },
+            { entries -> synchronized(store) { store.scan(); entries.forEach { store.apply(it) }; store.write() } },
             quiet, ::now,
         )
 
@@ -83,7 +83,7 @@ class AnnouncementSync {
     private fun Holder.messages(key: String) = store.announcements[key]?.actions?.filterIsInstance<Action.Message>()?.flatMap { it.lines }
 
     @Test
-    fun serversAndProxyShareTheNewestSave() {
+    fun `servers and proxy share the newest save`() {
         assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             Holder(null).use { proxy ->
@@ -126,7 +126,7 @@ class AnnouncementSync {
     }
 
     @Test
-    fun aWrongClockDoesNotDecideWhoseSaveIsNewest() {
+    fun `a wrong clock does not decide whose save is newest`() {
         assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             // The second server's clock is an hour behind, so by the time on its file its save is older than the first's.
@@ -158,7 +158,7 @@ class AnnouncementSync {
     }
 
     @Test
-    fun aSaveMadeWhileDisconnectedIsSentOnConnecting() {
+    fun `a save made while disconnected is sent on connecting`() {
         assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             Holder("survival-1").use { waiting ->
@@ -186,7 +186,7 @@ class AnnouncementSync {
     }
 
     @Test
-    fun commentsReachTheOthersAndTheirOwnStay() {
+    fun `comments reach the others and their own stay`() {
         assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             Holder("survival-1").use { first ->
@@ -217,7 +217,7 @@ class AnnouncementSync {
     }
 
     @Test
-    fun anEmptiedRedisIsRefilled() {
+    fun `an emptied Redis is refilled`() {
         assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             Holder("survival-1").use { holder ->
@@ -236,7 +236,7 @@ class AnnouncementSync {
     }
 
     @Test
-    fun aKeyMadeSpecificToOtherServersReachesTheProxyAndStaysThere() {
+    fun `a key made specific to other servers reaches the proxy and stays there`() {
         assumeTrue("XALI_REDIS_TEST is not set", address != null)
         try {
             Holder(null).use { proxy ->

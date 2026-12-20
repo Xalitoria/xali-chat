@@ -143,7 +143,9 @@ object LogRepository {
         val to = bounds.maxOf { it.second }
         val size = LogHistogram.bucketFor(to - from, buckets)
         val counts = HashMap<Long, MutableMap<LogKind, Long>>()
-        for (source in chosen) source.counts(all, size, serverId).forEach { entry -> counts.getOrPut(entry.key) { HashMap() }[source.kind] = entry.value }
+        for (source in chosen) for ((key, value) in source.counts(all, size, serverId)) {
+            counts.getOrPut(key) { HashMap() }[source.kind] = value
+        }
         LogHistogram(from, to, size, counts)
     }
 
@@ -171,7 +173,7 @@ object LogRepository {
 
     private fun query(filter: LogFilter, limit: Int, newestFirst: Boolean): List<LogRow> {
         val serverId = resolveServerId(filter.server)
-        if (filter.server != null && serverId == null) return emptyList()
+        if (filter.server != null && serverId == null) return []
         val merged = sources.filter { it.kind in filter.kinds }.flatMap { it.select(filter, limit, newestFirst, serverId) }
         return merged.sortedWith(if (newestFirst) chronological.reversed() else chronological).take(limit)
     }
@@ -213,9 +215,9 @@ object LogRepository {
             if (serverId != null) conditions += server eq serverId
             filter.player?.let { conditions += byPlayer(runCatching { Uuid.parse(it) }.getOrNull(), it.lowercase(), filter.playerContains) }
             val max = when (kind) {
-                LogKind.COMMAND -> filter.maxCommandPriority
-                LogKind.MESSAGE -> filter.maxMessagePriority
-                LogKind.CHAT -> null
+                COMMAND -> filter.maxCommandPriority
+                MESSAGE -> filter.maxMessagePriority
+                CHAT -> null
             }
             if (max != null) priority?.let { conditions += it lessEq max }
             filter.from?.let { conditions += timestamp greaterEq it }

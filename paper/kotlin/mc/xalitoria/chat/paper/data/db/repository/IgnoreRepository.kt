@@ -13,37 +13,34 @@ import kotlin.uuid.toKotlinUuid
 
 /** Database operations for per-player ignore lists. */
 object IgnoreRepository {
-    suspend fun isIgnoring(owner: UUID, ignored: UUID): Boolean =
-        dbTransaction {
-            IgnoreTable.selectAll()
-                .where { (IgnoreTable.owner eq owner.toKotlinUuid()) and (IgnoreTable.ignored eq ignored.toKotlinUuid()) }
-                .empty().not()
-        }
+    suspend fun isIgnoring(owner: UUID, ignored: UUID): Boolean = dbTransaction {
+        IgnoreTable.selectAll()
+            .where { (IgnoreTable.owner eq owner.toKotlinUuid()) and (IgnoreTable.ignored eq ignored.toKotlinUuid()) }
+            .empty().not()
+    }
 
     /** Toggles ignore state for `owner` -> `ignored`. Returns the new state (true = now ignoring). */
-    suspend fun toggle(owner: UUID, ignored: UUID): Boolean =
-        dbTransaction {
-            val exists = IgnoreTable.selectAll()
-                .where { (IgnoreTable.owner eq owner.toKotlinUuid()) and (IgnoreTable.ignored eq ignored.toKotlinUuid()) }
-                .empty().not()
+    suspend fun toggle(owner: UUID, ignored: UUID): Boolean = dbTransaction {
+        val exists = IgnoreTable.selectAll()
+            .where { (IgnoreTable.owner eq owner.toKotlinUuid()) and (IgnoreTable.ignored eq ignored.toKotlinUuid()) }
+            .empty().not()
 
-            if (exists) {
-                IgnoreTable.deleteWhere { (IgnoreTable.owner eq owner.toKotlinUuid()) and (IgnoreTable.ignored eq ignored.toKotlinUuid()) }
-                false
-            } else {
-                IgnoreTable.insert {
-                    it[IgnoreTable.owner] = owner.toKotlinUuid()
-                    it[IgnoreTable.ignored] = ignored.toKotlinUuid()
-                }
-                true
+        if (exists) {
+            IgnoreTable.deleteWhere { (IgnoreTable.owner eq owner.toKotlinUuid()) and (IgnoreTable.ignored eq ignored.toKotlinUuid()) }
+            false
+        } else {
+            IgnoreTable.insert {
+                it[IgnoreTable.owner] = owner.toKotlinUuid()
+                it[IgnoreTable.ignored] = ignored.toKotlinUuid()
             }
+            true
         }
+    }
 
-    suspend fun ignoredByViewer(viewer: UUID): Set<UUID> =
-        dbTransaction {
-            IgnoreTable.selectAll()
-                .where { IgnoreTable.owner eq viewer.toKotlinUuid() }
-                .map { it[IgnoreTable.ignored].toJavaUuid() }
-                .toSet()
-        }
+    suspend fun ignoredByViewer(viewer: UUID): Set<UUID> = dbTransaction {
+        IgnoreTable.selectAll()
+            .where { IgnoreTable.owner eq viewer.toKotlinUuid() }
+            .map { it[IgnoreTable.ignored].toJavaUuid() }
+            .toSet()
+    }
 }

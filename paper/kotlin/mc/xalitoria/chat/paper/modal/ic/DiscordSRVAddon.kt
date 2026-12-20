@@ -15,8 +15,10 @@ import com.discordsrv.api.events.discord.interaction.component.DiscordSelectMenu
 import com.discordsrv.api.events.message.postprocess.discord.DiscordChatMessagePostProcessEvent
 import com.discordsrv.api.events.message.postprocess.game.GameChatMessagePostProcessEvent
 import com.discordsrv.api.events.message.preprocess.game.GameChatMessagePreProcessEvent
+import com.xalitoria.util.color.stripCmiGradients
 import com.xalitoria.util.color.stripColors
-import com.xalitoria.util.message.*
+import com.xalitoria.util.message.MINI
+import com.xalitoria.util.message.PLAIN
 import mc.xalitoria.chat.paper.XaliChat
 import mc.xalitoria.chat.paper.XaliChat.Companion.debug
 import mc.xalitoria.chat.paper.data.constants.Permissions
@@ -35,6 +37,8 @@ import org.bukkit.permissions.PermissibleBase
 import java.io.ByteArrayInputStream
 import java.util.Collections
 import java.util.IdentityHashMap
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.uuid.Uuid
 import mc.xalitoria.chat.paper.data.constants.Permissions.mayLink
 import mc.xalitoria.chat.paper.data.constants.Permissions.stripColors as stripFormat
@@ -61,6 +65,7 @@ class DiscordSRVAddon(
     /** Bridges [GameChatMessagePreProcessEvent] -> [GameChatMessagePostProcessEvent] by event identity. */
     private val pending: MutableMap<GameChatMessagePreProcessEvent, InteractiveCapture> =
         Collections.synchronizedMap(IdentityHashMap())
+    private val embedCooldowns = ConcurrentHashMap<UUID, Long>()
 
     private class SlotSession(val owner: String, val slots: Map<Int, ItemSnapshot>, val expiresAt: Long)
     private class BookSession(val owner: String, val book: BookSnapshot, val color: DiscordColor, val expiresAt: Long)
@@ -92,6 +97,7 @@ class DiscordSRVAddon(
         DiscordSRV.optional().ifPresent { it.eventBus().unsubscribe(this) }
         subscribed = false
         pending.clear()
+        embedCooldowns.clear()
         slotSessions.clear()
         bookSessions.clear()
     }
@@ -100,28 +106,30 @@ class DiscordSRVAddon(
     fun onGameChat(event: GameChatMessagePreProcessEvent) {
         val message = event.message?.asAdventure() ?: return
         val plainIn = PLAIN.serialize(message)
-        val capture = plugin.server.getPlayer(event.player.uniqueId())
-            ?.let { interactive.capture(it, plainIn) }
-        val tokens = capture?.descriptions.orEmpty()
+        val playerUuid = event.player.uniqueId()
+        val capture = plugin.server.getPlayer(playerUuid)?.let { interactive.capture(it, plainIn) }
         val result = message.mapText { text ->
             var stripped = text
             repeat(8) {
-                val next = MINI.stripTags(stripped).stripColors()
+                val next = MINI.stripTags(stripped).stripColors().stripCmiGradients()
                 if (next == stripped) return@repeat
                 stripped = next
             }
-            capture?.replacePlaceholders(stripped) ?: stripped
+            capture?.replacePlaceholders(stripped, ::sanitizeDiscordMentions) ?: stripped
         }
         if (capture != null && capture.hasVisuals && plugin.config.data.discord.interactiveEmbeds) {
-            synchronized(pending) {
-                if (pending.size > MAX_PENDING) pending.clear()
-                pending[event] = capture
+            val now = System.currentTimeMillis()
+            val prev = embedCooldowns[playerUuid]
+            if (prev == null || now - prev >= EMBED_COOLDOWN_MS) {
+                if (embedCooldowns.size >= MAX_SESSIONS) embedCooldowns.clear()
+                embedCooldowns[playerUuid] = now
+                synchronized(pending) {
+                    if (pending.size > MAX_PENDING) pending.clear()
+                    pending[event] = capture
+                }
             }
         }
-        debug(
-            "DiscordSRV game chat from {0}: in={1} tokens={2} out={3}",
-            event.player.username(), plainIn, tokens, PLAIN.serialize(result),
-        )
+        debug("DiscordSRV game chat from {0}: in={1} tokens={2} out={3}", event.player.username(), plainIn, capture?.descriptions.orEmpty(), PLAIN.serialize(result))
         event.message = MinecraftComponent.fromAdventure(result)
     }
 
@@ -136,34 +144,26 @@ class DiscordSRVAddon(
         val rows = mutableListOf<Array<ActionRowComponent<*>>>()
 
         try {
-            capture.item?.let { item ->
-                addItemRender(capture.playerName, item, "item", embeds, attachments, rows)
-            }
+            capture.item?.let { addItemRender(capture.playerName, it, "item", embeds, attachments, rows) }
             capture.inventory?.let { inv ->
                 val file = "inventory.png"
                 attachments[file] = images.renderPlayerInventoryGui(inv)
-                val embed = DiscordMessageEmbed.builder()
+                embeds.add(DiscordMessageEmbed.builder()
                     .setAuthor(NexoHook.sanitizeDiscordText(inv.title).ifBlank { "${inv.playerName}'s Inventory" }, null, null)
                     .setColor(INVENTORY_COLOR)
                     .setImageUrl("attachment://$file")
-                    .apply {
-                        if (inv.xpLevel > 0) setFooter("Level ${inv.xpLevel}", null)
-                    }
-                    .build()
-                embeds.add(embed)
+                    .apply { if (inv.xpLevel > 0) setFooter("Level ${inv.xpLevel}", null) }
+                    .build())
                 registerSlotSelects(inv.playerName, inv.allSlots(), "Inspect an inventory item...", rows)
             }
             capture.ender?.let { ender ->
                 val file = "ender.png"
                 attachments[file] = images.renderContainerGui(ender)
-                val title = NexoHook.sanitizeDiscordText(assets.font().plainText(ender.title))
-                    .ifBlank { "${capture.playerName}'s Ender Chest" }
-                val embed = DiscordMessageEmbed.builder()
-                    .setAuthor(title, null, null)
+                embeds.add(DiscordMessageEmbed.builder()
+                    .setAuthor(NexoHook.sanitizeDiscordText(assets.font().plainText(ender.title)).ifBlank { "${capture.playerName}'s Ender Chest" }, null, null)
                     .setColor(ENDER_COLOR)
                     .setImageUrl("attachment://$file")
-                    .build()
-                embeds.add(embed)
+                    .build())
                 registerSlotSelects(capture.playerName, ender.slots, "Inspect an ender chest item...", rows)
             }
         } catch (e: Exception) {
@@ -179,12 +179,9 @@ class DiscordSRVAddon(
         attachments.entries.take((MAX_ATTACHMENTS - src.attachments.size).coerceAtLeast(0)).forEach { [name, bytes] ->
             builder.addAttachment(ByteArrayInputStream(bytes), name)
         }
-        rows.take((MAX_ACTION_ROWS - src.components.size).coerceAtLeast(0)).forEach { row -> builder.addActionRow(*row) }
+        rows.take((MAX_ACTION_ROWS - src.components.size).coerceAtLeast(0)).forEach { builder.addActionRow(*it) }
         event.message = builder.build()
-        debug(
-            "Attached {0} interactive embed(s), {1} PNG(s), {2} component row(s) for {3}",
-            embeds.size, attachments.size, rows.size, capture.playerName,
-        )
+        debug("Attached {0} interactive embed(s), {1} PNG(s), {2} component row(s) for {3}", embeds.size, attachments.size, rows.size, capture.playerName)
     }
 
     @Subscribe
@@ -194,22 +191,26 @@ class DiscordSRVAddon(
         val parsed = DiscordComponentIds.parseSlotMenu(id.identifier) ?: return
         if (!parsed.belongsTo(instanceId)) return
         val session = slotSessions[parsed.sessionKey]?.takeIf { System.currentTimeMillis() < it.expiresAt }
-        val selected = event.asJDA().values.firstOrNull()?.toString()
-        val slot = DiscordComponentIds.parseSelectedSlot(selected)
+        val slot = DiscordComponentIds.parseSelectedSlot(event.asJDA().values.firstOrNull()?.toString())
         val item = if (session != null && slot != null) session.slots[slot] else null
 
-        if (item == null || session == null) {
-            event.asJDA().reply(EXPIRED_MESSAGE).setEphemeral(true).queue(
-                {},
-                { debug("Discord slot expired reply failed: {0}", it) },
-            )
-            return
-        }
+        if (item == null || session == null) return event.asJDA().reply(EXPIRED_MESSAGE).setEphemeral(true).queue(
+            {},
+            { debug("Discord slot expired reply failed: {0}", it) },
+        )
 
         event.asJDA().deferReply(true).queue(
             {
                 val reply = try {
-                    buildItemMessage(session.owner, item)
+                    SendableDiscordMessage.builder().apply {
+                        val embeds = mutableListOf<DiscordMessageEmbed>()
+                        val attachments = LinkedHashMap<String, ByteArray>()
+                        val rows = mutableListOf<Array<ActionRowComponent<*>>>()
+                        addItemRender(session.owner, item, "slot", embeds, attachments, rows)
+                        embeds.take(MAX_EMBEDS).forEach { addEmbed(it) }
+                        attachments.entries.take(MAX_ATTACHMENTS).forEach { [name, bytes] -> addAttachment(ByteArrayInputStream(bytes), name) }
+                        rows.take(MAX_ACTION_ROWS).forEach { addActionRow(*it) }
+                    }.build()
                 } catch (e: Exception) {
                     plugin.logger.warning("Failed to render Discord slot preview for ${session.owner}: ${e.message}")
                     debug("Discord slot inspect render error: {0}", e)
@@ -227,8 +228,7 @@ class DiscordSRVAddon(
         if (id.extensionName != EXTENSION) return
         val parsed = DiscordComponentIds.parseBookButton(id.identifier) ?: return
         if (!parsed.belongsTo(instanceId)) return
-        val session = bookSessions[parsed.sessionKey]?.takeIf { System.currentTimeMillis() < it.expiresAt }
-        if (session == null) {
+        val session = bookSessions[parsed.sessionKey]?.takeIf { System.currentTimeMillis() < it.expiresAt } ?: run {
             event.sendMessage(SendableDiscordMessage.builder().setContent(EXPIRED_MESSAGE).build(), true)
                 .whenFailed { debug("Discord book expired reply failed: {0}", it) }
             return
@@ -251,35 +251,20 @@ class DiscordSRVAddon(
 
     @Subscribe
     fun onDiscordChat(event: DiscordChatMessagePostProcessEvent) {
-        val linked = DiscordSRV.get().profileManager().getCachedProfile(event.preEvent.message.author.id)?.playerUUID()
-            ?.let(plugin.server::getPlayer)
+        val linkedUuid = DiscordSRV.get().profileManager().getCachedProfile(event.preEvent.message.author.id)?.playerUUID()
+        val linked = linkedUuid?.let(plugin.server::getPlayer)
         val author: Permissible = linked ?: NOBODY
         event.message.asAdventure()?.let { message ->
-            event.message = MinecraftComponent.fromAdventure(
-                message.mapText { CHAT_MINI.deserialize(it.stripFormat(author, Permissions.FORMAT_DISCORD)) }
-                    .let { if (author.mayLink(Permissions.FORMAT_DISCORD)) it.linkified() else it }
-            )
+            event.message = MinecraftComponent.fromAdventure(message
+                .mapText { CHAT_MINI.deserialize(it.stripFormat(author, Permissions.FORMAT_DISCORD)) }
+                .let { if (author.mayLink(Permissions.FORMAT_DISCORD)) it.linkified() else it })
         }
         val bypassesIgnore = linked?.hasPermission(Permissions.BYP_MSG_IGNORE) == true
         val bypassesMute = linked?.hasPermission(Permissions.BYP_MUTE_PLAYERS) == true
         event.recipients?.removeIf { recipient ->
-            (linked != null && IgnoreCache.hidesFrom(recipient.uniqueId(), linked, bypassesIgnore)) ||
+            (linkedUuid != null && !bypassesIgnore && IgnoreCache.isIgnoring(recipient.uniqueId(), linkedUuid)) ||
                 (!bypassesMute && SettingCache.isEnabled(recipient.uniqueId(), Setting.MUTE_PLAYERS))
         }
-    }
-
-    private fun buildItemMessage(owner: String, item: ItemSnapshot): SendableDiscordMessage {
-        val builder = SendableDiscordMessage.builder()
-        val embeds = mutableListOf<DiscordMessageEmbed>()
-        val attachments = LinkedHashMap<String, ByteArray>()
-        val rows = mutableListOf<Array<ActionRowComponent<*>>>()
-        addItemRender(owner, item, "slot", embeds, attachments, rows)
-        embeds.take(MAX_EMBEDS).forEach { builder.addEmbed(it) }
-        attachments.entries.take(MAX_ATTACHMENTS).forEach { [name, bytes] ->
-            builder.addAttachment(ByteArrayInputStream(bytes), name)
-        }
-        rows.take(MAX_ACTION_ROWS).forEach { row -> builder.addActionRow(*row) }
-        return builder.build()
     }
 
     private fun addItemRender(
@@ -290,32 +275,26 @@ class DiscordSRVAddon(
         attachments: MutableMap<String, ByteArray>,
         rows: MutableList<Array<ActionRowComponent<*>>>,
     ) {
-        val font = assets.font()
-        val itemName = NexoHook.sanitizeDiscordText(font.plainText(item.displayName))
+        val itemName = NexoHook.sanitizeDiscordText(assets.font().plainText(item.displayName))
             .ifBlank { item.nexoItemId ?: item.materialKey.substringAfter(':') }
-        val title = if (item.amount > 1) "$itemName x${item.amount}" else itemName
         val color = DiscordColor(item.accentColor.red, item.accentColor.green, item.accentColor.blue)
-
         val iconFile = "${prefix}_icon.png"
         attachments[iconFile] = images.renderItemIcon(item, size = 48)
 
         val embedBuilder = DiscordMessageEmbed.builder()
             .setAuthor("$owner's Item", null, null)
-            .setTitle(title)
+            .setTitle(if (item.amount > 1) "$itemName x${item.amount}" else itemName)
             .setColor(color)
             .setThumbnailUrl("attachment://$iconFile")
 
-        val showTooltip = !item.hideTooltip && (item.tooltipLines.size > 1 || item.container != null)
-        if (showTooltip) {
+        if (!item.hideTooltip && (item.tooltipLines.size > 1 || item.container != null)) {
             val tipFile = "${prefix}_tooltip.png"
             attachments[tipFile] = images.renderTooltip(item.tooltipLines, item.container, tooltipStyle = item.tooltipStyle)
             embedBuilder.setImageUrl("attachment://$tipFile")
         }
         embeds.add(embedBuilder.build())
 
-        item.container?.let { container ->
-            registerSlotSelects(owner, container.slots, "Inspect an item inside $itemName...", rows)
-        }
+        item.container?.let { registerSlotSelects(owner, it.slots, "Inspect an item inside $itemName...", rows) }
         item.book?.let { book ->
             val key = newSessionId()
             bookSessions[key] = BookSession(owner, book, color, System.currentTimeMillis() + SESSION_TTL_MS)
@@ -342,10 +321,9 @@ class DiscordSRVAddon(
             val name = NexoHook.sanitizeDiscordText(font.plainText(item.displayName))
                 .ifBlank { item.nexoItemId ?: item.materialKey.substringAfter(':') }
             val qty = if (item.amount > 1) " x${item.amount}" else ""
-            val label = "${slot + 1} - $name$qty".take(100)
             DiscordOptionSelectMenu.Option(
                 ComponentIdentifier.of(EXTENSION, DiscordComponentIds.slotOption(slot)),
-                label,
+                "${slot + 1} - $name$qty".take(100),
                 null,
                 false,
             )
@@ -353,14 +331,13 @@ class DiscordSRVAddon(
 
         options.chunked(25).forEachIndexed { pageIndex, chunk ->
             if (rows.size >= MAX_ACTION_ROWS) return
-            val menu = DiscordOptionSelectMenu(
+            rows.add(arrayOf(DiscordOptionSelectMenu(
                 ComponentIdentifier.of(EXTENSION, DiscordComponentIds.slotMenu(instanceId, key, pageIndex)),
                 false,
                 false,
                 placeholder.take(100),
                 chunk,
-            )
-            rows.add(arrayOf(menu))
+            )))
         }
     }
 
@@ -368,21 +345,18 @@ class DiscordSRVAddon(
         val total = session.book.pages.size.coerceAtLeast(1)
         val clamped = page.coerceIn(0, total - 1)
         val file = "book_${clamped}.png"
-        val png = images.renderBookPage(session.book, clamped)
-        val title = session.book.title?.takeIf { it.isNotBlank() } ?: "${session.owner}'s Book"
         val footer = buildString {
             session.book.author?.takeIf { it.isNotBlank() }?.let { append("by $it • ") }
             append("Page ${clamped + 1} / $total")
         }
-        val embed = DiscordMessageEmbed.builder()
-            .setTitle(title)
-            .setColor(session.color)
-            .setImageUrl("attachment://$file")
-            .setFooter(footer, null)
-            .build()
         val builder = SendableDiscordMessage.builder()
-            .addEmbed(embed)
-            .addAttachment(ByteArrayInputStream(png), file)
+            .addEmbed(DiscordMessageEmbed.builder()
+                .setTitle(session.book.title?.takeIf { it.isNotBlank() } ?: "${session.owner}'s Book")
+                .setColor(session.color)
+                .setImageUrl("attachment://$file")
+                .setFooter(footer, null)
+                .build())
+            .addAttachment(ByteArrayInputStream(images.renderBookPage(session.book, clamped)), file)
         if (total > 1) {
             val prev = DiscordButton.builder(
                 ComponentIdentifier.of(EXTENSION, DiscordComponentIds.bookButton(instanceId, sessionKey, "prev", (clamped - 1).coerceAtLeast(0))),
@@ -402,7 +376,7 @@ class DiscordSRVAddon(
             src.content?.let { setContent(it) }
             src.embeds.forEach { addEmbed(it) }
             src.components.forEach { addComponent(it) }
-            if (src.allowedMentions.isNotEmpty()) setAllowedMentions(src.allowedMentions)
+            setAllowedMentions(if (src.allowedMentions.isNotEmpty()) src.allowedMentions else emptyList())
             src.webhookUsername?.let { setWebhookUsername(it) }
             src.webhookAvatarUrl?.let { setWebhookAvatarUrl(it) }
             src.attachments.forEach { [stream, name] -> addAttachment(stream, name) }
@@ -410,11 +384,6 @@ class DiscordSRVAddon(
             setSuppressedEmbeds(src.isSuppressedEmbeds)
             src.messageIdToReplyTo?.let { setMessageIdToReplyTo(it) }
         }
-
-    /** Who a Discord message's formatting is judged as: its linked Minecraft player if online, otherwise nobody. */
-    private fun formatTarget(discordUserId: Long): Permissible =
-        DiscordSRV.get().profileManager().getCachedProfile(discordUserId)?.playerUUID()
-            ?.let(plugin.server::getPlayer) ?: NOBODY
 
     private fun newSessionId(): String = Uuid.random().toHexString().take(8)
 
@@ -425,6 +394,7 @@ class DiscordSRVAddon(
         const val MAX_EMBEDS = 10
         const val MAX_ATTACHMENTS = 10
         const val MAX_ACTION_ROWS = 5
+        const val EMBED_COOLDOWN_MS = 2_000L
         const val SESSION_TTL_MS = 15 * 60 * 1000L
         const val EXPIRED_MESSAGE = "This interactive preview has expired."
         const val RENDER_ERROR_MESSAGE = "Could not render this interactive preview."
@@ -447,3 +417,8 @@ class DiscordSRVAddon(
         }
     }
 }
+
+internal fun sanitizeDiscordMentions(text: String): String = text
+    .replace("@everyone", "@\u200Beveryone", ignoreCase = true)
+    .replace("@here", "@\u200Bhere", ignoreCase = true)
+    .replace("<@", "<@\u200B")
